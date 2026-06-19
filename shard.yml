@@ -1,0 +1,17 @@
+name: crystal_webview
+version: 0.1.0
+
+authors:
+  - Johannes Rabausch <jrabausch@absatzformat.de>
+
+targets:
+  crystal_webview:
+    main: src/crystal_webview.cr
+
+dependencies:
+  webview:
+    github: naqvis/webview
+    
+crystal: '>= 1.15.1'
+
+license: MIT
