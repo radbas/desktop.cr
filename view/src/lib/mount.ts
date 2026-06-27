@@ -8,14 +8,14 @@ export const mount = <A = Attributes>(
   component: ComponentTypes<A>,
   attrs: A,
 ) => {
-  effect(() => {
-    console.time('render');
+  return effect(() => {
+    // console.time('render');
     // @ts-expect-error wrong types
     render(el, m(component, attrs));
-    console.timeEnd('render');
+    // console.timeEnd('render');
 
-    return () => {
-      console.log('dispose');
-    };
+    // return () => {
+    //   console.log('dispose');
+    // };
   });
 };

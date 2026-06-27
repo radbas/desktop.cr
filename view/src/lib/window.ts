@@ -1,10 +1,8 @@
 export const disableHotkeys = () => {
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (
-      // disable nativ search
-      e.key === 'F3' ||
+      e.key.startsWith('F') || // no function keys
       (e.key === 'f' && e.ctrlKey) ||
-      e.key === 'F5' || // disable page reload
       (e.key === 'r' && e.ctrlKey)
     ) {
       e.preventDefault();

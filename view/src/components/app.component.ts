@@ -1,27 +1,28 @@
-import { signal } from '@preact/signals-core';
-import type { FactoryComponent } from 'mithril';
-import m from 'mithril/hyperscript';
+import { computed, signal } from '@preact/signals-core';
+import { component, h } from '../lib/component';
+import { Button } from './button.component';
+import { Text } from './text.component';
 
-export const AppComponent: FactoryComponent = () => {
+export const App = component(() => {
   const count = signal(0);
+  const time = signal('');
+  const decValue = computed(() => count.value - 1);
+  const incValue = computed(() => count.value + 1);
 
-  return {
-    view: () => {
-      return m(
-        'div',
-        m('h1', 'Hello World!'),
-        m('p', 'Count: ', count.value),
-        m(
-          'button',
-          { type: 'button', onclick: () => count.value-- },
-          'Decrement',
-        ),
-        m(
-          'button',
-          { type: 'button', onclick: () => count.value++ },
-          'Increment',
-        ),
-      );
-    },
-  };
-};
+  //   const time$: Observable<string> = message$.pipe(
+  //   filter(([topic,]) => topic === 'time'),
+  //   map(([, data]) => data),
+  //   tap(v => console.log('tap', v)),
+  //   finalize(() => console.log('finalized')),
+  // );
+  // const timeSig = fromObservable(time$);
+
+  return () => h(
+    'div',
+      h('h1', time.value),
+      h('p', 'Count: ', count.value),
+      h(Button, { text: `Decrement: ${decValue.value}`, click: () => count.value-- }),
+      h(Button, { text: `Increment: ${incValue.value}`, click: () => count.value++ }),
+      h('div', count.value % 2 === 0 ? h(Text, { text: `Even ${count.value}` }) : null)
+  );
+});
