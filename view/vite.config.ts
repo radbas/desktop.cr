@@ -5,7 +5,7 @@ export default defineConfig({
     cssCodeSplit: false,
     rollupOptions: {
       output: {
-        inlineDynamicImports: true,
+        codeSplitting: false,
         entryFileNames: 'app.js',
         assetFileNames: () => {
           return '[name][extname]'
@@ -24,7 +24,7 @@ export default defineConfig({
             {
               tag: 'script',
               children: `
-                __remote('fs/load_file', 'app.js').then((file) => {
+               __call('fs/load_file', 'app.js').then((file) => {
                   const url = URL.createObjectURL(new Blob([file.data], {
                     type: file.type
                   }));
