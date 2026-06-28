@@ -1,6 +1,7 @@
-import { Children, Component, Vnode, VnodeDOM } from 'mithril';
+import type { Children, Component, Vnode, VnodeDOM } from 'mithril';
 import m from 'mithril/hyperscript';
 
+// biome-ignore lint: does not matter
 type ComponentScope<P = any> = {
   removeFuncs: Array<(vnode: VnodeDOM<P>) => void>;
   createFuncs: Array<(vnode: VnodeDOM<P>) => void>;
@@ -14,7 +15,7 @@ type ComponentState<P> = {
   __scope: ComponentScope<P>;
 };
 
-let __currentScope: ComponentScope | null = null;
+let __currentComponentScope: ComponentScope | null = null;
 
 const createScope = <P>(): ComponentScope<P> => ({
   removeFuncs: [],
@@ -23,10 +24,10 @@ const createScope = <P>(): ComponentScope<P> => ({
 });
 
 const getCurrentScope = (): ComponentScope => {
-  if (!__currentScope) {
+  if (!__currentComponentScope) {
     throw new Error('not in component scope');
   }
-  return __currentScope;
+  return __currentComponentScope;
 };
 
 export function onRemove<P>(fn: (vnode: VnodeDOM<P>) => void) {
@@ -37,7 +38,9 @@ export function onCreate<P>(fn: (vnode: VnodeDOM<P>) => void) {
   getCurrentScope().createFuncs.push(fn);
 }
 
-export function onBeforeRemove<P>(fn: (vnode: VnodeDOM<P>) => Promise<void> | void) {
+export function onBeforeRemove<P>(
+  fn: (vnode: VnodeDOM<P>) => Promise<void> | void,
+) {
   getCurrentScope().beforeRemoveFuncs.push(fn);
 }
 
@@ -47,12 +50,11 @@ export function component<P>(factory: ComponentFactory<P>): Component<P> {
   return {
     oninit(vnode: Vnode<P, ComponentState<P>>) {
       const scope = createScope<P>();
-      __currentScope = scope;
+      __currentComponentScope = scope;
       try {
         vnode.state.__view = factory(vnode);
-      }
-      finally {
-        __currentScope = null;
+      } finally {
+        __currentComponentScope = null;
       }
       vnode.state.__scope = scope;
     },
@@ -64,7 +66,7 @@ export function component<P>(factory: ComponentFactory<P>): Component<P> {
     },
     async onbeforeremove(vnode: VnodeDOM<P, ComponentState<P>>): Promise<void> {
       const { beforeRemoveFuncs } = vnode.state.__scope;
-      await Promise.allSettled(beforeRemoveFuncs.map(fn => fn(vnode)));
+      await Promise.allSettled(beforeRemoveFuncs.map((fn) => fn(vnode)));
     },
     onremove(vnode: VnodeDOM<P, ComponentState<P>>) {
       const { removeFuncs } = vnode.state.__scope;
@@ -74,6 +76,6 @@ export function component<P>(factory: ComponentFactory<P>): Component<P> {
     },
     view(vnode: Vnode<P, ComponentState<P>>) {
       return vnode.state.__view(vnode);
-    }
-  }
-};
+    },
+  } as const;
+}

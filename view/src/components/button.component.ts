@@ -1,10 +1,10 @@
 import { component, h } from '../lib/component';
 
 export const Button = component<{
-  text: string,
-  click?: (e: MouseEvent) => void,
-}>((vnode) => {
-  return ({ attrs }) => {
-    return h('button', { type: 'button', onclick: attrs.click }, attrs.text);
-  }
+  click?: (e: MouseEvent) => void;
+}>(() => {
+  return ({ attrs, children }) => h('button', {
+    type: 'button',
+    onclick: attrs.click
+  }, children);
 });

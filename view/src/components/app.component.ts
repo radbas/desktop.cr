@@ -17,12 +17,20 @@ export const App = component(() => {
   // );
   // const timeSig = fromObservable(time$);
 
-  return () => h(
-    'div',
+  return () =>
+    h(
+      'div',
       h('h1', time.value),
       h('p', 'Count: ', count.value),
-      h(Button, { text: `Decrement: ${decValue.value}`, click: () => count.value-- }),
-      h(Button, { text: `Increment: ${incValue.value}`, click: () => count.value++ }),
-      h('div', count.value % 2 === 0 ? h(Text, { text: `Even ${count.value}` }) : null)
-  );
+      h(Button, {
+        click: () => count.value--,
+      }, `Decrement: ${decValue.value}`),
+      h(Button, {
+        click: () => count.value++,
+      }, `Increment: ${incValue.value}`),
+      h(
+        'div',
+        count.value % 2 === 0 ? h(Text, { text: `Even ${count.value}` }) : null,
+      ),
+    );
 });
