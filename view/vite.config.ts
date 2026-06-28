@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vite';
 
 export default defineConfig({
   build: {
@@ -8,7 +8,7 @@ export default defineConfig({
         codeSplitting: false,
         entryFileNames: 'app.js',
         assetFileNames: () => {
-          return '[name][extname]'
+          return '[name][extname]';
         },
       },
     },
@@ -32,10 +32,10 @@ export default defineConfig({
                 });
               `,
               injectTo: 'head',
-            }
-          ]
+            },
+          ];
         },
       },
-    }
+    },
   ],
-})
+});

@@ -13,14 +13,8 @@
     "moduleResolution": "bundler",
     "target": "es2023",
     "module": "esnext",
-    "types": [
-      "vite/client"
-    ]
+    "types": ["vite/client"]
   },
-  "include": [
-    "src"
-  ],
-  "files": [
-    "vite.config.ts"
-  ]
+  "include": ["src"],
+  "files": ["vite.config.ts"]
 }
