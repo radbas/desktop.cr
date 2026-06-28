@@ -33,6 +33,17 @@ export default defineConfig({
               `,
               injectTo: 'head',
             },
+            {
+              tag: 'script',
+              children: `
+                __call('fs/load_file', 'style.css').then((file) => {
+                  const style = document.createElement('style');
+                  style.innerHTML = file.data;
+                  document.head.appendChild(style);
+                });
+              `,
+              injectTo: 'head',
+            }
           ];
         },
       },
