@@ -2,6 +2,8 @@ import { computed, signal } from '@preact/signals-core';
 import { component, h } from '../lib/component';
 import { Button } from './button.component';
 import { Text } from './text.component';
+import { Icon } from './icon.component';
+import { ChevronDown } from 'lucide';
 
 export const App = component(() => {
   const count = signal(0);
@@ -22,12 +24,21 @@ export const App = component(() => {
       'div',
       h('h1', time.value),
       h('p', 'Count: ', count.value),
-      h(Button, {
-        click: () => count.value--,
-      }, `Decrement: ${decValue.value}`),
-      h(Button, {
-        click: () => count.value++,
-      }, `Increment: ${incValue.value}`),
+      h(Icon, { node: ChevronDown }),
+      h(
+        Button,
+        {
+          click: () => count.value--,
+        },
+        `Decrement: ${decValue.value}`,
+      ),
+      h(
+        Button,
+        {
+          click: () => count.value++,
+        },
+        `Increment: ${incValue.value}`,
+      ),
       h(
         'div',
         count.value % 2 === 0 ? h(Text, { text: `Even ${count.value}` }) : null,
