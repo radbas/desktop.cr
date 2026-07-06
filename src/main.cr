@@ -2,10 +2,12 @@ require "webview"
 require "./app_api"
 require "./api_handler"
 require "./handler/*"
+require "./frameless"
 
-view_html = {{ read_file "./view/dist/index.html" }}
+Webview.with_window(640, 480, Webview::SizeHints::MIN, "Controller") do |view|
 
-view = Webview.with_window(640, 480, Webview::SizeHints::MIN, "Controller") do |view|
+  Frameless.enable(view.window)
+
   api = AppApi.new(view)
 
   api.register_handler("fs/load_file", FileHandler.new({
@@ -13,13 +15,15 @@ view = Webview.with_window(640, 480, Webview::SizeHints::MIN, "Controller") do |
     "style.css" => {{ read_file "./view/dist/style.css" }},
   }))
 
-  Thread.new do
-     loop do
-      sleep 1
-      api.publish("time", Time.utc.to_s("%H:%M:%S"))
-    end
-  end
+  api.register_handler("window", WindowHandler.new(view))
 
-  view.html = view_html
+  # Thread.new do
+  #   loop do
+  #     sleep 1
+  #     api.publish("time", Time.utc.to_s("%H:%M:%S"))
+  #   end
+  # end
+
+  view.html = {{ read_file "./view/dist/index.html" }}
   view.run
 end

@@ -4,6 +4,7 @@ import { Button } from './button.component';
 import { Text } from './text.component';
 import { Icon } from './icon.component';
 import { ChevronDown } from 'lucide';
+import { Titlebar } from './titlebar/titlebar.component';
 
 export const App = component(() => {
   const count = signal(0);
@@ -22,20 +23,21 @@ export const App = component(() => {
   return () =>
     h(
       'div',
+      h(Titlebar),
       h('h1', time.value),
       h('p', 'Count: ', count.value),
       h(Icon, { node: ChevronDown }),
       h(
         Button,
         {
-          click: () => count.value--,
+          onClick: () => count.value--,
         },
         `Decrement: ${decValue.value}`,
       ),
       h(
         Button,
         {
-          click: () => count.value++,
+          onClick: () => count.value++,
         },
         `Increment: ${incValue.value}`,
       ),
