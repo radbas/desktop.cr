@@ -24,6 +24,17 @@ lib User32
   SC_SIZE            = 0xF000_u32
   SC_MOVE            = 0xF010_u32
 
+  WS_EX_DLGMODALFRAME = 0x00000001_i64
+
+  WM_CLOSE   = 0x0010_u32
+  WM_SETICON = 0x0080_u32
+
+  ICON_SMALL = 0
+  ICON_BIG   = 1
+
+  SWP_NOSIZE       = 0x0001_u32
+  SWP_NOMOVE       = 0x0002_u32
+  SWP_NOZORDER     = 0x0004_u32
   SWP_FRAMECHANGED = 0x0020_u32
 
   HTCLIENT      =  1
@@ -50,6 +61,12 @@ lib User32
   SW_SHOWMINNOACTIVE = 7
   SW_SHOWNA          = 8
   SW_RESTORE         = 9
+
+  GCLP_HICON   = -14
+  GCLP_HICONSM = -34
+
+  LR_DEFAULTSIZE  = 0x00000040_u32
+  LR_LOADFROMFILE = 0x00000010_u32
 
   struct RECT
     left : Int32
@@ -85,6 +102,26 @@ lib User32
   ) : Int64
   fun ShowWindow(hwnd : Void*, nCmdShow : Int32) : Int32
   fun IsZoomed(hwnd : Void*) : Int32
+  fun SetClassLongPtrW(
+    hwnd : Void*,
+    index : Int32,
+    new_long : Int64,
+  ) : Int64
+
+  fun GetClassLongPtrW(
+    hwnd : Void*,
+    index : Int32,
+  ) : Int64
+
+  fun CreateIconFromResourceEx(
+    bits : UInt8*,
+    size : UInt32,
+    icon : Int32,
+    version : UInt32,
+    width : Int32,
+    height : Int32,
+    flags : UInt32,
+  ) : Void*
 end
 
 @[Link("comctl32")]
@@ -112,6 +149,14 @@ end
 
 @[Link("dwmapi")]
 lib Dwm
+  DWMWA_USE_IMMERSIVE_DARK_MODE        = 20
+  DWMWA_BORDER_COLOR                   = 34
+  DWMWA_CAPTION_COLOR                  = 35
+  DWMWA_TEXT_COLOR                     = 36
+  DWMWA_VISIBLE_FRAME_BORDER_THICKNESS = 37
+  DWMWA_SYSTEMBACKDROP_TYPE            = 38
+  DWMWA_WINDOW_CORNER_PREFERENCE       = 33
+
   struct MARGINS
     cxLeftWidth : Int32
     cxRightWidth : Int32
@@ -120,4 +165,17 @@ lib Dwm
   end
 
   fun DwmExtendFrameIntoClientArea(hwnd : Void*, margins : MARGINS*) : Int32
+  fun DwmSetWindowAttribute(
+    hwnd : Void*,
+    attribute : UInt32,
+    value : Void*,
+    size : UInt32,
+  ) : Int32
+
+  fun DwmGetWindowAttribute(
+    hwnd : Void*,
+    attribute : UInt32,
+    value : Void*,
+    size : UInt32,
+  ) : Int32
 end

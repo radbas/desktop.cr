@@ -45,7 +45,12 @@ class WindowHandler
     end
 
     if action == "close"
-      @view.terminate
+      User32.SendMessageW(
+        @view.window,
+        User32::WM_CLOSE,
+        0,
+        0
+      )
     end
 
     JSON::Any.new(nil)

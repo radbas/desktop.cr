@@ -5,33 +5,35 @@ module Frameless
 
   @@proc : Proc(Void*, UInt32, UInt64, Int64, UInt64, UInt64, Int64)?
 
+  private def colorref(r : UInt8, g : UInt8, b : UInt8) : UInt32
+    r.to_u32 | (g.to_u32 << 8) | (b.to_u32 << 16)
+  end
+
   def enable(hwnd : Void*)
-    style = User32.GetWindowLongPtrW(hwnd, User32::GWL_STYLE)
-    puts "WS_THICKFRAME: #{(style & User32::WS_THICKFRAME) != 0}"
-    puts "WS_CAPTION:    #{(style & User32::WS_CAPTION) != 0}"
-    puts "WS_POPUP:      #{(style & User32::WS_POPUP) != 0}"
-    puts "WS_BORDER:    #{(style & User32::WS_BORDER) != 0}"
-    puts "WS_DLGFRAME:    #{(style & User32::WS_DLGFRAME) != 0}"
+    # margins = Dwm::MARGINS.new(
+    #   cxLeftWidth: -1,
+    #   cxRightWidth: -1,
+    #   cyTopHeight: -1,
+    #   cyBottomHeight: -1
+    # )
+    # Dwm.DwmExtendFrameIntoClientArea(hwnd, pointerof(margins))
 
-    puts User32.GetWindowLongPtrW(hwnd, User32::GWL_EXSTYLE)
+    color = colorref(46, 52, 64)
 
-    # User32.SetWindowLongPtrW(hwnd, User32::GWL_STYLE, style)
-
-    margins = Dwm::MARGINS.new(
-      cxLeftWidth: -1,
-      cxRightWidth: -1,
-      cyTopHeight: -1,
-      cyBottomHeight: -1
+    Dwm.DwmSetWindowAttribute(
+      hwnd,
+      Dwm::DWMWA_CAPTION_COLOR,
+      pointerof(color),
+      sizeof(UInt32)
     )
-    Dwm.DwmExtendFrameIntoClientArea(hwnd, pointerof(margins))
+
+    # bytes = {{ read_file "./src/assets/app.ico" }}.to_slice
 
     @@proc = ->(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64, id : UInt64, data : UInt64) : Int64 {
-      case msg
-      when User32::WM_NCCALCSIZE
-        return 0_i64 unless w == 0
-      when User32::WM_NCHITTEST
-        pp "WM_NCHITTEST"
-      end
+      # case msg
+      # when User32::WM_NCCALCSIZE
+      #   return 0_i64 unless w == 0
+      # end
       Comctl32.DefSubclassProc(hwnd, msg, w, l)
     }
 

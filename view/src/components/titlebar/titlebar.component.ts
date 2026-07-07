@@ -15,7 +15,7 @@ export const Titlebar = component(() => {
   };
 
   const closeHandler = async (e: MouseEvent) => {
-    await __call('window', 'maximize')
+    await __call('window', 'close')
   };
 
   const handleDblClick = async (e: MouseEvent) => {
