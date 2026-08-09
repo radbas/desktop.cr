@@ -31,7 +31,7 @@ export const Icon = component<{
     return h(
       'svg',
       svgAttr,
-      node.map(([tag, attr]) => h(tag, attr)),
+      node.map(([tag, attr]) => h(tag, { ...attr })),
     );
   };
 });
