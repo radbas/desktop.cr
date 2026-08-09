@@ -1,7 +1,7 @@
 import type { Children, Component, Vnode, VnodeDOM } from 'mithril';
-import m from 'mithril/hyperscript';
 
-// biome-ignore lint: does not matter
+export { default as h } from 'mithril/hyperscript';
+
 type ComponentScope<P = any> = {
   removeFuncs: Array<(vnode: VnodeDOM<P>) => void>;
   createFuncs: Array<(vnode: VnodeDOM<P>) => void>;
@@ -43,8 +43,6 @@ export function onBeforeRemove<P>(
 ) {
   getCurrentScope().beforeRemoveFuncs.push(fn);
 }
-
-export const h = m;
 
 export function component<P>(factory: ComponentFactory<P>): Component<P> {
   return {
