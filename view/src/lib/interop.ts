@@ -1,5 +1,7 @@
-import { type ReadonlySignal, signal } from '@preact/signals-core';
-import { type MonoTypeOperatorFunction, Observable, takeUntil } from 'rxjs';
+import type { ReadonlySignal } from '@preact/signals-core';
+import type { MonoTypeOperatorFunction } from 'rxjs';
+import { signal } from '@preact/signals-core';
+import { Observable, takeUntil } from 'rxjs';
 import { onRemove } from './component';
 
 export function fromObservable<T>(
@@ -14,7 +16,7 @@ export function fromObservable<T>(
   initalValue: T | undefined = undefined,
 ): ReadonlySignal<T | undefined> {
   const sig = signal<T | undefined>(initalValue);
-  const sub = obs.subscribe((v) => (sig.value = v));
+  const sub = obs.subscribe(v => (sig.value = v));
   onRemove(() => sub.unsubscribe());
   return sig;
 }
@@ -24,5 +26,5 @@ export function takeUntilRemoved<T>(): MonoTypeOperatorFunction<T> {
     onRemove(() => subscriber.next());
   });
 
-  return (source) => source.pipe(takeUntil(destroyed$));
+  return source => source.pipe(takeUntil(destroyed$));
 }

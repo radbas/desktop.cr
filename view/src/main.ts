@@ -1,9 +1,9 @@
+import { App } from './components/app.component';
 import { mount } from './lib/mount';
+import { disableContextMenu, disableHotkeys } from './lib/window';
 import 'the-new-css-reset/css/reset.css';
 import './theme.css';
 import './global.css';
-import { App } from './components/app.component';
-import { disableContextMenu, disableHotkeys } from './lib/window';
 
 disableHotkeys();
 disableContextMenu();

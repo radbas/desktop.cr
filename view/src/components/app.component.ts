@@ -1,9 +1,9 @@
 import { computed, signal } from '@preact/signals-core';
+import { ChevronDown } from 'lucide';
 import { component, h } from '../lib/component';
 import { Button } from './button.component';
-import { Text } from './text.component';
 import { Icon } from './icon.component';
-import { ChevronDown } from 'lucide';
+import { Text } from './text.component';
 import { Titlebar } from './titlebar/titlebar.component';
 
 export const App = component(() => {

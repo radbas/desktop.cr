@@ -1,5 +1,5 @@
-import { effect } from '@preact/signals-core';
 import type { Attributes, ComponentTypes } from 'mithril';
+import { effect } from '@preact/signals-core';
 import m from 'mithril/hyperscript';
 import render from 'mithril/render';
 

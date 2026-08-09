@@ -43,7 +43,7 @@ export default defineConfig({
                 });
               `,
               injectTo: 'head',
-            }
+            },
           ];
         },
       },

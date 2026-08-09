@@ -53,7 +53,8 @@ export function component<P>(factory: ComponentFactory<P>): Component<P> {
       __currentComponentScope = scope;
       try {
         vnode.state.__view = factory(vnode);
-      } finally {
+      }
+      finally {
         __currentComponentScope = null;
       }
       vnode.state.__scope = scope;
@@ -66,7 +67,7 @@ export function component<P>(factory: ComponentFactory<P>): Component<P> {
     },
     async onbeforeremove(vnode: VnodeDOM<P, ComponentState<P>>): Promise<void> {
       const { beforeRemoveFuncs } = vnode.state.__scope;
-      await Promise.allSettled(beforeRemoveFuncs.map((fn) => fn(vnode)));
+      await Promise.allSettled(beforeRemoveFuncs.map(fn => fn(vnode)));
     },
     onremove(vnode: VnodeDOM<P, ComponentState<P>>) {
       const { removeFuncs } = vnode.state.__scope;

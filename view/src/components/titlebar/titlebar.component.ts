@@ -10,19 +10,19 @@ export const Titlebar = component(() => {
     const move = async () => {
       window.removeEventListener('pointermove', move);
       await __call('window', 'drag');
-    }
+    };
     window.addEventListener('pointermove', move);
   };
 
-  const closeHandler = async (e: MouseEvent) => {
-    await __call('window', 'close')
+  const closeHandler = async (_e: MouseEvent) => {
+    await __call('window', 'close');
   };
 
   const handleDblClick = async (e: MouseEvent) => {
     if (e.target !== e.currentTarget) {
       return;
     }
-    await __call('window', 'minmax')
+    await __call('window', 'minmax');
   };
   return () =>
     h('div', {
@@ -31,6 +31,5 @@ export const Titlebar = component(() => {
       ondblclick: handleDblClick,
     }, h(Button, {
       onClick: closeHandler,
-    }, 'Close')
-    );
+    }, 'Close'));
 });
