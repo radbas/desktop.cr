@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals-core';
-import type { MonoTypeOperatorFunction } from 'rxjs';
+import type { MonoTypeOperatorFunction, Observable } from 'rxjs';
 import { signal } from '@preact/signals-core';
-import { Observable, takeUntil } from 'rxjs';
+import { ReplaySubject, takeUntil } from 'rxjs';
 import { onRemove } from './component';
 
 export function fromObservable<T>(
@@ -22,8 +22,12 @@ export function fromObservable<T>(
 }
 
 export function takeUntilRemoved<T>(): MonoTypeOperatorFunction<T> {
-  const destroyed$ = new Observable<void>((subscriber) => {
-    onRemove(() => subscriber.next());
+  // register eagerly so subscribing outside of setup still works; replay so
+  // subscriptions made after removal complete immediately
+  const destroyed$ = new ReplaySubject<void>(1);
+  onRemove(() => {
+    destroyed$.next();
+    destroyed$.complete();
   });
 
   return source => source.pipe(takeUntil(destroyed$));

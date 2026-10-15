@@ -1,23 +1,23 @@
-import type { Children, Component, Vnode, VnodeDOM } from 'mithril';
+import type { Children, ClosureComponent, Component, Vnode, VnodeDOM } from 'mithril';
+import { untracked } from '@preact/signals-core';
 
 export { default as h } from 'mithril/hyperscript';
 
-type ComponentScope<P = any> = {
-  removeFuncs: Array<(vnode: VnodeDOM<P>) => void>;
-  createFuncs: Array<(vnode: VnodeDOM<P>) => void>;
-  beforeRemoveFuncs: Array<(vnode: VnodeDOM<P>) => Promise<void> | void>;
+type Hook<P = any> = (vnode: VnodeDOM<P>) => void;
+type AsyncHook<P = any> = (vnode: VnodeDOM<P>) => Promise<void> | void;
+
+type ComponentScope = {
+  removeFuncs: Hook[];
+  createFuncs: Hook[];
+  beforeRemoveFuncs: AsyncHook[];
 };
 
 type ComponentView<P> = (vnode: Vnode<P>) => Children;
 type ComponentFactory<P> = (vnode: Vnode<P>) => ComponentView<P>;
-type ComponentState<P> = {
-  __view: ComponentView<P>;
-  __scope: ComponentScope<P>;
-};
 
 let __currentComponentScope: ComponentScope | null = null;
 
-const createScope = <P>(): ComponentScope<P> => ({
+const createScope = (): ComponentScope => ({
   removeFuncs: [],
   createFuncs: [],
   beforeRemoveFuncs: [],
@@ -30,51 +30,72 @@ const getCurrentScope = (): ComponentScope => {
   return __currentComponentScope;
 };
 
-export function onRemove<P>(fn: (vnode: VnodeDOM<P>) => void) {
+const runHooks = (fns: Hook[], vnode: VnodeDOM<any>) => {
+  untracked(() => {
+    for (let i = 0; i < fns.length; i++) {
+      try {
+        fns[i](vnode);
+      }
+      catch (err) {
+        console.error(err);
+      }
+    }
+  });
+};
+
+export function onRemove<P>(fn: Hook<P>) {
   getCurrentScope().removeFuncs.push(fn);
 }
 
-export function onCreate<P>(fn: (vnode: VnodeDOM<P>) => void) {
+export function onCreate<P>(fn: Hook<P>) {
   getCurrentScope().createFuncs.push(fn);
 }
 
-export function onBeforeRemove<P>(
-  fn: (vnode: VnodeDOM<P>) => Promise<void> | void,
-) {
+/**
+ * Delays DOM removal until `fn` settles. Like Mithril's `onbeforeremove`, this
+ * only fires on the root of the removed subtree, not on nested components.
+ */
+export function onBeforeRemove<P>(fn: AsyncHook<P>) {
   getCurrentScope().beforeRemoveFuncs.push(fn);
 }
 
-export function component<P>(factory: ComponentFactory<P>): Component<P> {
-  return {
-    oninit(vnode: Vnode<P, ComponentState<P>>) {
-      const scope = createScope<P>();
-      __currentComponentScope = scope;
-      try {
-        vnode.state.__view = factory(vnode);
-      }
-      finally {
-        __currentComponentScope = null;
-      }
-      vnode.state.__scope = scope;
-    },
-    oncreate(vnode: VnodeDOM<P, ComponentState<P>>) {
-      const { createFuncs } = vnode.state.__scope;
-      for (let i = 0; i < createFuncs.length; i++) {
-        createFuncs[i](vnode);
-      }
-    },
-    async onbeforeremove(vnode: VnodeDOM<P, ComponentState<P>>): Promise<void> {
-      const { beforeRemoveFuncs } = vnode.state.__scope;
-      await Promise.allSettled(beforeRemoveFuncs.map(fn => fn(vnode)));
-    },
-    onremove(vnode: VnodeDOM<P, ComponentState<P>>) {
-      const { removeFuncs } = vnode.state.__scope;
-      for (let i = removeFuncs.length - 1; i >= 0; i--) {
-        removeFuncs[i](vnode);
-      }
-    },
-    view(vnode: Vnode<P, ComponentState<P>>) {
-      return vnode.state.__view(vnode);
-    },
-  } as const;
+export function component<P>(factory: ComponentFactory<P>): ClosureComponent<P> {
+  return (initialVnode) => {
+    const scope = createScope();
+    const prevScope = __currentComponentScope;
+    __currentComponentScope = scope;
+    let view: ComponentView<P>;
+    try {
+      // setup runs inside mount()'s render effect, don't let it subscribe
+      view = untracked(() => factory(initialVnode));
+    }
+    finally {
+      __currentComponentScope = prevScope;
+    }
+
+    // only define hooks that were registered: a defined onbeforeremove that
+    // returns a promise makes Mithril defer removal of the whole subtree
+    const { createFuncs, beforeRemoveFuncs, removeFuncs } = scope;
+    const instance: Component<P> = { view };
+    if (createFuncs.length > 0) {
+      instance.oncreate = vnode => runHooks(createFuncs, vnode);
+    }
+    if (beforeRemoveFuncs.length > 0) {
+      instance.onbeforeremove = async (vnode) => {
+        const results = await Promise.allSettled(
+          beforeRemoveFuncs.map(async fn => fn(vnode)),
+        );
+        for (const result of results) {
+          if (result.status === 'rejected') {
+            console.error(result.reason);
+          }
+        }
+      };
+    }
+    if (removeFuncs.length > 0) {
+      removeFuncs.reverse();
+      instance.onremove = vnode => runHooks(removeFuncs, vnode);
+    }
+    return instance;
+  };
 }
