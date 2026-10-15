@@ -1,3 +1,4 @@
+require "json"
 require "mime"
 require "../api_handler"
 
@@ -12,10 +13,10 @@ class FileHandler
   end
 
   def call(payload : JSON::Any) : JSON::Any
-    file_path = payload.as_s
+    file_path = payload.as_s?
 
-    if data = @files[file_path]?
-      type = MIME.from_filename(file_path)
+    if file_path && (data = @files[file_path]?)
+      type = MIME.from_filename(file_path, "application/octet-stream")
       return JSON::Any.new({
         "data" => JSON::Any.new(data),
         "type" => JSON::Any.new(type),
@@ -23,7 +24,8 @@ class FileHandler
     end
 
     JSON::Any.new({
-      "error" => JSON::Any.new(true),
+      "error"   => JSON::Any.new(true),
+      "message" => JSON::Any.new("file '#{file_path}' not found"),
     })
   end
 end
