@@ -1,3 +1,4 @@
+import type { Edge } from '../../lib/api';
 import { win, windowState$ } from '../../lib/api';
 import { component, h } from '../../lib/component';
 import { fromObservable } from '../../lib/interop';
@@ -31,16 +32,41 @@ export const Titlebar = component(() => {
     await win.minmax();
   };
 
-  return () =>
+  const resizeHandle = (edge: Edge, cls: string | undefined) =>
     h('div', {
-      class: styles.titlebar,
+      class: cls,
+      onmousedown: async (e: MouseEvent) => {
+        if (e.button === 0) {
+          await win.resize(edge);
+        }
+      },
+    });
+
+  return () => {
+    const s = state.value;
+    // macOS keeps its traffic lights, framed windows their native title bar
+    const ownControls = s?.frameless === true && s.platform !== 'macos';
+    // the web view covers the native top border on Windows, see native_window/win32.cr
+    const topResize = s?.frameless === true && s.platform === 'windows' && !s.maximized;
+
+    return h('div', {
+      class: s?.platform === 'macos' ? `${styles.titlebar} ${styles.macos}` : styles.titlebar,
       onmousedown: handleMousedown,
       ondblclick: handleDblClick,
-    }, h(Button, {
-      onClick: async () => win.minimize(),
-    }, 'Minimize'), h(Button, {
-      onClick: async () => win.minmax(),
-    }, state.value?.maximized ? 'Restore' : 'Maximize'), h(Button, {
-      onClick: async () => win.close(),
-    }, 'Close'));
+    }, ownControls && [
+      h(Button, {
+        onClick: async () => win.minimize(),
+      }, 'Minimize'),
+      h(Button, {
+        onClick: async () => win.minmax(),
+      }, s?.maximized ? 'Restore' : 'Maximize'),
+      h(Button, {
+        onClick: async () => win.close(),
+      }, 'Close'),
+    ], topResize && [
+      resizeHandle('n', styles.resizeN),
+      resizeHandle('nw', styles.resizeNw),
+      resizeHandle('ne', styles.resizeNe),
+    ]);
+  };
 });

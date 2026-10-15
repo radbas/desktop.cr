@@ -7,3 +7,35 @@
   left: 0;
   right: 0;
 }
+
+/* room for the traffic lights */
+.macos {
+  padding-left: 78px;
+}
+
+.resizeN,
+.resizeNw,
+.resizeNe {
+  position: absolute;
+  top: 0;
+  height: 5px;
+  z-index: 1;
+}
+
+.resizeN {
+  left: 0;
+  right: 0;
+  cursor: n-resize;
+}
+
+.resizeNw {
+  left: 0;
+  width: 10px;
+  cursor: nw-resize;
+}
+
+.resizeNe {
+  right: 0;
+  width: 10px;
+  cursor: ne-resize;
+}
