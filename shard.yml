@@ -5,8 +5,8 @@ authors:
   - Johannes Rabausch <jrabausch@absatzformat.de>
 
 targets:
-  crystal_webview:
-    main: src/crystal_webview.cr
+  app:
+    main: src/main.cr
 
 dependencies:
   webview:
