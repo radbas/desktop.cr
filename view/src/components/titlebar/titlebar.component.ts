@@ -1,3 +1,4 @@
+import { win } from '../../lib/api';
 import { component, h } from '../../lib/component';
 import { Button } from '../button.component';
 import styles from './titlebar.module.css';
@@ -9,20 +10,20 @@ export const Titlebar = component(() => {
     }
     const move = async () => {
       window.removeEventListener('pointermove', move);
-      await __call('window', 'drag');
+      await win.drag();
     };
     window.addEventListener('pointermove', move);
   };
 
   const closeHandler = async (_e: MouseEvent) => {
-    await __call('window', 'close');
+    await win.close();
   };
 
   const handleDblClick = async (e: MouseEvent) => {
     if (e.target !== e.currentTarget) {
       return;
     }
-    await __call('window', 'minmax');
+    await win.minmax();
   };
   return () =>
     h('div', {

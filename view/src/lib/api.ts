@@ -1,0 +1,75 @@
+export class ApiError extends Error {
+  override name = 'ApiError';
+}
+
+type Pending = {
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+};
+
+let lastId = 0;
+const pending = new Map<number, Pending>();
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const settle = (id: number, result: unknown) => {
+  const call = pending.get(id);
+  if (!call) {
+    return;
+  }
+  pending.delete(id);
+  if (isObject(result) && result.error === true) {
+    call.reject(new ApiError(String(result.message)));
+  }
+  else {
+    call.resolve(result);
+  }
+};
+
+// async handlers answer here, possibly before `__call` itself resolved
+window.__settle = settle;
+
+/**
+ * Calls a handler registered with `AppApi#register_handler`.
+ * Rejects with `ApiError` when the handler fails.
+ */
+export const call = <R = unknown>(action: string, payload?: unknown): Promise<R> => {
+  const id = ++lastId;
+  const promise = new Promise<unknown>((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+  });
+
+  __call(action, payload, id).then(
+    (result) => {
+      // async handler, result follows via `__settle`
+      if (!(isObject(result) && result.__pending === true)) {
+        settle(id, result);
+      }
+    },
+    (err: unknown) => settle(id, { error: true, message: String(err) }),
+  );
+
+  return promise as Promise<R>;
+};
+
+export type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+
+export type WindowState = {
+  frameless: boolean;
+  maximized: boolean;
+  platform: 'windows' | 'macos' | 'linux';
+};
+
+export const win = {
+  /** start moving the window, call on `pointermove` while pressed */
+  drag: () => call<null>('window', 'drag'),
+  /** start resizing from an edge, call while pressed */
+  resize: (edge: Edge) => call<null>('window', `resize:${edge}`),
+  minmax: () => call<null>('window', 'minmax'),
+  minimize: () => call<null>('window', 'minimize'),
+  maximize: () => call<null>('window', 'maximize'),
+  restore: () => call<null>('window', 'restore'),
+  close: () => call<null>('window', 'close'),
+  state: () => call<WindowState>('window', 'state'),
+};

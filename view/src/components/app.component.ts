@@ -12,13 +12,8 @@ export const App = component(() => {
   const decValue = computed(() => count.value - 1);
   const incValue = computed(() => count.value + 1);
 
-  //   const time$: Observable<string> = message$.pipe(
-  //   filter(([topic,]) => topic === 'time'),
-  //   map(([, data]) => data),
-  //   tap(v => console.log('tap', v)),
-  //   finalize(() => console.log('finalized')),
-  // );
-  // const timeSig = fromObservable(time$);
+  // to receive `api.publish("time", ...)` from Crystal, replace the signal above with:
+  // const time = fromObservable(topic$<string>('time'), '');
 
   return () =>
     h(
