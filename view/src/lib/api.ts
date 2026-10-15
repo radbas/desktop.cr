@@ -1,3 +1,5 @@
+import { debounceTime, distinctUntilChanged, fromEvent, shareReplay, startWith, switchMap } from 'rxjs';
+
 export class ApiError extends Error {
   override name = 'ApiError';
 }
@@ -73,3 +75,16 @@ export const win = {
   close: () => call<null>('window', 'close'),
   state: () => call<WindowState>('window', 'state'),
 };
+
+/**
+ * Current window state, also after the OS maximized or restored the window
+ * (snapping, shortcuts). Both resize the page, so the state is fetched again
+ * on every `resize`.
+ */
+export const windowState$ = fromEvent(window, 'resize').pipe(
+  debounceTime(50),
+  startWith(null),
+  switchMap(() => win.state()),
+  distinctUntilChanged((a, b) => a.maximized === b.maximized && a.frameless === b.frameless),
+  shareReplay({ bufferSize: 1, refCount: true }),
+);
