@@ -8,9 +8,17 @@ https://github.com/webview/webview
 
 via the Crystal bindings https://github.com/naqvis/webview
 
-Needs Crystal >= 1.22. The page in `view/` must be built first (`view/dist/*` is embedded at compile time).
+Needs Crystal >= 1.22.
 
 ## Build
+
+The page has to be built **before** the app: `view/dist/*` is embedded at compile time, and `build.sh` /
+`build.bat` don't build it. If you skip this step, the app silently embeds an old `dist`, or fails to compile
+when there is none.
+
+```sh
+cd view && pnpm install && pnpm build && cd ..
+```
 
 ### Linux
 
@@ -60,7 +68,12 @@ build.bat         :: -> build\main.exe
 
 ### Development
 
-`crystal run src/main.cr` builds without `--release`, which enables the dev tools.
+`crystal run src/main.cr` builds without `--release`, which enables the dev tools. It embeds `view/dist` too,
+so rebuild the page after changing it.
+
+`pnpm dev` (in `view/`) runs the page in a normal browser. There is no Crystal side there, so
+`view/src/lib/dev-bridge.ts` stands in for `__call` with the `window` handler (maximize and restore are faked).
+It's only loaded in dev and isn't part of the build.
 
 `crystal spec` runs the tests.
 
@@ -83,10 +96,11 @@ Opt-in via `FRAMELESS` in `src/main.cr`. The page then has to draw its own title
 Use `view/src/lib/api.ts` instead of the raw globals:
 
 ```ts
-import { call, win } from './lib/api';
+import { call, win, windowState$ } from './lib/api';
 import { topic$ } from './lib/bridge';
 
 await win.minmax();
+windowState$.subscribe(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
 const file = await call<{ data: string; type: string }>('fs/load_file', 'app.js'); // rejects with ApiError
 topic$<string>('time').subscribe(t => console.log(t)); // AppApi#publish("time", ...)
 ```
@@ -125,6 +139,9 @@ Payload is one of:
 | `restore`            |                                                             |
 | `close`              | quit the app                                                |
 | `state`              | `{ frameless, maximized, platform }`                        |
+
+The window doesn't push state changes. `windowState$` asks for `state` again after every page `resize`,
+which every maximize / restore causes, including ones done by the OS.
 
 ### `fs/load_file`
 
