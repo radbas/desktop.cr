@@ -1,2 +1,4 @@
 require "spec"
-require "../src/crystal_webview"
+require "json"
+require "../src/handler/file_handler"
+require "../src/native_window"
