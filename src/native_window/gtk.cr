@@ -1,8 +1,15 @@
 # webview already links gtk/webkit via pkg-config, these are only declarations
 @[Link("gtk-3")]
 @[Link("gdk-3")]
+@[Link("glib-2.0")]
 lib LibGtk
   alias Gboolean = LibC::Int
+
+  struct GError
+    domain : UInt32
+    code : Int32
+    message : LibC::Char*
+  end
 
   BUTTON_PRIMARY = 1
 
@@ -31,10 +38,13 @@ lib LibGtk
   fun gtk_window_begin_move_drag(window : Void*, button : Int32, root_x : Int32, root_y : Int32, timestamp : UInt32)
   fun gtk_window_begin_resize_drag(window : Void*, edge : WindowEdge, button : Int32, root_x : Int32, root_y : Int32, timestamp : UInt32)
   fun gtk_get_current_event_time : UInt32
+  fun gtk_show_uri_on_window(parent : Void*, uri : LibC::Char*, timestamp : UInt32, error : GError**) : Gboolean
 
   fun gdk_display_get_default_seat(display : Void*) : Void*
   fun gdk_seat_get_pointer(seat : Void*) : Void*
   fun gdk_device_get_position(device : Void*, screen : Void**, x : Int32*, y : Int32*)
+
+  fun g_error_free(error : GError*)
 end
 
 class NativeWindow
@@ -94,6 +104,14 @@ class NativeWindow
 
   def maximized? : Bool
     LibGtk.gtk_window_is_maximized(@handle) != 0
+  end
+
+  def open_url(url : String)
+    return if LibGtk.gtk_show_uri_on_window(@handle, url, LibGtk.gtk_get_current_event_time, out error) != 0
+
+    message = String.new(error.value.message)
+    LibGtk.g_error_free(error)
+    raise "could not open '#{url}': #{message}"
   end
 
   # root coordinates are ignored on Wayland, which uses the implicit grab

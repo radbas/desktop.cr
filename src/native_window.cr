@@ -9,6 +9,7 @@ require "webview"
 #   drag              start moving the window (call while a mouse button is down)
 #   resize(edge)      start resizing from an edge (call while a mouse button is down)
 #   minimize, maximize, restore, maximized?
+#   open_url(url)     open a URL with the default app, raises on failure
 #
 # All methods must be called on the UI thread (bound callbacks and
 # `Webview#dispatch` blocks run there).

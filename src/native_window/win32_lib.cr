@@ -153,6 +153,18 @@ lib Comctl32
   ) : Int64
 end
 
+@[Link("shell32")]
+lib Shell32
+  fun ShellExecuteW(
+    hwnd : Void*,
+    operation : UInt16*,
+    file : UInt16*,
+    parameters : UInt16*,
+    directory : UInt16*,
+    show_cmd : Int32,
+  ) : Void*
+end
+
 @[Link("dwmapi")]
 lib Dwm
   DWMWA_USE_IMMERSIVE_DARK_MODE        = 20

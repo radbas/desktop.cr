@@ -26,6 +26,7 @@ Webview.with_window(640, 480, Webview::SizeHints::MIN, "Controller", DEBUG) do |
 
   # sync: runs on the UI thread, required for anything touching the window
   api.register_handler("window", WindowHandler.new(view, window))
+  api.register_handler("shell/open_url", ShellHandler.new(window))
 
   # async: runs on a worker thread, the JS promise resolves when it's done
   # api.register_handler("slow", ->(payload : JSON::Any) { sleep 3.seconds; payload }, async: true)

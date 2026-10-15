@@ -77,4 +77,13 @@ class NativeWindow
   def maximized? : Bool
     ObjC.send(UInt8, @handle, "isZoomed") != 0
   end
+
+  def open_url(url : String)
+    string = ObjC.send(Pointer(Void), ObjC.class("NSString"), "stringWithUTF8String:", url.to_unsafe)
+    ns_url = ObjC.send(Pointer(Void), ObjC.class("NSURL"), "URLWithString:", string)
+    raise "invalid url '#{url}'" if ns_url.null?
+
+    workspace = ObjC.send(Pointer(Void), ObjC.class("NSWorkspace"), "sharedWorkspace")
+    raise "could not open '#{url}'" if ObjC.send(UInt8, workspace, "openURL:", ns_url) == 0
+  end
 end

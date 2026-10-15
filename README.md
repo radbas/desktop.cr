@@ -78,6 +78,10 @@ It's only loaded in dev and isn't part of the build.
 `crystal spec` runs the tests.
 
 `shards build ameba && bin/ameba` lints the Crystal sources, `pnpm lint` (in `view/`) the page.
+`pnpm build` type-checks first (`pnpm typecheck` on its own).
+
+The built `index.html` gets a Content-Security-Policy (see `vite.config.ts`): no remote scripts, styles, images or
+requests. Loosen it there if the page needs them. The dev server doesn't use it.
 
 ## Frameless window
 
@@ -85,7 +89,7 @@ Opt-in via `FRAMELESS` in `src/main.cr`. The page then has to draw its own title
 
 | Platform | Title bar                      | Resizing                                              |
 | -------- | ------------------------------ | ----------------------------------------------------- |
-| Windows  | removed                        | native on left/right/bottom, top via `resize:n` etc.  |
+| Windows  | removed                        | native on left/right/bottom, top via `resize:n` etc. (done by the `Titlebar` component) |
 | Linux    | removed, GTK shadow kept       | native (GTK client side decorations)                  |
 | macOS    | transparent, traffic lights kept | native                                              |
 
@@ -146,3 +150,12 @@ which every maximize / restore causes, including ones done by the OS.
 ### `fs/load_file`
 
 Payload is a file name, returns `{ data, type }`.
+
+### `shell/open_url`
+
+Payload is an `http(s)` or `mailto` URL, opened in the system browser / mail client (`openUrl()` in `lib/api`).
+Other schemes are refused.
+
+Following a link would replace the app with that page, which then still has `__call`. So `interceptLinks()`
+(`lib/window`) opens web and mail links this way and drops every other navigation, and `disableDrop()` stops dropped
+files and links from navigating.

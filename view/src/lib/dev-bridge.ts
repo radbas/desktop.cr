@@ -12,7 +12,7 @@ const setMaximized = (maximized: boolean) => {
 };
 
 const handlers: Record<string, (payload: unknown) => unknown> = {
-  window: (payload) => {
+  'window': (payload) => {
     switch (payload) {
       case 'maximize': return setMaximized(true);
       case 'restore': return setMaximized(false);
@@ -20,6 +20,10 @@ const handlers: Record<string, (payload: unknown) => unknown> = {
       case 'state': return { ...state };
       default: return null; // drag, resize:<edge>, minimize, close
     }
+  },
+  'shell/open_url': (payload) => {
+    window.open(String(payload), '_blank', 'noopener');
+    return null;
   },
 };
 

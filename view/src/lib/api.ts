@@ -76,6 +76,9 @@ export const win = {
   state: () => call<WindowState>('window', 'state'),
 };
 
+/** opens an http(s) or mailto URL in the system browser / mail client */
+export const openUrl = (url: string) => call<null>('shell/open_url', url);
+
 /**
  * Current window state, also after the OS maximized or restored the window
  * (snapping, shortcuts). Both resize the page, so the state is fetched again

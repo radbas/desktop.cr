@@ -65,6 +65,12 @@ class NativeWindow
     User32.IsZoomed(@handle) != 0
   end
 
+  def open_url(url : String)
+    result = Shell32.ShellExecuteW(@handle, "open".to_utf16, url.to_utf16, nil, nil, User32::SW_SHOWNORMAL)
+    # values <= 32 are error codes
+    raise "could not open '#{url}' (#{result.address})" if result.address <= 32
+  end
+
   # hand the current mouse press over to the window manager
   private def nc_button_down(hit : Int32)
     User32.ReleaseCapture
