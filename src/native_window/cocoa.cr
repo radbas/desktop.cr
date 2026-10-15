@@ -13,7 +13,7 @@ module ObjC
   # `(id, SEL, typeof(arg)...) -> R` and calls it
   def self.send(ret : R.class, receiver : Void*, selector : String, *args : *T) : R forall R, T
     {% begin %}
-      fn = Proc(Void*, Void*, {% for t in T.type_vars %} {{t}}, {% end %} R).new(
+      fn = Proc(Void*, Void*, {% for t in T.type_vars %} {{ t }}, {% end %} R).new(
         (->LibObjC.objc_msgSend).pointer, Pointer(Void).null
       )
       fn.call(receiver, LibObjC.sel_registerName(selector), *args)

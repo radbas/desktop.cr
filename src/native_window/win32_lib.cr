@@ -164,10 +164,10 @@ lib Dwm
   DWMWA_WINDOW_CORNER_PREFERENCE       = 33
 
   struct MARGINS
-    cxLeftWidth : Int32
-    cxRightWidth : Int32
-    cyTopHeight : Int32
-    cyBottomHeight : Int32
+    cx_left_width : Int32
+    cx_right_width : Int32
+    cy_top_height : Int32
+    cy_bottom_height : Int32
   end
 
   fun DwmExtendFrameIntoClientArea(hwnd : Void*, margins : MARGINS*) : Int32
