@@ -4,6 +4,7 @@ require "../api_handler"
 require "../native_window"
 
 # Window controls for a custom (web) title bar.
+# Must be registered sync, `NativeWindow` only works on the UI thread.
 #
 # payload: "drag" | "minmax" | "minimize" | "maximize" | "restore" | "close"
 #        | "state" | "resize:<n|s|e|w|ne|nw|se|sw>"
@@ -14,7 +15,7 @@ class WindowHandler
   end
 
   def call(payload : JSON::Any) : JSON::Any
-    action = payload.as_s? || return error("expected a string action")
+    action = payload.as_s? || raise ApiError.new("expected a string action")
 
     case action
     when "drag"     then @window.drag
@@ -25,10 +26,10 @@ class WindowHandler
     when "close"    then @view.terminate
     when "state"    then return state
     when .starts_with?("resize:")
-      edge = NativeWindow::Edge.parse?(action.lchop("resize:")) || return error("unknown edge in '#{action}'")
+      edge = NativeWindow::Edge.parse?(action.lchop("resize:")) || raise ApiError.new("unknown edge in '#{action}'")
       @window.resize(edge)
     else
-      return error("unknown window action '#{action}'")
+      raise ApiError.new("unknown window action '#{action}'")
     end
 
     JSON::Any.new(nil)
@@ -39,13 +40,6 @@ class WindowHandler
       "frameless" => JSON::Any.new(@window.frameless?),
       "maximized" => JSON::Any.new(@window.maximized?),
       "platform"  => JSON::Any.new(NativeWindow::PLATFORM),
-    })
-  end
-
-  private def error(message : String) : JSON::Any
-    JSON::Any.new({
-      "error"   => JSON::Any.new(true),
-      "message" => JSON::Any.new(message),
     })
   end
 end

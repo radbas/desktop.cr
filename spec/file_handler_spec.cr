@@ -17,11 +17,13 @@ describe FileHandler do
     handler.call(JSON::Any.new("data.bin"))["type"].as_s.should eq("application/octet-stream")
   end
 
-  it "returns an error for unknown files" do
-    handler.call(JSON::Any.new("missing.js"))["error"].as_bool.should be_true
+  it "raises for unknown files" do
+    expect_raises(ApiError, "file 'missing.js' not found") do
+      handler.call(JSON::Any.new("missing.js"))
+    end
   end
 
-  it "returns an error for non-string payloads" do
-    handler.call(JSON::Any.new(nil))["error"].as_bool.should be_true
+  it "raises for non-string payloads" do
+    expect_raises(ApiError) { handler.call(JSON::Any.new(nil)) }
   end
 end

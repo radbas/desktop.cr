@@ -24,11 +24,15 @@ Webview.with_window(640, 480, Webview::SizeHints::MIN, "Controller", DEBUG) do |
     "style.css" => {{ read_file "./view/dist/style.css" }},
   }))
 
+  # sync: runs on the UI thread, required for anything touching the window
   api.register_handler("window", WindowHandler.new(view, window))
 
-  # `view.run` blocks inside C, so fibers (`spawn`) do not run while the
-  # window is open. Do background work on a thread, `publish` is thread safe.
-  # Thread.new do
+  # async: runs on a worker thread, the JS promise resolves when it's done
+  # api.register_handler("slow", ->(payload : JSON::Any) { sleep 3.seconds; payload }, async: true)
+
+  # `view.run` blocks the main thread inside C, so plain `spawn` does not run
+  # while the window is open. Use an own execution context, `publish` is thread safe.
+  # Fiber::ExecutionContext::Isolated.new("clock") do
   #   loop do
   #     sleep 1.second
   #     api.publish("time", Time.utc.to_s("%H:%M:%S"))

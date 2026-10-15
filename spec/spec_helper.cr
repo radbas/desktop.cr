@@ -1,4 +1,5 @@
 require "spec"
 require "json"
+require "../src/api_router"
 require "../src/handler/file_handler"
 require "../src/native_window"
