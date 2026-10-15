@@ -8,7 +8,7 @@ https://github.com/webview/webview
 
 via the Crystal bindings https://github.com/naqvis/webview
 
-The page in `view/` must be built first (`view/dist/*` is embedded at compile time).
+Needs Crystal >= 1.22. The page in `view/` must be built first (`view/dist/*` is embedded at compile time).
 
 ## Build
 
@@ -64,6 +64,8 @@ build.bat         :: -> build\main.exe
 
 `crystal spec` runs the tests.
 
+`shards build ameba && bin/ameba` lints the Crystal sources, `pnpm lint` (in `view/`) the page.
+
 ## Frameless window
 
 Opt-in via `FRAMELESS` in `src/main.cr`. The page then has to draw its own title bar.
@@ -78,9 +80,36 @@ Opt-in via `FRAMELESS` in `src/main.cr`. The page then has to draw its own title
 
 ## JS API
 
-`__call(action, payload)` returns a promise. Errors resolve to `{ error: true, message }`.
+Use `view/src/lib/api.ts` instead of the raw globals:
 
-`__message(topic, data)` is called for `AppApi#publish`, if the page defines it.
+```ts
+import { call, win } from './lib/api';
+import { topic$ } from './lib/bridge';
+
+await win.minmax();
+const file = await call<{ data: string; type: string }>('fs/load_file', 'app.js'); // rejects with ApiError
+topic$<string>('time').subscribe(t => console.log(t)); // AppApi#publish("time", ...)
+```
+
+### Handlers
+
+```crystal
+api.register_handler("window", WindowHandler.new(view, window))  # sync
+api.register_handler("slow", SlowHandler.new, async: true)        # async
+```
+
+- **sync** (default): runs on the UI thread and blocks it while running. Keep it short. Anything touching the
+  view or `NativeWindow` must be sync.
+- **async**: runs on a worker thread (`Fiber::ExecutionContext::Parallel`), and the UI stays responsive. Must not touch
+  the view or `NativeWindow`; use `api.publish` for side effects (thread safe).
+
+Raise `ApiError` for expected failures; its message reaches JS. Any other exception is logged and passed on with its message.
+
+### Wire format
+
+- `__call(action, payload, id?)` resolves to the result or `{ error: true, message }`. For async handlers it
+  resolves to `{ __pending: true }` and the result follows via `__settle(id, result)`.
+- `__message(topic, data)` is called for `AppApi#publish`.
 
 ### `window`
 
