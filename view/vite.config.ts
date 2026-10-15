@@ -9,11 +9,11 @@ const sha256 = async (text: string) => {
 };
 
 // build only, the dev server needs inline scripts and a websocket.
-// script: the inlined bootstrap (by hash) and the app.js it imports from a blob,
+// script: the inlined bootstrap and the app.js it inserts, by their hashes,
 // style: style.css is injected as <style>, Mithril sets style attributes.
-const csp = async (script: string) => [
+const csp = (scriptHashes: string[]) => [
   `default-src 'none'`,
-  `script-src 'sha256-${await sha256(script)}' blob:`,
+  `script-src ${scriptHashes.map(hash => `'sha256-${hash}'`).join(' ')}`,
   `style-src 'unsafe-inline'`,
   `img-src data: blob:`,
   `font-src data:`,
@@ -46,14 +46,19 @@ export default defineConfig({
       configResolved(config) {
         root = config.root;
       },
-      async generateBundle() {
+      async generateBundle(_options, bundle) {
         // index.html is still the dev server entry, swap its entry script for the bootstrap
         const html = await this.fs.readFile(`${root}/index.html`, { encoding: 'utf8' });
         if (!html.includes(ENTRY_TAG)) {
           this.error(`index.html must contain ${ENTRY_TAG}`);
         }
+        const app = bundle['app.js'];
+        if (app?.type !== 'chunk') {
+          this.error('app.js missing from the bundle');
+        }
         const script = `(${bootstrap.toString()})();`;
-        const meta = `<meta http-equiv="Content-Security-Policy" content="${await csp(script)}">`;
+        const hashes = await Promise.all([script, app.code].map(sha256));
+        const meta = `<meta http-equiv="Content-Security-Policy" content="${csp(hashes)}">`;
         this.emitFile({
           type: 'asset',
           fileName: 'index.html',

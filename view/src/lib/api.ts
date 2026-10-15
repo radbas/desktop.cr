@@ -79,6 +79,10 @@ export const win = {
 /** opens an http(s) or mailto URL in the system browser / mail client */
 export const openUrl = (url: string) => call<null>('shell/open_url', url);
 
+/** writes to the app log file (see `AppDirs.state`), never rejects */
+export const log = (level: 'debug' | 'info' | 'warn' | 'error', message: string) =>
+  call<null>('log', { level, message }).catch(() => {});
+
 /**
  * Current window state, also after the OS maximized or restored the window
  * (snapping, shortcuts). Both resize the page, so the state is fetched again

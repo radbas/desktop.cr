@@ -23,16 +23,15 @@ export async function bootstrap() {
     el.textContent = style.data;
     document.head.appendChild(el);
 
-    const url = URL.createObjectURL(new Blob([app.data], { type: app.type }));
-    try {
-      await import(/* @vite-ignore */ url);
-    }
-    finally {
-      URL.revokeObjectURL(url);
-    }
+    // inline, allowed by its hash in the CSP
+    const script = document.createElement('script');
+    script.type = 'module';
+    script.textContent = app.data;
+    document.head.appendChild(script);
   }
   catch (err) {
     console.error(err);
+    __call('log', { level: 'error', message: `bootstrap: ${err}` }).catch(() => {});
     document.body.textContent = `failed to load: ${err instanceof Error ? err.message : String(err)}`;
   }
 }

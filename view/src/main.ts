@@ -1,6 +1,6 @@
 import { App } from './components/app.component';
 import { mount } from './lib/mount';
-import { disableContextMenu, disableDrop, disableHotkeys, interceptLinks } from './lib/window';
+import { disableContextMenu, disableDrop, disableHotkeys, forwardErrors, interceptLinks } from './lib/window';
 import './lib/api';
 import './lib/bridge';
 import 'the-new-css-reset/css/reset.css';
@@ -8,6 +8,7 @@ import './theme.css';
 import './global.css';
 
 const start = () => {
+  forwardErrors();
   disableHotkeys();
   disableContextMenu();
   disableDrop();

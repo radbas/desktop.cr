@@ -21,6 +21,8 @@ const handlers: Record<string, (payload: unknown) => unknown> = {
       default: return null; // drag, resize:<edge>, minimize, close
     }
   },
+  // the browser console has it already
+  'log': () => null,
   'shell/open_url': (payload) => {
     window.open(String(payload), '_blank', 'noopener');
     return null;

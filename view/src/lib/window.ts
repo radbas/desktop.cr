@@ -1,4 +1,5 @@
-import { openUrl } from './api';
+import { config } from 'rxjs';
+import { log, openUrl } from './api';
 
 export const disableHotkeys = () => {
   window.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -32,14 +33,11 @@ const EXTERNAL = new Set(['http:', 'https:', 'mailto:']);
 export const interceptLinks = () => {
   const handle = (e: MouseEvent) => {
     const link = e.target instanceof Element ? e.target.closest('a[href]') : null;
-    if (!(link instanceof HTMLAnchorElement) || e.defaultPrevented) {
-      return;
-    }
-    const url = new URL(link.href);
-    if (url.href.split('#')[0] === location.href.split('#')[0] && url.hash) {
+    if (!(link instanceof HTMLAnchorElement) || link.getAttribute('href')?.startsWith('#') || e.defaultPrevented) {
       return;
     }
     e.preventDefault();
+    const url = new URL(link.href);
     if (EXTERNAL.has(url.protocol)) {
       openUrl(url.href).catch(console.error);
     }
@@ -61,4 +59,56 @@ export const disableDrop = () => {
     }
   });
   window.addEventListener('drop', e => e.preventDefault());
+};
+
+const MAX_FORWARDED = 100;
+
+const format = (value: unknown): string => {
+  if (value instanceof Error) {
+    // JavaScriptCore's stack has no message
+    return `${value}\n${value.stack ?? ''}`;
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  try {
+    return JSON.stringify(value);
+  }
+  catch {
+    return String(value);
+  }
+};
+
+/**
+ * Release builds have no dev tools: writes uncaught errors, unhandled
+ * rejections, unhandled RxJS errors and `console.error` to the app log. Stops
+ * after 100 messages so an error in a loop can't fill the disk.
+ *
+ * WebKit (Linux, macOS) hides the details of uncaught errors in a page loaded
+ * with `view.html` (opaque origin), they arrive as "Script error.".
+ */
+export const forwardErrors = () => {
+  let count = 0;
+  const send = (message: string) => {
+    if (++count <= MAX_FORWARDED) {
+      log('error', message);
+    }
+  };
+
+  // `e.error` is null when WebKit hides the details, see above
+  window.addEventListener('error', e =>
+    send(e.error instanceof Error ? format(e.error) : `${e.message} (${e.filename}:${e.lineno}:${e.colno})`));
+  window.addEventListener('unhandledrejection', e => send(`unhandled rejection: ${format(e.reason)}`));
+
+  const consoleError = console.error.bind(console);
+  console.error = (...args: unknown[]) => {
+    consoleError(...args);
+    send(args.map(format).join(' '));
+  };
+
+  // RxJS rethrows these from a timeout, as uncaught errors without details
+  config.onUnhandledError = (err) => {
+    consoleError(err);
+    send(`unhandled rxjs error: ${format(err)}`);
+  };
 };
