@@ -57,6 +57,9 @@ class NativeWindow
     LibGtk.gtk_widget_show(@handle)
   end
 
+  # The window manager grabs the pointer, the webview never receives the
+  # button release. WebKit keeps the button pressed until the next click and
+  # fires no `pointerdown` in between, so start drag/resize from mouse events.
   def drag
     x, y = pointer_position
     LibGtk.gtk_window_begin_move_drag(@handle, LibGtk::BUTTON_PRIMARY, x, y, LibGtk.gtk_get_current_event_time)
