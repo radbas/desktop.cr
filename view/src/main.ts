@@ -7,7 +7,16 @@ import 'the-new-css-reset/css/reset.css';
 import './theme.css';
 import './global.css';
 
-disableHotkeys();
-disableContextMenu();
-// mount app
-mount(document.body, App, {});
+const start = () => {
+  disableHotkeys();
+  disableContextMenu();
+  mount(document.body, App, {});
+};
+
+if (import.meta.env.DEV) {
+  // no webview in the browser, fake the Crystal side first
+  import('./lib/dev-bridge').then(start, console.error);
+}
+else {
+  start();
+}

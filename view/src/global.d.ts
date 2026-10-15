@@ -1,7 +1,8 @@
-/* eslint-disable no-var, vars-on-top -- `declare var` puts these on `window` */
+/* eslint-disable no-var -- `declare var` puts these on `window` */
 
 // webview remote call, use `call()` from lib/api instead
-declare function __call(action: string, payload?: unknown, id?: number): Promise<unknown>;
+// (a `var` so lib/dev-bridge can stand in for it in the browser)
+declare var __call: (action: string, payload?: unknown, id?: number) => Promise<unknown>;
 
 // set by lib/api, settles async calls
 declare var __settle: ((id: number, result: unknown) => void) | undefined;
