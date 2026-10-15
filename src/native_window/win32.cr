@@ -6,6 +6,15 @@ class NativeWindow
   # must not be a closure, it is called from C
   @@subclass_proc : Proc(Void*, UInt32, UInt64, Int64, UInt64, UInt64, Int64)?
 
+  @subclassed = false
+
+  def self.app_id=(id : String)
+  end
+
+  def self.alert(title : String, message : String)
+    User32.MessageBoxW(nil, message.to_utf16, title.to_utf16, User32::MB_OK | User32::MB_ICONERROR)
+  end
+
   def color=(rgb : RGB)
     r, g, b = rgb
     color = r.to_u32 | (g.to_u32 << 8) | (b.to_u32 << 16)
@@ -17,11 +26,7 @@ class NativeWindow
   def frameless!
     return if @frameless
     @frameless = true
-
-    proc = @@subclass_proc ||= ->(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64, _id : UInt64, _data : UInt64) : Int64 {
-      NativeWindow.frameless_proc(hwnd, msg, w, l)
-    }
-    Comctl32.SetWindowSubclass(@handle, proc.pointer, SUBCLASS_ID, 0_u64)
+    subclass
 
     # force WM_NCCALCSIZE so the caption disappears right away
     User32.SetWindowPos(
@@ -71,6 +76,56 @@ class NativeWindow
     raise "could not open '#{url}' (#{result.address})" if result.address <= 32
   end
 
+  # from the exe resource, see src/assets/app.rc
+  def icon=(png : Bytes)
+  end
+
+  # "left top right bottom maximized" of the restored window, in workspace coordinates
+  def placement : String?
+    wp = User32::WINDOWPLACEMENT.new
+    wp.length = sizeof(User32::WINDOWPLACEMENT)
+    return if User32.GetWindowPlacement(@handle, pointerof(wp)) == 0
+
+    r = wp.normal_position
+    maximized = wp.show_cmd == User32::SW_MAXIMIZE ||
+                (wp.show_cmd == User32::SW_SHOWMINIMIZED && wp.flags & User32::WPF_RESTORETOMAXIMIZED != 0)
+    "#{r.left} #{r.top} #{r.right} #{r.bottom} #{maximized ? 1 : 0}"
+  end
+
+  # SetWindowPlacement moves the window back onto a monitor if it's off screen
+  def placement=(value : String)
+    left, top, right, bottom, maximized = value.split.map(&.to_i)
+    wp = User32::WINDOWPLACEMENT.new
+    wp.length = sizeof(User32::WINDOWPLACEMENT)
+    wp.show_cmd = (maximized == 1 ? User32::SW_MAXIMIZE : User32::SW_SHOWNORMAL).to_u32
+    wp.normal_position = User32::RECT.new(left: left, top: top, right: right, bottom: bottom)
+    User32.SetWindowPlacement(@handle, pointerof(wp))
+  end
+
+  def hook_close
+    subclass
+  end
+
+  def install_menu(app_name : String)
+  end
+
+  # Always installed once needed, the messages are handled per feature.
+  # *self* is passed as the subclass data, it lives as long as the window.
+  private def subclass
+    return if @subclassed
+    @subclassed = true
+
+    proc = @@subclass_proc ||= ->(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64, _id : UInt64, data : UInt64) : Int64 {
+      NativeWindow.subclass_proc(Pointer(Void).new(data).as(NativeWindow), hwnd, msg, w, l)
+    }
+    Comctl32.SetWindowSubclass(@handle, proc.pointer, SUBCLASS_ID, self.as(Void*).address)
+  end
+
+  # :nodoc:
+  def close_hooked? : Bool
+    !@on_close_request.nil?
+  end
+
   # hand the current mouse press over to the window manager
   private def nc_button_down(hit : Int32)
     User32.ReleaseCapture
@@ -78,12 +133,19 @@ class NativeWindow
   end
 
   # :nodoc:
-  def self.frameless_proc(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64) : Int64
+  def self.subclass_proc(window : NativeWindow, hwnd : Void*, msg : UInt32, w : UInt64, l : Int64) : Int64
     case msg
+    when User32::WM_CLOSE
+      if window.close_hooked?
+        window.close_requested
+        return 0_i64
+      end
     when User32::WM_NCCALCSIZE
-      return nc_calc_size(hwnd, w, l) if w != 0
+      return nc_calc_size(hwnd, w, l) if window.frameless? && w != 0
     when User32::WM_NCHITTEST
-      return nc_hit_test(hwnd, w, l)
+      return nc_hit_test(hwnd, w, l) if window.frameless?
+    when User32::WM_NCDESTROY
+      @@subclass_proc.try { |proc| Comctl32.RemoveWindowSubclass(hwnd, proc.pointer, SUBCLASS_ID) }
     end
     Comctl32.DefSubclassProc(hwnd, msg, w, l)
   rescue

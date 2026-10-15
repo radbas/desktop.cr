@@ -1,4 +1,5 @@
 require "json"
+require "log"
 require "./api_handler"
 
 # Maps action names to handlers and turns every failure into
@@ -6,12 +7,11 @@ require "./api_handler"
 class ApiRouter
   alias Handler = ApiHandler | Proc(JSON::Any, JSON::Any)
 
+  Log = ::Log.for("api")
+
   private record Route, handler : Handler, async : Bool
 
   @routes = {} of String => Route
-
-  def initialize(@log : IO = STDERR)
-  end
 
   def register(name : String, handler : Handler, async : Bool = false)
     @routes[name] = Route.new(handler, async)
@@ -27,8 +27,7 @@ class ApiRouter
   rescue ex : ApiError
     error(ex.message || "error in '#{action}'")
   rescue ex
-    # GUI apps on Windows may have no usable stderr
-    @log.puts "error in '#{action}': #{ex.inspect_with_backtrace}" rescue nil
+    Log.error(exception: ex) { "error in '#{action}'" } rescue nil
     error(ex.message || ex.class.name)
   end
 

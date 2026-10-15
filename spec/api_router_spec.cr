@@ -9,8 +9,7 @@ private class EchoHandler
 end
 
 describe ApiRouter do
-  log = IO::Memory.new
-  router = ApiRouter.new(log)
+  router = ApiRouter.new
   router.register("echo", EchoHandler.new)
   router.register("proc", ->(payload : JSON::Any) { JSON::Any.new(payload.as_i + 1) }, async: true)
   router.register("fail", ->(_payload : JSON::Any) : JSON::Any { raise ApiError.new("nope") })
@@ -38,9 +37,12 @@ describe ApiRouter do
   end
 
   it "turns unexpected exceptions into errors" do
-    result = router.call("crash", JSON::Any.new(nil))
-    result["error"].as_bool.should be_true
-    result["message"].as_s.should eq("boom")
-    log.to_s.should start_with("error in 'crash': boom")
+    Log.capture("api") do |logs|
+      result = router.call("crash", JSON::Any.new(nil))
+      result["error"].as_bool.should be_true
+      result["message"].as_s.should eq("boom")
+      logs.check(:error, "error in 'crash'")
+      logs.entry.exception.try(&.message).should eq("boom")
+    end
   end
 end

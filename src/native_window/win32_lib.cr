@@ -26,8 +26,14 @@ lib User32
 
   WS_EX_DLGMODALFRAME = 0x00000001_i64
 
-  WM_CLOSE   = 0x0010_u32
-  WM_SETICON = 0x0080_u32
+  WM_CLOSE     = 0x0010_u32
+  WM_SETICON   = 0x0080_u32
+  WM_NCDESTROY = 0x0082_u32
+
+  MB_OK        = 0x0000_u32
+  MB_ICONERROR = 0x0010_u32
+
+  WPF_RESTORETOMAXIMIZED = 0x0002_u32
 
   ICON_SMALL = 0
   ICON_BIG   = 1
@@ -79,12 +85,29 @@ lib User32
     bottom : Int32
   end
 
+  struct POINT
+    x : Int32
+    y : Int32
+  end
+
+  struct WINDOWPLACEMENT
+    length : UInt32
+    flags : UInt32
+    show_cmd : UInt32
+    min_position : POINT
+    max_position : POINT
+    normal_position : RECT
+  end
+
   struct NCCALCSIZE_PARAMS
     rgrc : RECT[3]
     lppos : Void*
   end
 
   fun GetWindowRect(hwnd : Void*, rect : RECT*) : Int32
+  fun GetWindowPlacement(hwnd : Void*, placement : WINDOWPLACEMENT*) : Int32
+  fun SetWindowPlacement(hwnd : Void*, placement : WINDOWPLACEMENT*) : Int32
+  fun MessageBoxW(hwnd : Void*, text : UInt16*, caption : UInt16*, type : UInt32) : Int32
   fun GetWindowLongPtrW(hwnd : Void*, index : Int32) : Int64
   fun SetWindowLongPtrW(hwnd : Void*, index : Int32, value : Int64) : Int64
   fun DefWindowProcW(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64) : Int64

@@ -1,6 +1,8 @@
 # webview already links gtk/webkit via pkg-config, these are only declarations
 @[Link("gtk-3")]
 @[Link("gdk-3")]
+@[Link("gdk_pixbuf-2.0")]
+@[Link("gobject-2.0")]
 @[Link("glib-2.0")]
 lib LibGtk
   alias Gboolean = LibC::Int
@@ -12,6 +14,10 @@ lib LibGtk
   end
 
   BUTTON_PRIMARY = 1
+
+  DIALOG_MODAL  = 1
+  MESSAGE_ERROR = 3
+  BUTTONS_OK    = 1
 
   # GdkWindowEdge
   enum WindowEdge
@@ -39,15 +45,52 @@ lib LibGtk
   fun gtk_window_begin_resize_drag(window : Void*, edge : WindowEdge, button : Int32, root_x : Int32, root_y : Int32, timestamp : UInt32)
   fun gtk_get_current_event_time : UInt32
   fun gtk_show_uri_on_window(parent : Void*, uri : LibC::Char*, timestamp : UInt32, error : GError**) : Gboolean
+  fun gtk_window_get_size(window : Void*, width : Int32*, height : Int32*)
+  fun gtk_window_get_position(window : Void*, x : Int32*, y : Int32*)
+  fun gtk_window_resize(window : Void*, width : Int32, height : Int32)
+  fun gtk_window_move(window : Void*, x : Int32, y : Int32)
+  fun gtk_window_set_icon(window : Void*, pixbuf : Void*)
+  fun gtk_window_set_title(window : Void*, title : LibC::Char*)
+  fun gtk_init_check(argc : Int32*, argv : LibC::Char***) : Gboolean
+  fun gtk_message_dialog_new(parent : Void*, flags : Int32, type : Int32, buttons : Int32, format : LibC::Char*, ...) : Void*
+  fun gtk_message_dialog_format_secondary_text(dialog : Void*, format : LibC::Char*, ...)
+  fun gtk_dialog_run(dialog : Void*) : Int32
+  fun gtk_widget_destroy(widget : Void*)
 
   fun gdk_display_get_default_seat(display : Void*) : Void*
   fun gdk_seat_get_pointer(seat : Void*) : Void*
   fun gdk_device_get_position(device : Void*, screen : Void**, x : Int32*, y : Int32*)
 
+  fun gdk_pixbuf_loader_new : Void*
+  fun gdk_pixbuf_loader_write(loader : Void*, buf : UInt8*, count : LibC::SizeT, error : GError**) : Gboolean
+  fun gdk_pixbuf_loader_close(loader : Void*, error : GError**) : Gboolean
+  fun gdk_pixbuf_loader_get_pixbuf(loader : Void*) : Void*
+
   fun g_error_free(error : GError*)
+  fun g_object_unref(object : Void*)
+  fun g_signal_connect_data(instance : Void*, signal : LibC::Char*, handler : Void*, data : Void*, destroy : Void*, flags : Int32) : LibC::ULong
+  fun g_set_prgname(name : LibC::Char*)
 end
 
 class NativeWindow
+  # size before maximizing, GTK only reports the maximized one
+  @normal : {Int32, Int32, Int32, Int32}?
+
+  # Wayland matches the window to `<id>.desktop` for its icon and name.
+  def self.app_id=(id : String)
+    LibGtk.g_set_prgname(id)
+  end
+
+  def self.alert(title : String, message : String)
+    return if LibGtk.gtk_init_check(nil, nil) == 0
+
+    dialog = LibGtk.gtk_message_dialog_new(nil, LibGtk::DIALOG_MODAL, LibGtk::MESSAGE_ERROR, LibGtk::BUTTONS_OK, "%s", title)
+    LibGtk.gtk_message_dialog_format_secondary_text(dialog, "%s", message)
+    LibGtk.gtk_window_set_title(dialog, title)
+    LibGtk.gtk_dialog_run(dialog)
+    LibGtk.gtk_widget_destroy(dialog)
+  end
+
   def color=(rgb : RGB)
     # would need a CSS provider; the page paints the background anyway
   end
@@ -112,6 +155,48 @@ class NativeWindow
     message = String.new(error.value.message)
     LibGtk.g_error_free(error)
     raise "could not open '#{url}': #{message}"
+  end
+
+  def icon=(png : Bytes)
+    loader = LibGtk.gdk_pixbuf_loader_new
+    LibGtk.gdk_pixbuf_loader_write(loader, png, png.size, nil)
+    if LibGtk.gdk_pixbuf_loader_close(loader, nil) != 0
+      LibGtk.gtk_window_set_icon(@handle, LibGtk.gdk_pixbuf_loader_get_pixbuf(loader))
+    end
+    LibGtk.g_object_unref(loader)
+  end
+
+  # "x y width height maximized", the position is ignored on Wayland
+  def placement : String?
+    maximized = maximized?
+    x, y, width, height = (@normal if maximized) || current_geometry
+    "#{x} #{y} #{width} #{height} #{maximized ? 1 : 0}"
+  end
+
+  def placement=(value : String)
+    x, y, width, height, maximized = value.split.map(&.to_i)
+    @normal = {x, y, width, height}
+    LibGtk.gtk_window_resize(@handle, width, height) if width > 0 && height > 0
+    LibGtk.gtk_window_move(@handle, x, y)
+    maximize if maximized == 1
+  end
+
+  def hook_close
+    handler = ->(_widget : Void*, _event : Void*, data : Void*) : LibGtk::Gboolean {
+      data.as(NativeWindow).close_requested
+      1 # keep the window
+    }
+    # self lives as long as the window
+    LibGtk.g_signal_connect_data(@handle, "delete-event", handler.pointer, self.as(Void*), nil, 0)
+  end
+
+  def install_menu(app_name : String)
+  end
+
+  private def current_geometry : {Int32, Int32, Int32, Int32}
+    LibGtk.gtk_window_get_position(@handle, out x, out y)
+    LibGtk.gtk_window_get_size(@handle, out width, out height)
+    {x, y, width, height}
   end
 
   # root coordinates are ignored on Wayland, which uses the implicit grab

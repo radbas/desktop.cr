@@ -1,5 +1,4 @@
 require "json"
-require "webview"
 require "../api_handler"
 require "../native_window"
 
@@ -11,7 +10,7 @@ require "../native_window"
 class WindowHandler
   include ApiHandler
 
-  def initialize(@view : Webview::Webview, @window : NativeWindow)
+  def initialize(@window : NativeWindow, @quit : Proc(Nil))
   end
 
   def call(payload : JSON::Any) : JSON::Any
@@ -23,7 +22,7 @@ class WindowHandler
     when "minimize" then @window.minimize
     when "maximize" then @window.maximize
     when "restore"  then @window.restore
-    when "close"    then @view.terminate
+    when "close"    then @quit.call
     when "state"    then return state
     when .starts_with?("resize:")
       edge = NativeWindow::Edge.parse?(action.lchop("resize:")) || raise ApiError.new("unknown edge in '#{action}'")

@@ -3,6 +3,7 @@
 lib LibObjC
   fun objc_getClass(name : LibC::Char*) : Void*
   fun sel_registerName(name : LibC::Char*) : Void*
+  fun class_addMethod(cls : Void*, name : Void*, imp : Void*, types : LibC::Char*) : UInt8
   # not variadic on arm64: only call it through `ObjC.send` with the exact
   # prototype of the target method
   fun objc_msgSend : Void
@@ -23,6 +24,19 @@ module ObjC
   def self.class(name : String) : Void*
     LibObjC.objc_getClass(name)
   end
+
+  # autoreleased NSString
+  def self.string(value : String) : Void*
+    send(Pointer(Void), self.class("NSString"), "stringWithUTF8String:", value.to_unsafe)
+  end
+
+  def self.to_s(ns_string : Void*) : String?
+    String.new(send(Pointer(UInt8), ns_string, "UTF8String")) unless ns_string.null?
+  end
+
+  def self.app : Void*
+    send(Pointer(Void), self.class("NSApplication"), "sharedApplication")
+  end
 end
 
 class NativeWindow
@@ -31,6 +45,29 @@ class NativeWindow
 
   # BOOL is `bool` on arm64 and `signed char` on x86_64, UInt8 fits both
   private YES = 1_u8
+
+  private NS_ALERT_STYLE_CRITICAL                  = 2_u64
+  private NS_APPLICATION_ACTIVATION_POLICY_REGULAR = 0_i64
+  private NS_TERMINATE_CANCEL                      = 0_u64
+
+  # the delegates' methods are plain C functions, they find the window here
+  @@instance : NativeWindow?
+
+  def self.app_id=(id : String)
+  end
+
+  def self.alert(title : String, message : String)
+    app = ObjC.app
+    # unbundled apps can't show windows otherwise
+    ObjC.send(UInt8, app, "setActivationPolicy:", NS_APPLICATION_ACTIVATION_POLICY_REGULAR)
+    ObjC.send(Nil, app, "activateIgnoringOtherApps:", YES)
+
+    alert = ObjC.send(Pointer(Void), ObjC.class("NSAlert"), "new")
+    ObjC.send(Nil, alert, "setAlertStyle:", NS_ALERT_STYLE_CRITICAL)
+    ObjC.send(Nil, alert, "setMessageText:", ObjC.string(title))
+    ObjC.send(Nil, alert, "setInformativeText:", ObjC.string(message))
+    ObjC.send(Int64, alert, "runModal")
+  end
 
   def color=(rgb : RGB)
     r, g, b = rgb
@@ -78,9 +115,89 @@ class NativeWindow
     ObjC.send(UInt8, @handle, "isZoomed") != 0
   end
 
+  # from the app bundle, see build.sh
+  def icon=(png : Bytes)
+  end
+
+  # NSWindow's own frame string, restored with `setFrameFromString:`
+  def placement : String?
+    ObjC.to_s(ObjC.send(Pointer(Void), @handle, "stringWithSavedFrame"))
+  end
+
+  def placement=(value : String)
+    ObjC.send(Nil, @handle, "setFrameFromString:", ObjC.string(value))
+  end
+
+  # Adds the methods to webview's delegate classes, which have no
+  # `windowShouldClose:` (close button, Cmd+W) and `applicationShouldTerminate:`
+  # (Cmd+Q, Dock "Quit"). Both cancel, `close_requested` quits on its own.
+  # Cancelling also cancels a logout or shutdown.
+  def hook_close
+    @@instance = self
+
+    should_close = ->(_self : Void*, _cmd : Void*, _sender : Void*) : UInt8 {
+      NativeWindow.instance.try &.close_requested
+      0_u8
+    }
+    should_terminate = ->(_self : Void*, _cmd : Void*, _sender : Void*) : UInt64 {
+      NativeWindow.instance.try &.close_requested
+      NS_TERMINATE_CANCEL
+    }
+    LibObjC.class_addMethod(ObjC.class("WebviewNSWindowDelegate"), LibObjC.sel_registerName("windowShouldClose:"),
+      should_close.pointer, "c@:@")
+    LibObjC.class_addMethod(ObjC.class("WebviewAppDelegate"), LibObjC.sel_registerName("applicationShouldTerminate:"),
+      should_terminate.pointer, "Q@:@")
+  end
+
+  # :nodoc:
+  def self.instance : NativeWindow?
+    @@instance
+  end
+
+  # Without a main menu Cmd+C / Cmd+V / Cmd+Q etc. do nothing: WKWebView gets
+  # them through the Edit menu. Items with a nil target go to the first responder.
+  def install_menu(app_name : String)
+    bar = ObjC.send(Pointer(Void), ObjC.class("NSMenu"), "new")
+    submenu(bar, app_name, [
+      {"Hide #{app_name}", "hide:", "h"},
+      nil,
+      {"Quit #{app_name}", "terminate:", "q"},
+    ])
+    submenu(bar, "Edit", [
+      {"Undo", "undo:", "z"},
+      {"Redo", "redo:", "Z"},
+      nil,
+      {"Cut", "cut:", "x"},
+      {"Copy", "copy:", "c"},
+      {"Paste", "paste:", "v"},
+      {"Select All", "selectAll:", "a"},
+    ])
+    submenu(bar, "Window", [
+      {"Minimize", "performMiniaturize:", "m"},
+      {"Close", "performClose:", "w"},
+    ])
+    ObjC.send(Nil, ObjC.app, "setMainMenu:", bar)
+  end
+
+  # nil items are separators, an uppercase key implies Shift
+  private def submenu(bar : Void*, title : String, items : Array({String, String, String}?))
+    menu = ObjC.send(Pointer(Void), ObjC.send(Pointer(Void), ObjC.class("NSMenu"), "alloc"), "initWithTitle:", ObjC.string(title))
+    items.each do |item|
+      if item
+        label, action, key = item
+        ObjC.send(Pointer(Void), menu, "addItemWithTitle:action:keyEquivalent:",
+          ObjC.string(label), LibObjC.sel_registerName(action), ObjC.string(key))
+      else
+        ObjC.send(Nil, menu, "addItem:", ObjC.send(Pointer(Void), ObjC.class("NSMenuItem"), "separatorItem"))
+      end
+    end
+    entry = ObjC.send(Pointer(Void), ObjC.class("NSMenuItem"), "new")
+    ObjC.send(Nil, entry, "setSubmenu:", menu)
+    ObjC.send(Nil, bar, "addItem:", entry)
+  end
+
   def open_url(url : String)
-    string = ObjC.send(Pointer(Void), ObjC.class("NSString"), "stringWithUTF8String:", url.to_unsafe)
-    ns_url = ObjC.send(Pointer(Void), ObjC.class("NSURL"), "URLWithString:", string)
+    ns_url = ObjC.send(Pointer(Void), ObjC.class("NSURL"), "URLWithString:", ObjC.string(url))
     raise "invalid url '#{url}'" if ns_url.null?
 
     workspace = ObjC.send(Pointer(Void), ObjC.class("NSWorkspace"), "sharedWorkspace")
