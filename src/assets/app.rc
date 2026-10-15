@@ -1,0 +1,3 @@
+// Icon of the exe in Explorer. 32512 is IDI_APPLICATION, which webview also
+// loads from the exe as the window class icon.
+32512 ICON "app.ico"

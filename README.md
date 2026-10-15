@@ -12,13 +12,13 @@ Needs Crystal >= 1.22.
 
 ## Build
 
-The page has to be built **before** the app: `view/dist/*` is embedded at compile time, and `build.sh` /
-`build.bat` don't build it. If you skip this step, the app silently embeds an old `dist`, or fails to compile
-when there is none.
+`build.sh` / `build.bat` build the page first (`view/dist/*` is embedded at compile time), then the app.
 
-```sh
-cd view && pnpm install && pnpm build && cd ..
-```
+Name, id and bundle id are in `src/app_info.cr`. `build.sh` reads them from there, `build.bat` has its own copy
+of `APP_ID`.
+
+The icon is `src/assets/app.png` (Linux, macOS bundle) and `src/assets/app.ico` (Windows exe). Both are 64px;
+replace them with your own, ideally from a 1024px source for the macOS bundle.
 
 ### Linux
 
@@ -29,7 +29,15 @@ Needs the GTK 3 and WebKitGTK development packages:
 - Fedora: `dnf install gtk3-devel webkit2gtk4.1-devel`
 
 ```sh
-./build.sh        # -> build/app
+./build.sh        # -> build/<id>, build/<id>.desktop, build/<id>.png
+```
+
+To install for the current user (Wayland takes the window icon and name from the `.desktop` file):
+
+```sh
+install -Dm755 build/radbas-view ~/.local/bin/radbas-view
+install -Dm644 build/radbas-view.desktop ~/.local/share/applications/radbas-view.desktop
+install -Dm644 build/radbas-view.png ~/.local/share/icons/hicolor/64x64/apps/radbas-view.png
 ```
 
 ### macOS
@@ -37,8 +45,11 @@ Needs the GTK 3 and WebKitGTK development packages:
 Needs the Xcode command line tools (`xcode-select --install`).
 
 ```sh
-./build.sh        # -> build/app
+./build.sh        # -> build/<name>.app
 ```
+
+The bundle is signed ad-hoc, which is enough to run it locally. Distributing it needs a Developer ID certificate
+and notarization.
 
 ### Windows
 
@@ -63,13 +74,20 @@ copy webview\build\core\Release\webview_static.lib to <your crystal installation
 change in shard naqvis/webview `@[Link("webview_static")]` in webview/src/lib.cr
 
 ```bat
-build.bat         :: -> build\main.exe
+set WEBVIEW_DLL=C:\path\to\webview.dll   :: optional, copied next to the exe
+build.bat                                :: -> build\<id>.exe
 ```
+
+The exe icon needs `rc.exe` from the Windows SDK; run `build.bat` from a Developer Command Prompt. Without it the
+build still works, just without an icon in Explorer.
+
+Without the WebView2 Runtime (preinstalled on Windows 11, not always on Windows 10) the app shows an error dialog
+and exits.
 
 ### Development
 
-`crystal run src/main.cr` builds without `--release`, which enables the dev tools. It embeds `view/dist` too,
-so rebuild the page after changing it.
+`crystal run src/main.cr` builds without `--release`, which enables the dev tools and debug logging. It embeds
+`view/dist` too, so rebuild the page (`pnpm build` in `view/`) after changing it.
 
 `pnpm dev` (in `view/`) runs the page in a normal browser. There is no Crystal side there, so
 `view/src/lib/dev-bridge.ts` stands in for `__call` with the `window` handler (maximize and restore are faked).
@@ -82,6 +100,33 @@ It's only loaded in dev and isn't part of the build.
 
 The built `index.html` gets a Content-Security-Policy (see `vite.config.ts`): no remote scripts, styles, images or
 requests. Loosen it there if the page needs them. The dev server doesn't use it.
+
+## Logs and state
+
+Logs and the window placement go to `$XDG_STATE_HOME/<id>` (`~/.local/state/<id>`) on Linux,
+`~/Library/Application Support/<id>` on macOS and `%LOCALAPPDATA%\<id>` on Windows (`AppDirs.state`):
+
+- `app.log`: Crystal `Log` output, plus page errors (uncaught errors, unhandled rejections, unhandled RxJS errors,
+  `console.error`, via `forwardErrors()` in `lib/window`). Moved to `app.log.1` on start once it's over 1 MB. Also
+  on stderr, except in Windows release builds.
+- `window`: size, position and maximized state, restored on start. Wayland doesn't let apps place windows, so only
+  the size is restored there.
+
+In WebKit (Linux, macOS), uncaught errors in the page show up only as "Script error.": a page loaded with
+`view.html` has an opaque origin, and WebKit hides the details. Rejections and `console.error` are logged in full.
+
+If startup fails, the error is logged and shown in a native dialog.
+
+## Quitting
+
+Every way out (close button, Alt+F4, Cmd+W, Cmd+Q, Dock "Quit", `win.close()`) goes through `quit` in
+`src/main.cr`, which saves the window placement first. Once the window is gone, `AppApi#close` stops async handlers
+from talking to the view.
+
+## macOS menu
+
+`NativeWindow#install_menu` adds the app, Edit and Window menus. Without an Edit menu, Cmd+C / Cmd+V etc. don't
+reach the web view.
 
 ## Frameless window
 
@@ -100,20 +145,22 @@ Opt-in via `FRAMELESS` in `src/main.cr`. The page then has to draw its own title
 Use `view/src/lib/api.ts` instead of the raw globals:
 
 ```ts
-import { call, win, windowState$ } from './lib/api';
+import { call, log, openUrl, win, windowState$ } from './lib/api';
 import { topic$ } from './lib/bridge';
 
 await win.minmax();
 windowState$.subscribe(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
 const file = await call<{ data: string; type: string }>('fs/load_file', 'app.js'); // rejects with ApiError
 topic$<string>('time').subscribe(t => console.log(t)); // AppApi#publish("time", ...)
+await openUrl('https://example.com'); // system browser
+log('info', 'hello'); // app.log
 ```
 
 ### Handlers
 
 ```crystal
-api.register_handler("window", WindowHandler.new(view, window))  # sync
-api.register_handler("slow", SlowHandler.new, async: true)        # async
+api.register_handler("window", WindowHandler.new(window, quit))  # sync
+api.register_handler("slow", SlowHandler.new, async: true)         # async
 ```
 
 - **sync** (default): runs on the UI thread and blocks it while running. Keep it short. Anything touching the
@@ -122,6 +169,8 @@ api.register_handler("slow", SlowHandler.new, async: true)        # async
   the view or `NativeWindow`; use `api.publish` for side effects (thread safe).
 
 Raise `ApiError` for expected failures; its message reaches JS. Any other exception is logged and passed on with its message.
+
+After `AppApi#close` (on quit), `publish` and async results are dropped.
 
 ### Wire format
 
@@ -150,6 +199,10 @@ which every maximize / restore causes, including ones done by the OS.
 ### `fs/load_file`
 
 Payload is a file name, returns `{ data, type }`.
+
+### `log`
+
+Payload is `{ level, message }`, `level` one of `debug info warn error`. Writes to the app log (`log()` in `lib/api`).
 
 ### `shell/open_url`
 
