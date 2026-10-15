@@ -1,58 +1,51 @@
-require "../api_handler"
-require "../win32"
+require "json"
 require "webview"
+require "../api_handler"
+require "../native_window"
 
+# Window controls for a custom (web) title bar.
+#
+# payload: "drag" | "minmax" | "minimize" | "maximize" | "restore" | "close"
+#        | "state" | "resize:<n|s|e|w|ne|nw|se|sw>"
 class WindowHandler
   include ApiHandler
 
-  # native window handle
-  def initialize(@view : Webview::Webview)
+  def initialize(@view : Webview::Webview, @window : NativeWindow)
   end
 
   def call(payload : JSON::Any) : JSON::Any
-    action = payload.as_s
+    action = payload.as_s? || return error("expected a string action")
 
-    if action == "drag"
-      User32.ReleaseCapture
-      User32.SendMessageW(
-        @view.window,
-        User32::WM_NCLBUTTONDOWN,
-        User32::HTCAPTION,
-        0
-      )
-    end
-
-    if action == "minmax"
-      # User32.SendMessageW(
-      #   @view.window,
-      #   User32::WM_NCLBUTTONDBLCLK,
-      #   User32::HTCAPTION,
-      #   0
-      # )
-      if User32.IsZoomed(@view.window) != 0
-        User32.ShowWindow(@view.window, User32::SW_RESTORE)
-      else
-        User32.ShowWindow(@view.window, User32::SW_MAXIMIZE)
-      end
-    end
-
-    if action == "minimize"
-      User32.ShowWindow(@view.window, User32::SW_MINIMIZE)
-    end
-
-    if action == "maximize"
-      User32.ShowWindow(@view.window, User32::SW_MAXIMIZE)
-    end
-
-    if action == "close"
-      User32.SendMessageW(
-        @view.window,
-        User32::WM_CLOSE,
-        0,
-        0
-      )
+    case action
+    when "drag"     then @window.drag
+    when "minmax"   then @window.toggle_maximize
+    when "minimize" then @window.minimize
+    when "maximize" then @window.maximize
+    when "restore"  then @window.restore
+    when "close"    then @view.terminate
+    when "state"    then return state
+    when .starts_with?("resize:")
+      edge = NativeWindow::Edge.parse?(action.lchop("resize:")) || return error("unknown edge in '#{action}'")
+      @window.resize(edge)
+    else
+      return error("unknown window action '#{action}'")
     end
 
     JSON::Any.new(nil)
+  end
+
+  private def state : JSON::Any
+    JSON::Any.new({
+      "frameless" => JSON::Any.new(@window.frameless?),
+      "maximized" => JSON::Any.new(@window.maximized?),
+      "platform"  => JSON::Any.new(NativeWindow::PLATFORM),
+    })
+  end
+
+  private def error(message : String) : JSON::Any
+    JSON::Any.new({
+      "error"   => JSON::Any.new(true),
+      "message" => JSON::Any.new(message),
+    })
   end
 end

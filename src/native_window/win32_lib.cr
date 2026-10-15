@@ -68,6 +68,10 @@ lib User32
   LR_DEFAULTSIZE  = 0x00000040_u32
   LR_LOADFROMFILE = 0x00000010_u32
 
+  SM_CXFRAME        = 32
+  SM_CYFRAME        = 33
+  SM_CXPADDEDBORDER = 92
+
   struct RECT
     left : Int32
     top : Int32
@@ -102,6 +106,8 @@ lib User32
   ) : Int64
   fun ShowWindow(hwnd : Void*, nCmdShow : Int32) : Int32
   fun IsZoomed(hwnd : Void*) : Int32
+  fun GetDpiForWindow(hwnd : Void*) : UInt32
+  fun GetSystemMetricsForDpi(index : Int32, dpi : UInt32) : Int32
   fun SetClassLongPtrW(
     hwnd : Void*,
     index : Int32,
