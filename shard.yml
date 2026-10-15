@@ -7,11 +7,19 @@ authors:
 targets:
   app:
     main: src/main.cr
+  ameba:
+    main: lib/ameba/bin/ameba.cr
 
 dependencies:
   webview:
     github: naqvis/webview
-    
-crystal: '>= 1.15.1'
+    version: ~> 0.2.6
+
+development_dependencies:
+  ameba:
+    github: crystal-ameba/ameba
+    version: ~> 1.7.0
+
+crystal: '>= 1.22.0'
 
 license: MIT

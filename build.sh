@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 
-shards install
+shards install --production
 
 if [ "$(uname)" = "Darwin" ]; then
   # the webview shard links `-lwebview.o` on macOS but only builds ext/webview.o
