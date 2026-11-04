@@ -7,12 +7,14 @@ import styles from './titlebar.module.css';
 
 export const Titlebar = component(() => {
   const state = fromObservable(windowState$);
+  let windowDragged = false;
 
   // Mouse, not pointer events: on Linux WebKit never sees the button release
   // after a native drag and keeps the button pressed until the next click.
   // Meanwhile a press fires `pointermove` instead of `pointerdown`, while
   // `mousedown` still fires. Same applies to `win.resize()`.
   const handleMousedown = async (e: MouseEvent) => {
+    windowDragged = false;
     if (e.target !== e.currentTarget || e.button !== 0) {
       return;
     }
@@ -21,12 +23,13 @@ export const Titlebar = component(() => {
     window.addEventListener('mousemove', async () => {
       listeners.abort();
       await win.drag();
+      windowDragged = true;
     }, { signal });
     window.addEventListener('mouseup', () => listeners.abort(), { signal });
   };
 
   const handleDblClick = async (e: MouseEvent) => {
-    if (e.target !== e.currentTarget) {
+    if (e.target !== e.currentTarget || windowDragged) {
       return;
     }
     await win.minmax();
