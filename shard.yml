@@ -1,8 +1,8 @@
-name: crystal_webview
+name: radbas-view
 version: 0.1.0
 
 authors:
-  - Johannes Rabausch <jrabausch@absatzformat.de>
+  - Johannes Rabausch <mail@jrabausch.de>
 
 targets:
   app:
