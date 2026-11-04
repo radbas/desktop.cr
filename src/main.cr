@@ -20,6 +20,9 @@ begin
   NativeWindow.app_id = APP_ID
 
   Webview.with_window(640, 480, Webview::SizeHints::MIN, APP_NAME, DEBUG) do |view|
+    # MIN only sets a lower bound, on macOS the window starts at 0x0 without a real size
+    view.size(800, 600, Webview::SizeHints::NONE)
+
     # call after any `view.size`, macOS resets the window style there
     window = NativeWindow.new(view)
     window.color = COLOR
