@@ -1,0 +1,35 @@
+# My App
+
+A [radbas View](https://github.com/radbas/desktop.cr) app: a Crystal backend (`src/`) and a web page as UI (`view/`).
+
+| File                        | What                                                                       |
+| --------------------------- | -------------------------------------------------------------------------- |
+| `radbas-view.yml`           | name, id and bundle id (the version is in `shard.yml`)                     |
+| `src/main.cr`               | window options, your handlers for `call()` in the page                     |
+| `src/assets/app.png`, `.ico` | icons (Linux and macOS, Windows exe)                                      |
+| `view/`                     | the page: Vite, TypeScript, Mithril, `@radbas/view`                        |
+
+## Setup
+
+```sh
+shards install                  # also puts bin/radbas-view in place
+(cd view && pnpm install)
+```
+
+## Develop
+
+```sh
+(cd view && pnpm dev)           # the page in a browser, with a fake Crystal side
+(cd view && pnpm build) && crystal run src/main.cr   # the real app, debug build with dev tools (F12)
+```
+
+The page is embedded at compile time, so rebuild it before `crystal run`.
+
+## Build
+
+```sh
+bin/radbas-view build           # Windows: bin\radbas-view.bat build
+```
+
+Gives `build/<id>` (+ `.desktop`, `.png`) on Linux, `build/<name>.app` on macOS and `build\<id>.exe` on Windows. See
+the radbas View README for the platform requirements.

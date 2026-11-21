@@ -1,0 +1,4 @@
+# identity
+name: "My: App"
+id: my-app
+bundle_id: com.example.my-app

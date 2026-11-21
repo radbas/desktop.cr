@@ -1,0 +1,11 @@
+{
+  "name": "radbas-view-workspace",
+  "private": true,
+  "description": "pnpm workspace: the @radbas/view package (js/) and the template's page (template/view/)",
+  "packageManager": "pnpm@11.8.0",
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint"
+  }
+}

@@ -1,0 +1,8 @@
+/lib/
+/bin/
+/.shards/
+/build/
+*.dwarf
+node_modules
+dist
+.DS_Store

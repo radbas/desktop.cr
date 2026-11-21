@@ -1,12 +1,16 @@
 name: radbas-view
 version: 0.1.0
+description: Desktop apps with a web page as UI, on top of webview
 
 authors:
   - Johannes Rabausch <mail@jrabausch.de>
 
+# `shards install` copies these into the app's bin/
+executables:
+  - radbas-view
+  - radbas-view.bat
+
 targets:
-  app:
-    main: src/main.cr
   ameba:
     main: lib/ameba/bin/ameba.cr
 

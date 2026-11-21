@@ -1,0 +1,9 @@
+# App identity, read by src/main.cr (`RadbasView.app_info`) and bin/radbas-view.
+# The version is in shard.yml.
+
+# shown in the title bar, the macOS menu and dialogs
+name: My App
+# executable, data folder and Linux .desktop name: a-z, 0-9, '.', '_', '-'
+id: my-app
+# macOS CFBundleIdentifier
+bundle_id: com.example.my-app

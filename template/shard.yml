@@ -1,0 +1,16 @@
+name: my-app
+version: 0.1.0
+
+authors:
+  - Your Name <you@example.com>
+
+targets:
+  my-app:
+    main: src/main.cr
+
+dependencies:
+  radbas-view:
+    # in your own app: git: https://github.com/radbas/desktop.cr.git (+ version: ~> 0.1.0)
+    path: ..
+
+crystal: '>= 1.22.0'

@@ -1,10 +1,11 @@
 /docs/
 /lib/
-/bin/
+/bin/ameba
 /.shards/
 *.dwarf
 node_modules
 dist
 /build/
-/main
 .DS_Store
+# an app made from the template commits it, the template itself has a path dependency
+/template/shard.lock

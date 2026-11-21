@@ -1,0 +1,110 @@
+#!/usr/bin/env sh
+# Release build of a radbas View app for Linux and macOS, on Windows use
+# radbas-view.bat. `shards install` copies it into the app's bin/:
+#
+#   bin/radbas-view build
+#     Linux: build/<id>, build/<id>.desktop, build/<id>.png
+#     macOS: build/<name>.app
+#
+# Name, id and bundle id come from radbas-view.yml, the version from shard.yml.
+# Expects the page in view/ (built into view/dist), src/main.cr and
+# src/assets/app.png.
+set -e
+cd "$(dirname "$0")/.."
+
+if [ "$1" != build ]; then
+  echo "usage: bin/radbas-view build" >&2
+  exit 2
+fi
+
+CONFIG=radbas-view.yml
+if [ ! -f "$CONFIG" ]; then
+  echo "$CONFIG not found in $(pwd)" >&2
+  exit 1
+fi
+
+# `key: value` from radbas-view.yml, without quotes
+value() {
+  v=$(sed -n "s/^$1[[:space:]]*:[[:space:]]*//p" "$CONFIG" | tr -d '\r' |
+    sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/")
+  if [ -z "$v" ]; then
+    echo "'$1' is missing in $CONFIG" >&2
+    exit 1
+  fi
+  echo "$v"
+}
+APP_NAME=$(value name)
+APP_ID=$(value id)
+BUNDLE_ID=$(value bundle_id)
+VERSION=$(shards version)
+
+if [ ! -d lib/webview ]; then
+  echo "run 'shards install' first" >&2
+  exit 1
+fi
+
+# the page is embedded at compile time; inside a pnpm workspace the
+# lockfile is at the workspace root
+FROZEN=
+if [ -f view/pnpm-lock.yaml ]; then FROZEN=--frozen-lockfile; fi
+(cd view && pnpm install $FROZEN && pnpm build)
+
+if [ "$(uname)" = "Darwin" ]; then
+  # the webview shard links `-lwebview.o` on macOS but only builds ext/webview.o
+  ar rcs lib/webview/ext/libwebview.o.a lib/webview/ext/webview.o
+fi
+
+mkdir -p build
+crystal build --release src/main.cr -o "build/$APP_ID"
+
+if [ "$(uname)" = "Darwin" ]; then
+  APP="build/$APP_NAME.app"
+  rm -rf "$APP"
+  mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+  mv "build/$APP_ID" "$APP/Contents/MacOS/$APP_ID"
+
+  ICONSET="build/app.iconset"
+  rm -rf "$ICONSET"
+  mkdir -p "$ICONSET"
+  for size in 16 32 128 256 512; do
+    sips -z $size $size src/assets/app.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) src/assets/app.png --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/app.icns"
+  rm -rf "$ICONSET"
+
+  cat > "$APP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>$APP_NAME</string>
+  <key>CFBundleDisplayName</key><string>$APP_NAME</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>CFBundleExecutable</key><string>$APP_ID</string>
+  <key>CFBundleIconFile</key><string>app</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+EOF
+
+  # ad-hoc signature, enough to run locally; distributing needs a
+  # Developer ID certificate and notarization
+  codesign --force --sign - "$APP"
+  echo "built $APP"
+else
+  cp src/assets/app.png "build/$APP_ID.png"
+  cat > "build/$APP_ID.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$APP_NAME
+Exec=$APP_ID
+Icon=$APP_ID
+Categories=Utility;
+StartupWMClass=$APP_ID
+EOF
+  echo "built build/$APP_ID (+ .desktop, .png)"
+fi

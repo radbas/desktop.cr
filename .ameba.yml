@@ -1,0 +1,4 @@
+# shards: ours and the template's (`shards install` in template/)
+Excluded:
+  - lib
+  - template/lib

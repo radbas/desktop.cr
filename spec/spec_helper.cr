@@ -1,8 +1,6 @@
 require "spec"
 require "json"
 require "log/spec"
-require "../src/api_router"
-require "../src/handler/file_handler"
-require "../src/handler/log_handler"
-require "../src/handler/shell_handler"
-require "../src/native_window"
+require "../src/radbas-view"
+
+include RadbasView

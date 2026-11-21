@@ -1,24 +1,189 @@
 # radbas View
 
-## Webview
+Desktop apps with a web page as UI and Crystal behind it, on top of
+[webview](https://github.com/webview/webview) (WebKitGTK on Linux, WKWebView on macOS, WebView2 on Windows) via
+the Crystal bindings [naqvis/webview](https://github.com/naqvis/webview). Needs Crystal >= 1.22.
 
-This uses:
+This repo has three parts:
 
-https://github.com/webview/webview
+| Path        | What                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------ |
+| `/`         | the `radbas-view` shard: window, JS bridge, built-in handlers, build script (`bin/radbas-view`)        |
+| `js/`       | the `@radbas/view` npm package: `call()`, window controls, error forwarding, dev bridge, Vite plugin |
+| `template/` | the starter app (Mithril page with its own title bar), copy it to start a new app                      |
 
-via the Crystal bindings https://github.com/naqvis/webview
+An app only contains its own code: `src/main.cr`, its handlers, the page in `view/` and `radbas-view.yml`. Updating
+the framework means bumping the shard and the npm package, which always share the same version.
 
-Needs Crystal >= 1.22.
+## Create an app
 
-## Build
+1. Copy `template/` somewhere (`git archive HEAD template | tar x --strip-components=1 -C my-app`).
+2. In `shard.yml`, replace `path: ..` with `git: https://github.com/radbas/desktop.cr.git` and `version: ~> 0.1.0`.
+   In `view/package.json`, replace `"@radbas/view": "workspace:^"` with `"^0.1.0"`.
+3. Set name, id and bundle id in `radbas-view.yml` and the name in `shard.yml`. Replace the icons in `src/assets/`.
+4. `shards install` (this also puts the build script in `bin/`), then `bin/radbas-view build`.
 
-`build.sh` / `build.bat` build the page first (`view/dist/*` is embedded at compile time), then the app.
+Commit `shard.lock` and `view/pnpm-lock.yaml`. See `template/README.md` for working on the app.
 
-Name, id and bundle id are in `src/app_info.cr`, the version in `shard.yml`. `build.sh` and `build.bat` read them
-from there.
+## Crystal API
 
-The icon is `src/assets/app.png` (Linux, macOS bundle) and `src/assets/app.ico` (Windows exe). Both are 64px;
-replace them with your own, ideally from a 1024px source for the macOS bundle.
+```crystal
+require "radbas-view"
+
+app = RadbasView::App.new(
+  RadbasView.app_info("../radbas-view.yml"),   # name, id, bundle id; version from shard.yml
+  RadbasView.embed_page("../view/dist"),       # index.html, app.js, style.css, at compile time
+  size: {800, 600}, min_size: {640, 480},
+  frameless: true,                             # the page draws its own title bar
+  color: {46_u8, 52_u8, 64_u8},                # window background, match the page
+  icon: {{ read_file("#{__DIR__}/assets/app.png") }}.to_slice,
+)
+
+app.handle("greet") { |payload| JSON::Any.new("hello #{payload.as_s}") }   # sync
+app.handle("slow", SlowHandler.new, async: true)                            # async
+app.on_start { |api, window| ... }  # UI thread, once the window exists
+app.run                             # blocks until the app quits
+```
+
+The paths given to `app_info` and `embed_page` are relative to the calling file. Both read their files at compile
+time, so build the page before the app. `app_info` checks the file and fails the compile with a message if a key is
+missing or the id isn't usable as a file name.
+
+`App#run` sets up logging, creates the window, restores its placement, registers the built-in handlers and yours,
+and runs the page. If startup fails, the error is logged and shown in a native dialog, and the process exits with 1.
+`debug:` (default: on unless built with `--release`) enables the dev tools and debug logging.
+
+### Handlers
+
+A handler is an `ApiHandler` (`def call(payload : JSON::Any) : JSON::Any`) or a block / `Proc(JSON::Any, JSON::Any)`.
+
+- **sync** (default): runs on the UI thread and blocks it while running. Keep it short. Anything touching the
+  view or `NativeWindow` must be sync.
+- **async**: runs on a worker thread (`Fiber::ExecutionContext::Parallel`), and the UI stays responsive. Must not touch
+  the view or `NativeWindow`; use `api.publish` for side effects (thread safe).
+
+Raise `RadbasView::ApiError` for expected failures; its message reaches JS. Any other exception is logged and passed
+on with its message. Handlers that need the window are registered in `on_start` with `api.register_handler`.
+
+`run` blocks the main thread inside C, so plain `spawn` does not run while the window is open. Background work
+needs its own execution context:
+
+```crystal
+app.on_start do |api|
+  Fiber::ExecutionContext::Isolated.new("clock") do
+    loop do
+      sleep 1.second
+      api.publish("time", Time.utc.to_s("%H:%M:%S")) # topic$('time') in the page
+    end
+  end
+end
+```
+
+After the window closes, `publish` and async results are dropped.
+
+## JS API
+
+```ts
+import { call, installDefaults, log, openUrl, topic$, win, windowState$ } from '@radbas/view';
+
+installDefaults(); // once at startup, see below
+await win.minmax();
+windowState$.subscribe(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
+const name = await call<string>('greet', 'you'); // rejects with ApiError
+topic$<string>('time').subscribe(t => console.log(t)); // api.publish("time", ...)
+await openUrl('https://example.com'); // system browser
+log('info', 'hello'); // app.log
+```
+
+`installDefaults()` calls `forwardErrors()`, `disableDrop()` and `interceptLinks()`, and in release builds also
+`disableHotkeys()` and `disableContextMenu()`. Each is exported on its own too:
+
+- `forwardErrors()` writes uncaught errors, unhandled rejections, unhandled RxJS errors and `console.error` to
+  the app log. Stops after 100 messages.
+- Following a link would replace the app with that page, which then still has `__call`. `interceptLinks()` opens
+  web and mail links in the system browser and drops every other navigation, and `disableDrop()` stops dropped
+  files and links from navigating.
+- `disableHotkeys()` blocks history navigation (Alt+Left / Right, the mouse back and forward buttons), reload,
+  find, print and zoom. `disableContextMenu()` removes the right click menu. Debug builds keep both for the dev tools.
+
+`rxjs` is a peer dependency.
+
+### Dev server
+
+`pnpm dev` runs the page in a normal browser. There is no Crystal side there, so `@radbas/view/dev-bridge` stands
+in for `__call` with the `window` handler (maximize and restore are faked). Import it first and only in dev:
+
+```ts
+if (import.meta.env.DEV) {
+  await import('@radbas/view/dev-bridge');
+}
+```
+
+### Vite plugin
+
+```ts
+import { radbasView } from '@radbas/view/vite';
+export default defineConfig({ plugins: [radbasView()] });
+```
+
+It builds the page so the shard can embed it: a single `app.js` and `style.css` (also when the page has no CSS),
+every other asset inlined as a data URL, and an `index.html` whose entry script is replaced by a small inlined
+bootstrap that loads both via `fs/load_file`. Options:
+
+- `entry`: the entry module as written in `index.html` (`<script type="module" src="...">`), default `/src/main.ts`.
+- `csp`: Content-Security-Policy directives to add or replace. The default allows no remote scripts, styles,
+  images or requests: `radbasView({ csp: { 'img-src': 'data: blob: https:' } })` loosens it. `script-src` always
+  keeps the hashes of the bootstrap and `app.js`. The dev server doesn't use the CSP.
+
+### Wire format
+
+- `__call(action, payload, id?)` resolves to the result or `{ error: true, message }`. For async handlers it
+  resolves to `{ __pending: true }` and the result follows via `__settle(id, result)`.
+- `__message(topic, data)` is called for `Api#publish`.
+- `window.__debug` is true in debug builds, `window.__radbasView` is the shard's version. `@radbas/view` warns
+  (console and app log) when its own version differs.
+
+## Built-in handlers
+
+### `window`
+
+Payload is one of:
+
+| Payload              | Description                                                 |
+| -------------------- | ----------------------------------------------------------- |
+| `drag`               | start moving the window, call on `pointermove` while pressed |
+| `resize:<edge>`      | start resizing, `<edge>` is `n s e w ne nw se sw`           |
+| `minmax`             | toggle maximized                                            |
+| `minimize`           |                                                             |
+| `maximize`           |                                                             |
+| `restore`            |                                                             |
+| `close`              | quit the app                                                |
+| `state`              | `{ frameless, maximized, platform }`                        |
+
+The window doesn't push state changes. `windowState$` asks for `state` again after every page `resize`,
+which every maximize / restore causes, including ones done by the OS.
+
+### `fs/load_file`
+
+Payload is a file name (`app.js` or `style.css`), returns `{ data, type }`. Used by the bootstrap.
+
+### `log`
+
+Payload is `{ level, message }`, `level` one of `debug info warn error`. Writes to the app log (`log()`). Messages
+are cut to 8000 characters.
+
+### `shell/open_url`
+
+Payload is an `http(s)` or `mailto` URL, opened in the system browser / mail client (`openUrl()`). Other schemes are
+refused.
+
+## Building an app
+
+`bin/radbas-view build` (`bin\radbas-view.bat build` on Windows) builds the page (`pnpm install`, `pnpm build` in
+`view/`, embedded at compile time) and then the app in release mode. It reads name, id and bundle id from
+`radbas-view.yml` and the version from `shard.yml`. The icon is `src/assets/app.png` (Linux, macOS bundle) and
+`src/assets/app.ico` (Windows exe), ideally from a 1024px source for the macOS bundle. Run `shards install` before
+the first build; the script doesn't, because that would replace the script while it runs.
 
 ### Linux
 
@@ -28,28 +193,19 @@ Needs the GTK 3 and WebKitGTK development packages:
 - Debian / Ubuntu: `apt install libgtk-3-dev libwebkit2gtk-4.1-dev`
 - Fedora: `dnf install gtk3-devel webkit2gtk4.1-devel`
 
-```sh
-./build.sh        # -> build/<id>, build/<id>.desktop, build/<id>.png
-```
-
-To install for the current user (Wayland takes the window icon and name from the `.desktop` file):
+The build gives `build/<id>`, `build/<id>.desktop` and `build/<id>.png`. To install for the current user (Wayland
+takes the window icon and name from the `.desktop` file):
 
 ```sh
-install -Dm755 build/radbas-view ~/.local/bin/radbas-view
-install -Dm644 build/radbas-view.desktop ~/.local/share/applications/radbas-view.desktop
-install -Dm644 build/radbas-view.png ~/.local/share/icons/hicolor/64x64/apps/radbas-view.png
+install -Dm755 build/my-app ~/.local/bin/my-app
+install -Dm644 build/my-app.desktop ~/.local/share/applications/my-app.desktop
+install -Dm644 build/my-app.png ~/.local/share/icons/hicolor/64x64/apps/my-app.png
 ```
 
 ### macOS
 
-Needs the Xcode command line tools (`xcode-select --install`).
-
-```sh
-./build.sh        # -> build/<name>.app
-```
-
-The bundle is signed ad-hoc, which is enough to run it locally. Distributing it needs a Developer ID certificate
-and notarization.
+Needs the Xcode command line tools (`xcode-select --install`). The build gives `build/<name>.app`, signed ad-hoc,
+which is enough to run it locally. Distributing it needs a Developer ID certificate and notarization.
 
 ### Windows
 
@@ -75,55 +231,35 @@ change in shard naqvis/webview `@[Link("webview_static")]` in webview/src/lib.cr
 
 ```bat
 set WEBVIEW_DLL=C:\path\to\webview.dll   :: optional, copied next to the exe
-build.bat                                :: -> build\<id>.exe
+bin\radbas-view.bat build                :: -> build\<id>.exe
 ```
 
-The exe icon and version info (Properties → Details) need `rc.exe` from the Windows SDK; run `build.bat` from a
-Developer Command Prompt. Without it the build still works, just without an icon and version in Explorer.
+The exe icon and version info (Properties → Details) need `rc.exe` from the Windows SDK; run the build from a
+Developer Command Prompt. Without it the build still works, just without an icon and version in Explorer. The
+resource script is `assets/app.rc` in this shard.
 
 Without the WebView2 Runtime (preinstalled on Windows 11, not always on Windows 10) the app shows an error dialog
 and exits.
 
-### Development
-
-`crystal run src/main.cr` builds without `--release`, which enables the dev tools (F12 or right click → Inspect,
-both blocked in release builds) and debug logging. It embeds `view/dist` too, so rebuild the page (`pnpm build` in
-`view/`) after changing it.
-
-`pnpm dev` (in `view/`) runs the page in a normal browser. There is no Crystal side there, so
-`view/src/lib/dev-bridge.ts` stands in for `__call` with the `window` handler (maximize and restore are faked).
-It's only loaded in dev and isn't part of the build.
-
-`crystal spec` runs the tests.
-
-`shards build ameba && bin/ameba` lints the Crystal sources, `pnpm lint` (in `view/`) the page.
-`pnpm build` type-checks first (`pnpm typecheck` on its own).
-
-The built `index.html` gets a Content-Security-Policy (see `vite.config.ts`): no remote scripts, styles, images or
-requests. Loosen it there if the page needs them. The dev server doesn't use it.
-
 ## Logs and state
 
 Logs and the window placement go to `$XDG_STATE_HOME/<id>` (`~/.local/state/<id>`) on Linux,
-`~/Library/Application Support/<id>` on macOS and `%LOCALAPPDATA%\<id>` on Windows (`AppDirs.state`):
+`~/Library/Application Support/<id>` on macOS and `%LOCALAPPDATA%\<id>` on Windows (`App#state_dir`):
 
-- `app.log`: Crystal `Log` output, plus page errors (uncaught errors, unhandled rejections, unhandled RxJS errors,
-  `console.error`, via `forwardErrors()` in `lib/window`). Moved to `app.log.1` on start once it's over 1 MB; the size
-  is only checked then. The page can add at most 100 messages per run, each cut to 8000 characters. Also on stderr,
-  except in Windows release builds.
+- `app.log`: Crystal `Log` output, plus page errors (via `forwardErrors()`). Moved to `app.log.1` on start once it's
+  over 1 MB; the size is only checked then. The page can add at most 100 errors per run. Also on stderr, except in
+  Windows release builds.
 - `window`: size, position and maximized state, restored on start. Wayland doesn't let apps place windows, so only
   the size is restored there.
 
 In WebKit (Linux, macOS), uncaught errors in the page show up only as "Script error.": a page loaded with
 `view.html` has an opaque origin, and WebKit hides the details. Rejections and `console.error` are logged in full.
 
-If startup fails, the error is logged and shown in a native dialog.
-
 ## Quitting
 
-Every way out (close button, Alt+F4, Cmd+W, Cmd+Q, Dock "Quit", `win.close()`) goes through `quit` in
-`src/main.cr`, which saves the window placement first. Once the window is gone, `AppApi#close` stops async handlers
-from talking to the view.
+Every way out (close button, Alt+F4, Cmd+W, Cmd+Q, Dock "Quit", `win.close()`) goes through the same quit in
+`App#run`, which saves the window placement first. Once the window is gone, `Api#close` stops async handlers from
+talking to the view.
 
 ## macOS menu
 
@@ -132,7 +268,7 @@ reach the web view.
 
 ## Frameless window
 
-Opt-in via `FRAMELESS` in `src/main.cr`. The page then has to draw its own title bar.
+Opt-in via `frameless: true`. The page then has to draw its own title bar (the template's `Titlebar` component).
 
 | Platform | Title bar                      | Resizing                                              |
 | -------- | ------------------------------ | ----------------------------------------------------- |
@@ -140,80 +276,36 @@ Opt-in via `FRAMELESS` in `src/main.cr`. The page then has to draw its own title
 | Linux    | removed, GTK shadow kept       | native (GTK client side decorations)                  |
 | macOS    | transparent, traffic lights kept | native                                              |
 
-`COLOR` in `src/main.cr` sets the window and web view background, and the caption/border color on Windows 11. Keep it
-in sync with the page background in `view/src/global.css`: on a resize or maximize every web view (WebKitGTK, WKWebView,
-WebView2) briefly shows its last frame at the old size and fills the rest with this color.
+`color:` sets the window and web view background, and the caption/border color on Windows 11. Keep it in sync with
+the page background: on a resize or maximize every web view (WebKitGTK, WKWebView, WebView2) briefly shows its last
+frame at the old size and fills the rest with this color.
 
-## JS API
+## Working on the framework
 
-Use `view/src/lib/api.ts` instead of the raw globals:
+`template/` is also the test app. Its shard depends on the repo via `path: ..`, and its page is in the pnpm
+workspace at the root together with `js/` (`"@radbas/view": "workspace:^"`). Changes to `src/` or `js/src/`
+show up there without publishing anything.
 
-```ts
-import { call, log, openUrl, win, windowState$ } from './lib/api';
-import { topic$ } from './lib/bridge';
+```sh
+pnpm install                # root: js/ and template/view/
+shards install              # root: webview, ameba for the specs and linting
+crystal spec                # shard specs
+shards build ameba && bin/ameba
+pnpm typecheck && pnpm lint # both packages
 
-await win.minmax();
-windowState$.subscribe(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
-const file = await call<{ data: string; type: string }>('fs/load_file', 'app.js'); // rejects with ApiError
-topic$<string>('time').subscribe(t => console.log(t)); // AppApi#publish("time", ...)
-await openUrl('https://example.com'); // system browser
-log('info', 'hello'); // app.log
+cd template
+shards install
+crystal run src/main.cr     # debug build: dev tools (F12, right click → Inspect), debug log
+bin/radbas-view build       # release build
 ```
 
-### Handlers
+`crystal run` embeds `view/dist` too, so rebuild the page (`pnpm build` in `template/view/`) after changing it.
 
-```crystal
-api.register_handler("window", WindowHandler.new(window, quit))  # sync
-api.register_handler("slow", SlowHandler.new, async: true)         # async
-```
+Inside the repo, `@radbas/view` resolves to `js/src/*.ts` directly. A published package uses `js/dist/`
+(`publishConfig` in `js/package.json`, built by `prepack`).
 
-- **sync** (default): runs on the UI thread and blocks it while running. Keep it short. Anything touching the
-  view or `NativeWindow` must be sync.
-- **async**: runs on a worker thread (`Fiber::ExecutionContext::Parallel`), and the UI stays responsive. Must not touch
-  the view or `NativeWindow`; use `api.publish` for side effects (thread safe).
+### Releasing
 
-Raise `ApiError` for expected failures; its message reaches JS. Any other exception is logged and passed on with its message.
-
-After `AppApi#close` (on quit), `publish` and async results are dropped.
-
-### Wire format
-
-- `__call(action, payload, id?)` resolves to the result or `{ error: true, message }`. For async handlers it
-  resolves to `{ __pending: true }` and the result follows via `__settle(id, result)`.
-- `__message(topic, data)` is called for `AppApi#publish`.
-
-### `window`
-
-Payload is one of:
-
-| Payload              | Description                                                 |
-| -------------------- | ----------------------------------------------------------- |
-| `drag`               | start moving the window, call on `pointermove` while pressed |
-| `resize:<edge>`      | start resizing, `<edge>` is `n s e w ne nw se sw`           |
-| `minmax`             | toggle maximized                                            |
-| `minimize`           |                                                             |
-| `maximize`           |                                                             |
-| `restore`            |                                                             |
-| `close`              | quit the app                                                |
-| `state`              | `{ frameless, maximized, platform }`                        |
-
-The window doesn't push state changes. `windowState$` asks for `state` again after every page `resize`,
-which every maximize / restore causes, including ones done by the OS.
-
-### `fs/load_file`
-
-Payload is a file name, returns `{ data, type }`.
-
-### `log`
-
-Payload is `{ level, message }`, `level` one of `debug info warn error`. Writes to the app log (`log()` in `lib/api`).
-
-### `shell/open_url`
-
-Payload is an `http(s)` or `mailto` URL, opened in the system browser / mail client (`openUrl()` in `lib/api`).
-Other schemes are refused.
-
-Following a link would replace the app with that page, which then still has `__call`. So `interceptLinks()`
-(`lib/window`) opens web and mail links this way and drops every other navigation, and `disableDrop()` stops dropped
-files and links from navigating. `disableHotkeys()` blocks history navigation (Alt+Left / Right, the mouse back and
-forward buttons), reload, find, print and zoom.
+The shard and `@radbas/view` share one version: bump `shard.yml`, `js/package.json` and `js/src/version.ts` together
+(`crystal spec` checks they match), tag the commit for shards, and `pnpm publish` in `js/` (to npm or a private
+registry).
