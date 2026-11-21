@@ -9,8 +9,11 @@ import './global.css';
 
 const start = () => {
   forwardErrors();
-  disableHotkeys();
-  disableContextMenu();
+  // debug builds keep F12 and "Inspect" for the dev tools
+  if (window.__debug !== true) {
+    disableHotkeys();
+    disableContextMenu();
+  }
   disableDrop();
   interceptLinks();
   mount(document.body, App, {});

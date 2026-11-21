@@ -14,8 +14,8 @@ Needs Crystal >= 1.22.
 
 `build.sh` / `build.bat` build the page first (`view/dist/*` is embedded at compile time), then the app.
 
-Name, id and bundle id are in `src/app_info.cr`. `build.sh` reads them from there, `build.bat` has its own copy
-of `APP_ID`.
+Name, id and bundle id are in `src/app_info.cr`, the version in `shard.yml`. `build.sh` and `build.bat` read them
+from there.
 
 The icon is `src/assets/app.png` (Linux, macOS bundle) and `src/assets/app.ico` (Windows exe). Both are 64px;
 replace them with your own, ideally from a 1024px source for the macOS bundle.
@@ -78,16 +78,17 @@ set WEBVIEW_DLL=C:\path\to\webview.dll   :: optional, copied next to the exe
 build.bat                                :: -> build\<id>.exe
 ```
 
-The exe icon needs `rc.exe` from the Windows SDK; run `build.bat` from a Developer Command Prompt. Without it the
-build still works, just without an icon in Explorer.
+The exe icon and version info (Properties → Details) need `rc.exe` from the Windows SDK; run `build.bat` from a
+Developer Command Prompt. Without it the build still works, just without an icon and version in Explorer.
 
 Without the WebView2 Runtime (preinstalled on Windows 11, not always on Windows 10) the app shows an error dialog
 and exits.
 
 ### Development
 
-`crystal run src/main.cr` builds without `--release`, which enables the dev tools and debug logging. It embeds
-`view/dist` too, so rebuild the page (`pnpm build` in `view/`) after changing it.
+`crystal run src/main.cr` builds without `--release`, which enables the dev tools (F12 or right click → Inspect,
+both blocked in release builds) and debug logging. It embeds `view/dist` too, so rebuild the page (`pnpm build` in
+`view/`) after changing it.
 
 `pnpm dev` (in `view/`) runs the page in a normal browser. There is no Crystal side there, so
 `view/src/lib/dev-bridge.ts` stands in for `__call` with the `window` handler (maximize and restore are faked).
@@ -107,8 +108,9 @@ Logs and the window placement go to `$XDG_STATE_HOME/<id>` (`~/.local/state/<id>
 `~/Library/Application Support/<id>` on macOS and `%LOCALAPPDATA%\<id>` on Windows (`AppDirs.state`):
 
 - `app.log`: Crystal `Log` output, plus page errors (uncaught errors, unhandled rejections, unhandled RxJS errors,
-  `console.error`, via `forwardErrors()` in `lib/window`). Moved to `app.log.1` on start once it's over 1 MB. Also
-  on stderr, except in Windows release builds.
+  `console.error`, via `forwardErrors()` in `lib/window`). Moved to `app.log.1` on start once it's over 1 MB; the size
+  is only checked then. The page can add at most 100 messages per run, each cut to 8000 characters. Also on stderr,
+  except in Windows release builds.
 - `window`: size, position and maximized state, restored on start. Wayland doesn't let apps place windows, so only
   the size is restored there.
 
@@ -213,4 +215,5 @@ Other schemes are refused.
 
 Following a link would replace the app with that page, which then still has `__call`. So `interceptLinks()`
 (`lib/window`) opens web and mail links this way and drops every other navigation, and `disableDrop()` stops dropped
-files and links from navigating.
+files and links from navigating. `disableHotkeys()` blocks history navigation (Alt+Left / Right, the mouse back and
+forward buttons), reload, find, print and zoom.

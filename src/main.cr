@@ -28,7 +28,7 @@ begin
     window = NativeWindow.new(view)
     window.color = COLOR
     window.frameless! if FRAMELESS
-    window.icon = {{ read_file("./src/assets/app.png") }}.to_slice
+    window.icon = {{ read_file("#{__DIR__}/assets/app.png") }}.to_slice
     window.install_menu(APP_NAME)
 
     placement = AppDirs.state / "window"
@@ -50,8 +50,8 @@ begin
     api = AppApi.new(view)
 
     api.register_handler("fs/load_file", FileHandler.new({
-      "app.js"    => {{ read_file "./view/dist/app.js" }},
-      "style.css" => {{ read_file "./view/dist/style.css" }},
+      "app.js"    => {{ read_file "#{__DIR__}/../view/dist/app.js" }},
+      "style.css" => {{ read_file "#{__DIR__}/../view/dist/style.css" }},
     }))
 
     # sync: runs on the UI thread, required for anything touching the window
@@ -72,7 +72,9 @@ begin
     #   end
     # end
 
-    view.html = {{ read_file "./view/dist/index.html" }}
+    # lets the page keep its dev tools shortcuts, see view/src/main.ts
+    view.init("window.__debug = #{DEBUG};")
+    view.html = {{ read_file "#{__DIR__}/../view/dist/index.html" }}
     view.run
     api.close
   end

@@ -26,6 +26,9 @@ let root = '.';
 export default defineConfig({
   build: {
     cssCodeSplit: false,
+    // the page can only load app.js and style.css (see bootstrap.ts), images and
+    // fonts have to be data URLs, whatever their size
+    assetsInlineLimit: () => true,
     rollupOptions: {
       // build from main.ts, not index.html, so Vite doesn't inject
       // <script src> / <link> tags that can't load under `view.html`
@@ -51,6 +54,10 @@ export default defineConfig({
         const html = await this.fs.readFile(`${root}/index.html`, { encoding: 'utf8' });
         if (!html.includes(ENTRY_TAG)) {
           this.error(`index.html must contain ${ENTRY_TAG}`);
+        }
+        const extra = Object.keys(bundle).filter(name => name !== 'app.js' && name !== 'style.css');
+        if (extra.length > 0) {
+          this.error(`only app.js and style.css can be loaded, also emitted: ${extra.join(', ')}`);
         }
         const app = bundle['app.js'];
         if (app?.type !== 'chunk') {

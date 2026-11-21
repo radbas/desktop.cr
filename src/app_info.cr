@@ -1,4 +1,4 @@
-# App identity. build.sh reads these lines, build.bat has its own copy of APP_ID.
+# App identity. build.sh and build.bat read these lines.
 
 # shown in the title bar, the macOS menu and dialogs
 APP_NAME = "Controller"

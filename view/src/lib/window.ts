@@ -1,19 +1,44 @@
 import { config } from 'rxjs';
 import { log, openUrl } from './api';
 
+// with Ctrl / Cmd: find, find next, reload, print, zoom
+const MOD_KEYS = new Set(['f', 'g', 'r', 'p', '+', '-', '=', '0']);
+
+/**
+ * Browser shortcuts that make no sense in the app: reload, find, print, zoom
+ * and history navigation (keys and the mouse back / forward buttons), which
+ * would replace the app with the previous page.
+ */
 export const disableHotkeys = () => {
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     // Ctrl on Windows / Linux, Cmd on macOS
     const mod = e.ctrlKey || e.metaKey;
-    const key = e.key.toLowerCase();
     if (
       /^F\d{1,2}$/.test(e.key) // function keys, not Shift+F
-      || (mod && (key === 'f' || key === 'r'))
+      || (mod && MOD_KEYS.has(e.key.toLowerCase()))
+      || (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))
+      || e.key === 'BrowserBack' || e.key === 'BrowserForward'
     ) {
       e.preventDefault();
       e.stopImmediatePropagation();
     }
   });
+
+  // mouse back (3) / forward (4)
+  const blockHistoryButtons = (e: MouseEvent) => {
+    if (e.button === 3 || e.button === 4) {
+      e.preventDefault();
+    }
+  };
+  window.addEventListener('mouseup', blockHistoryButtons);
+  window.addEventListener('auxclick', blockHistoryButtons);
+
+  // Ctrl + wheel and pinch zoom (a pinch arrives as a wheel with ctrlKey)
+  window.addEventListener('wheel', (e) => {
+    if (e.ctrlKey) {
+      e.preventDefault();
+    }
+  }, { passive: false });
 };
 
 export const disableContextMenu = () => {
