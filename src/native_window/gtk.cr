@@ -13,11 +13,20 @@ lib LibGtk
     message : LibC::Char*
   end
 
+  struct GdkRGBA
+    red : Float64
+    green : Float64
+    blue : Float64
+    alpha : Float64
+  end
+
   BUTTON_PRIMARY = 1
 
   DIALOG_MODAL  = 1
   MESSAGE_ERROR = 3
   BUTTONS_OK    = 1
+
+  STYLE_PROVIDER_PRIORITY_APPLICATION = 600
 
   # GdkWindowEdge
   enum WindowEdge
@@ -56,6 +65,13 @@ lib LibGtk
   fun gtk_message_dialog_format_secondary_text(dialog : Void*, format : LibC::Char*, ...)
   fun gtk_dialog_run(dialog : Void*) : Int32
   fun gtk_widget_destroy(widget : Void*)
+  fun gtk_bin_get_child(bin : Void*) : Void*
+  fun gtk_widget_get_style_context(widget : Void*) : Void*
+  fun gtk_style_context_add_provider(context : Void*, provider : Void*, priority : UInt32)
+  fun gtk_css_provider_new : Void*
+  fun gtk_css_provider_load_from_data(provider : Void*, data : LibC::Char*, length : LibC::SSizeT, error : GError**) : Gboolean
+
+  fun webkit_web_view_set_background_color(web_view : Void*, rgba : GdkRGBA*)
 
   fun gdk_display_get_default_seat(display : Void*) : Void*
   fun gdk_seat_get_pointer(seat : Void*) : Void*
@@ -81,6 +97,9 @@ class NativeWindow
     LibGtk.g_set_prgname(id)
   end
 
+  def self.webview_background=(rgb : RGB)
+  end
+
   def self.alert(title : String, message : String)
     return if LibGtk.gtk_init_check(nil, nil) == 0
 
@@ -91,8 +110,22 @@ class NativeWindow
     LibGtk.gtk_widget_destroy(dialog)
   end
 
+  # On a resize WebKit keeps showing its last frame until the web process
+  # delivers one at the new size, the rest is filled with the web view's and
+  # the window's background. Both default to the theme (white).
   def color=(rgb : RGB)
-    # would need a CSS provider; the page paints the background anyway
+    r, g, b = rgb
+    web_view = LibGtk.gtk_bin_get_child(@handle)
+    unless web_view.null?
+      rgba = LibGtk::GdkRGBA.new(red: r / 255.0, green: g / 255.0, blue: b / 255.0, alpha: 1.0)
+      LibGtk.webkit_web_view_set_background_color(web_view, pointerof(rgba))
+    end
+
+    provider = LibGtk.gtk_css_provider_new
+    LibGtk.gtk_css_provider_load_from_data(provider, "window { background-color: rgb(#{r}, #{g}, #{b}); }", -1, nil)
+    LibGtk.gtk_style_context_add_provider(LibGtk.gtk_widget_get_style_context(@handle), provider,
+      LibGtk::STYLE_PROVIDER_PRIORITY_APPLICATION)
+    LibGtk.g_object_unref(provider)
   end
 
   # Replaces the title bar with an empty widget that is never shown. GTK

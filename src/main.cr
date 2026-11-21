@@ -8,7 +8,7 @@ require "./handler/*"
 
 # opt-in: hide the native title bar, the page draws its own
 FRAMELESS = true
-# window / title bar color, matches the page background
+# window / web view background, keep in sync with the page background (view/src/global.css)
 COLOR = {46_u8, 52_u8, 64_u8}
 # dev tools only in non-release builds
 DEBUG = {{ !flag?(:release) }}
@@ -18,6 +18,7 @@ Log.info { "#{APP_NAME} #{APP_VERSION} starting" }
 
 begin
   NativeWindow.app_id = APP_ID
+  NativeWindow.webview_background = COLOR
 
   Webview.with_window(640, 480, Webview::SizeHints::MIN, APP_NAME, DEBUG) do |view|
     # MIN only sets a lower bound, on macOS the window starts at 0x0 without a real size

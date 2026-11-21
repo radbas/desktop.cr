@@ -138,7 +138,9 @@ Opt-in via `FRAMELESS` in `src/main.cr`. The page then has to draw its own title
 | Linux    | removed, GTK shadow kept       | native (GTK client side decorations)                  |
 | macOS    | transparent, traffic lights kept | native                                              |
 
-`COLOR` sets the caption/border color (Windows 11) or the window background (macOS).
+`COLOR` in `src/main.cr` sets the window and web view background, and the caption/border color on Windows 11. Keep it
+in sync with the page background in `view/src/global.css`: on a resize or maximize every web view (WebKitGTK, WKWebView,
+WebView2) briefly shows its last frame at the old size and fills the rest with this color.
 
 ## JS API
 

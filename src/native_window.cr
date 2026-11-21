@@ -5,7 +5,8 @@ require "webview"
 # (HWND on Windows, GtkWindow* on Linux, NSWindow* on macOS).
 #
 # Every platform implements:
-#   color=(rgb)       window/caption color (best effort, no-op where unsupported)
+#   color=(rgb)       window, web view and caption background (best effort), fills
+#                     the gap while the web view renders a resize; match the page
 #   frameless!        remove the native title bar, keep resizing
 #   drag              start moving the window (call while a mouse button is down)
 #   resize(edge)      start resizing from an edge (call while a mouse button is down)
@@ -18,6 +19,8 @@ require "webview"
 #   hook_close        route close requests to `close_requested`, see `on_close_request`
 #   install_menu      application menu (macOS only)
 #   self.app_id=      set before the window exists (Linux only)
+#   self.webview_background=  set before the window exists (Windows only, WebView2
+#                     reads it at creation)
 #   self.alert        modal error dialog, works without a window
 #
 # All methods must be called on the UI thread (bound callbacks and

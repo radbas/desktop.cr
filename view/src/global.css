@@ -1,5 +1,9 @@
 html {
   -webkit-text-size-adjust: 100%;
+  /* same as COLOR in src/main.cr: the web view shows it around a stale
+     frame while it renders a resize */
+  background-color: rgb(46, 52, 64);
+  color: white;
 }
 
 body {

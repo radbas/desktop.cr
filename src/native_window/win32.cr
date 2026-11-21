@@ -11,6 +11,21 @@ class NativeWindow
   def self.app_id=(id : String)
   end
 
+  private WEBVIEW2_BACKGROUND_ENV = "WEBVIEW2_DEFAULT_BACKGROUND_COLOR"
+
+  # WebView2 fills the area around its last frame with this while a resize
+  # renders (white by default). It's only read when the web view is created.
+  def self.webview_background=(rgb : RGB)
+    r, g, b = rgb
+    ENV[WEBVIEW2_BACKGROUND_ENV] = "FF%02X%02X%02X" % {r, g, b}
+  end
+
+  def initialize(view : Webview::Webview)
+    previous_def
+    # the web view exists now, don't pass it on to programs `open_url` starts
+    ENV.delete(WEBVIEW2_BACKGROUND_ENV)
+  end
+
   def self.alert(title : String, message : String)
     User32.MessageBoxW(nil, message.to_utf16, title.to_utf16, User32::MB_OK | User32::MB_ICONERROR)
   end

@@ -56,6 +56,9 @@ class NativeWindow
   def self.app_id=(id : String)
   end
 
+  def self.webview_background=(rgb : RGB)
+  end
+
   def self.alert(title : String, message : String)
     app = ObjC.app
     # unbundled apps can't show windows otherwise
@@ -74,6 +77,14 @@ class NativeWindow
     color = ObjC.send(Pointer(Void), ObjC.class("NSColor"), "colorWithSRGBRed:green:blue:alpha:",
       r / 255.0, g / 255.0, b / 255.0, 1.0)
     ObjC.send(Nil, @handle, "setBackgroundColor:", color)
+
+    # what WKWebView shows around its last frame while a resize renders,
+    # it defaults to the page background once the page has painted (macOS 12+)
+    web_view = ObjC.send(Pointer(Void), @handle, "contentView")
+    selector = LibObjC.sel_registerName("setUnderPageBackgroundColor:")
+    if !web_view.null? && ObjC.send(UInt8, web_view, "respondsToSelector:", selector) != 0
+      ObjC.send(Nil, web_view, "setUnderPageBackgroundColor:", color)
+    end
   end
 
   # Keeps the traffic lights and native resizing, the content extends below
