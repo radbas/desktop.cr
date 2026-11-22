@@ -12,7 +12,7 @@ This repo has three parts:
 | `js/`       | the `@radbas/view` npm package: `call()`, window controls, error forwarding, dev bridge, Vite plugin |
 | `template/` | the starter app (Mithril page with its own title bar), copy it to start a new app                      |
 
-An app only contains its own code: `src/main.cr`, its handlers, the page in `view/` and `radbas-view.yml`. Updating
+An app only contains its own code: `src/main.cr`, its handlers, the page in `view/` and `radbas-view.env`. Updating
 the framework means bumping the shard and the npm package, which always share the same version.
 
 ## Create an app
@@ -20,7 +20,7 @@ the framework means bumping the shard and the npm package, which always share th
 1. Copy `template/` somewhere (`git archive HEAD template | tar x --strip-components=1 -C my-app`).
 2. In `shard.yml`, replace `path: ..` with `git: https://github.com/radbas/desktop.cr.git` and `version: ~> 0.1.0`.
    In `view/package.json`, replace `"@radbas/view": "workspace:^"` with `"^0.1.0"`.
-3. Set name, id and bundle id in `radbas-view.yml` and the name in `shard.yml`. Replace the icons in `src/assets/`.
+3. Set name, id and bundle id in `radbas-view.env` and the name in `shard.yml`. Replace the icons in `src/assets/`.
 4. `shards install` (this also puts the build script in `bin/`), then `bin/radbas-view build`.
 
 Commit `shard.lock` and `view/pnpm-lock.yaml`. See `template/README.md` for working on the app.
@@ -31,7 +31,7 @@ Commit `shard.lock` and `view/pnpm-lock.yaml`. See `template/README.md` for work
 require "radbas-view"
 
 app = RadbasView::App.new(
-  RadbasView.app_info("../radbas-view.yml"),   # name, id, bundle id; version from shard.yml
+  RadbasView.app_info("../radbas-view.env"),   # name, id, bundle id; version from shard.yml
   RadbasView.embed_page("../view/dist"),       # index.html, app.js, style.css, at compile time
   size: {800, 600}, min_size: {640, 480},
   frameless: true,                             # the page draws its own title bar
@@ -47,7 +47,8 @@ app.run                             # blocks until the app quits
 
 The paths given to `app_info` and `embed_page` are relative to the calling file. Both read their files at compile
 time, so build the page before the app. `app_info` checks the file and fails the compile with a message if a key is
-missing or the id isn't usable as a file name.
+missing or unknown, or the id isn't usable as a file name. The file has one `KEY=value` per line (`NAME`, `ID`,
+`BUNDLE_ID`): no quotes, no spaces around `=`, everything after the first `=` is the value, `#` starts a comment line.
 
 `App#run` sets up logging, creates the window, restores its placement, registers the built-in handlers and yours,
 and runs the page. If startup fails, the error is logged and shown in a native dialog, and the process exits with 1.
@@ -181,7 +182,7 @@ refused.
 
 `bin/radbas-view build` (`bin\radbas-view.bat build` on Windows) builds the page (`pnpm install`, `pnpm build` in
 `view/`, embedded at compile time) and then the app in release mode. It reads name, id and bundle id from
-`radbas-view.yml` and the version from `shard.yml`. The icon is `src/assets/app.png` (Linux, macOS bundle) and
+`radbas-view.env` and the version from `shard.yml`. The icon is `src/assets/app.png` (Linux, macOS bundle) and
 `src/assets/app.ico` (Windows exe), ideally from a 1024px source for the macOS bundle. Run `shards install` before
 the first build; the script doesn't, because that would replace the script while it runs.
 

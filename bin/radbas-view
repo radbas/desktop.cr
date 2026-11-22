@@ -6,7 +6,7 @@
 #     Linux: build/<id>, build/<id>.desktop, build/<id>.png
 #     macOS: build/<name>.app
 #
-# Name, id and bundle id come from radbas-view.yml, the version from shard.yml.
+# Name, id and bundle id come from radbas-view.env, the version from shard.yml.
 # Expects the page in view/ (built into view/dist), src/main.cr and
 # src/assets/app.png.
 set -e
@@ -17,25 +17,24 @@ if [ "$1" != build ]; then
   exit 2
 fi
 
-CONFIG=radbas-view.yml
+CONFIG=radbas-view.env
 if [ ! -f "$CONFIG" ]; then
   echo "$CONFIG not found in $(pwd)" >&2
   exit 1
 fi
 
-# `key: value` from radbas-view.yml, without quotes
+# the value of `KEY=value` in radbas-view.env, the last one wins
 value() {
-  v=$(sed -n "s/^$1[[:space:]]*:[[:space:]]*//p" "$CONFIG" | tr -d '\r' |
-    sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/")
+  v=$(sed -n "s/^$1=//p" "$CONFIG" | tr -d '\r' | tail -n 1)
   if [ -z "$v" ]; then
     echo "'$1' is missing in $CONFIG" >&2
     exit 1
   fi
   echo "$v"
 }
-APP_NAME=$(value name)
-APP_ID=$(value id)
-BUNDLE_ID=$(value bundle_id)
+APP_NAME=$(value NAME)
+APP_ID=$(value ID)
+BUNDLE_ID=$(value BUNDLE_ID)
 VERSION=$(shards version)
 
 if [ ! -d lib/webview ]; then

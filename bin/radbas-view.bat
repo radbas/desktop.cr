@@ -4,7 +4,7 @@ rem into the app's bin\:
 rem
 rem   bin\radbas-view.bat build    -> build\<id>.exe
 rem
-rem Name and id come from radbas-view.yml, the version from shard.yml.
+rem Name and id come from radbas-view.env, the version from shard.yml.
 rem Expects the page in view\ (built into view\dist), src\main.cr and
 rem src\assets\app.ico.
 setlocal
@@ -15,14 +15,22 @@ if /i not "%~1"=="build" (
   exit /b 2
 )
 
-set CONFIG=radbas-view.yml
+set CONFIG=radbas-view.env
 if not exist %CONFIG% (
   echo %CONFIG% not found in %CD%
   exit /b 1
 )
 
-call :value name APP_NAME || goto :error
-call :value id APP_ID || goto :error
+rem KEY=value lines in radbas-view.env as APP_NAME, APP_ID, ..., the last one wins
+for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%CONFIG%") do set "APP_%%a=%%b"
+if not defined APP_NAME (
+  echo 'NAME' is missing in %CONFIG%
+  exit /b 1
+)
+if not defined APP_ID (
+  echo 'ID' is missing in %CONFIG%
+  exit /b 1
+)
 for /f %%v in ('shards version') do set VERSION=%%v
 if not defined VERSION goto :error
 
@@ -63,16 +71,6 @@ exit /b 0
 :error
 echo build failed
 exit /b 1
-
-rem set %2 to the value of `%1: ...` in radbas-view.yml, without quotes
-:value
-set %2=
-for /f "tokens=1,* delims=: " %%a in ('findstr /b /c:"%1:" %CONFIG%') do set "%2=%%~b"
-if not defined %2 (
-  echo '%1' is missing in %CONFIG%
-  exit /b 1
-)
-exit /b 0
 
 rem build\app.res from the shard's app.rc, the app's icon and build\app_info.h
 :resources

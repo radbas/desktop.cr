@@ -4,7 +4,7 @@ require "radbas-view"
 COLOR = {46_u8, 52_u8, 64_u8}
 
 app = RadbasView::App.new(
-  RadbasView.app_info("../radbas-view.yml"),
+  RadbasView.app_info("../radbas-view.env"),
   # build the page first (`pnpm build` in view/), `bin/radbas-view build` does
   RadbasView.embed_page("../view/dist"),
   size: {800, 600},

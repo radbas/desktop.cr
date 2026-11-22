@@ -4,7 +4,7 @@ A [radbas View](https://github.com/radbas/desktop.cr) app: a Crystal backend (`s
 
 | File                        | What                                                                       |
 | --------------------------- | -------------------------------------------------------------------------- |
-| `radbas-view.yml`           | name, id and bundle id (the version is in `shard.yml`)                     |
+| `radbas-view.env`           | name, id and bundle id (the version is in `shard.yml`)                     |
 | `src/main.cr`               | window options, your handlers for `call()` in the page                     |
 | `src/assets/app.png`, `.ico` | icons (Linux and macOS, Windows exe)                                      |
 | `view/`                     | the page: Vite, TypeScript, Mithril, `@radbas/view`                        |

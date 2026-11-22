@@ -8,31 +8,37 @@ module RadbasView
   # `bin/radbas-view` reads, and the version from the shard.yml next to it.
   # *path* is relative to the calling file.
   #
-  # ```yaml
-  # # radbas-view.yml, flat `key: value` lines only
-  # name: My App
-  # id: my-app
-  # bundle_id: com.example.my-app
+  # One `KEY=value` per line: no quotes, no spaces around `=`, everything
+  # after the first `=` is the value, `#` starts a comment line.
+  #
   # ```
-  macro app_info(path = "../radbas-view.yml", dir = __DIR__)
+  # # radbas-view.env
+  # NAME=My App
+  # ID=my-app
+  # BUNDLE_ID=com.example.my-app
+  # ```
+  macro app_info(path = "../radbas-view.env", dir = __DIR__)
     {% file = (path.starts_with?("/") || path =~ /^[A-Za-z]:[\\\/]/) ? path : "#{dir.id}/#{path.id}" %}
     {% fields = {} of Nil => Nil %}
     {% for line in read_file(file).lines %}
-      {% line = line.strip %}
-      {% unless line.empty? || line.starts_with?("#") %}
-        {% key = line.gsub(/\s*:.*$/, "") %}
-        {% fields[key] = line.gsub(/^[^:]*:\s*/, "").gsub(/^"(.*)"$/, "\\1").gsub(/^'(.*)'$/, "\\1") %}
+      {% line = line.gsub(/\r$/, "") %}
+      {% unless line.strip.empty? || line.starts_with?("#") %}
+        {% key = line.gsub(/=.*$/, "") %}
+        {% unless line.includes?("=") && %w[NAME ID BUNDLE_ID].includes?(key) %}
+          {% raise "#{file.id}: expected NAME=, ID= or BUNDLE_ID=, got '#{line.id}'" %}
+        {% end %}
+        {% fields[key] = line.gsub(/^[^=]*=/, "") %}
       {% end %}
     {% end %}
-    {% for key in %w[name id bundle_id] %}
+    {% for key in %w[NAME ID BUNDLE_ID] %}
       {% raise "#{file.id}: '#{key.id}' is missing" if fields[key] == nil || fields[key].empty? %}
     {% end %}
-    {% raise "#{file.id}: id '#{fields["id"].id}' may only use a-z, 0-9, '.', '_' and '-'" unless fields["id"] =~ /^[a-z0-9][a-z0-9._-]*$/ %}
+    {% raise "#{file.id}: ID '#{fields["ID"].id}' may only use a-z, 0-9, '.', '_' and '-'" unless fields["ID"] =~ /^[a-z0-9][a-z0-9._-]*$/ %}
     {% root = file.gsub(/[\\\/][^\\\/]*$/, "") %}
     ::RadbasView::AppInfo.new(
-      name: {{ fields["name"] }},
-      id: {{ fields["id"] }},
-      bundle_id: {{ fields["bundle_id"] }},
+      name: {{ fields["NAME"] }},
+      id: {{ fields["ID"] }},
+      bundle_id: {{ fields["BUNDLE_ID"] }},
       version: {{ system("shards version \"#{root.id}\"").chomp.stringify }},
     )
   end
