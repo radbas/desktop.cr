@@ -69,8 +69,9 @@ module RadbasView
     SW_SHOWNA          = 8
     SW_RESTORE         = 9
 
-    GCLP_HICON   = -14
-    GCLP_HICONSM = -34
+    GCLP_HICON         = -14
+    GCLP_HICONSM       = -34
+    GCLP_HBRBACKGROUND = -10
 
     LR_DEFAULTSIZE  = 0x00000040_u32
     LR_LOADFROMFILE = 0x00000010_u32
@@ -152,6 +153,12 @@ module RadbasView
       height : Int32,
       flags : UInt32,
     ) : Void*
+  end
+
+  @[Link("gdi32")]
+  lib Gdi32
+    fun CreateSolidBrush(color : UInt32) : Void*
+    fun DeleteObject(obj : Void*) : Int32
   end
 
   @[Link("comctl32")]

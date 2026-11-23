@@ -8,6 +8,7 @@ module RadbasView
     @@subclass_proc : Proc(Void*, UInt32, UInt64, Int64, UInt64, UInt64, Int64)?
 
     @subclassed = false
+    @background_brush = Pointer(Void).null
 
     def self.app_id=(id : String)
     end
@@ -23,6 +24,8 @@ module RadbasView
       Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_CAPTION_COLOR, pointerof(colorref), sizeof(UInt32))
       Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_BORDER_COLOR, pointerof(colorref), sizeof(UInt32))
 
+      fill_host_windows(colorref)
+
       # WebView2 fills the area around its last frame with this while a resize
       # renders, and shows it until the page has painted (white by default)
       return if @browser.null?
@@ -35,6 +38,27 @@ module RadbasView
       result = Com.call(Int32, controller, WebView2::CONTROLLER2_PUT_DEFAULT_BACKGROUND_COLOR, argb)
       Com.release(controller)
       Log.warn { "can't set the WebView2 background (0x%08X)" % result } unless result == Com::S_OK
+    end
+
+    # webview's window classes have no background brush, so whatever WebView2
+    # hasn't rendered yet after a resize or maximize stays black. The class
+    # brush makes the default WM_ERASEBKGND fill it with the color instead,
+    # right away, before WebView2's next frame.
+    private def fill_host_windows(colorref : UInt32)
+      brush = Gdi32.CreateSolidBrush(colorref)
+      if brush.null?
+        Log.warn { "can't create the window background brush" }
+        return
+      end
+
+      widget = @view.native_handle(Webview::NativeHandleKind::UI_WIDGET)
+      {@handle, widget}.each do |hwnd|
+        User32.SetClassLongPtrW(hwnd, User32::GCLP_HBRBACKGROUND, brush.address.to_i64) unless hwnd.null?
+      end
+
+      # only now that no class uses it anymore
+      Gdi32.DeleteObject(@background_brush) unless @background_brush.null?
+      @background_brush = brush
     end
 
     def frameless!
