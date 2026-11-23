@@ -252,8 +252,10 @@ module RadbasView
 
     # GtkFileChooserNative: the desktop portal where there is one (Flatpak,
     # KDE with GTK_USE_PORTAL=1), the GTK dialog otherwise. Unref it when done.
+    # No parent: GNOME attaches modal dialogs to their parent, which breaks
+    # when the chooser is larger than the window. Still modal to the app.
     private def file_chooser(options : DialogOptions, action : LibGtk::FileChooserAction) : Void*
-      dialog = LibGtk.gtk_file_chooser_native_new(options.title.try(&.to_unsafe) || Pointer(UInt8).null, @handle, action, nil, nil)
+      dialog = LibGtk.gtk_file_chooser_native_new(options.title.try(&.to_unsafe) || Pointer(UInt8).null, nil, action, nil, nil)
       directory, name = options.start
       directory.try { |dir| LibGtk.gtk_file_chooser_set_current_folder(dialog, dir) }
       LibGtk.gtk_file_chooser_set_current_name(dialog, name) if name && action.save?

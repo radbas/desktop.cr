@@ -92,7 +92,7 @@ module RadbasView
       maximized? ? restore : maximize
     end
 
-    # Native file picker attached to the window, returns the chosen paths or
+    # Native file picker, modal to the window, returns the chosen paths or
     # nil when cancelled.
     #
     # - *default_path*: a directory to start in, or a file to start next to
@@ -109,7 +109,7 @@ module RadbasView
       show_open_dialog(DialogOptions.new(title, default_path, filters), multiple, directory)
     end
 
-    # Native save dialog attached to the window, returns the chosen path or
+    # Native save dialog, modal to the window, returns the chosen path or
     # nil when cancelled. Asks before overwriting an existing file.
     #
     # - *default_path*: a directory to start in, or a file: start next to it

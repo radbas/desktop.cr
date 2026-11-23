@@ -191,7 +191,7 @@ are cut to 8000 characters.
 
 ### `dialog/open`, `dialog/save`
 
-Native file dialogs (`dialog.open()`, `dialog.save()`), attached to the window. Payload (all optional):
+Native file dialogs (`dialog.open()`, `dialog.save()`), modal to the app window. Payload (all optional):
 `{ title, defaultPath, filters: [{ name, extensions }], multiple, directory }`; `multiple` and `directory` (pick
 folders) only for `open`, `save` rejects them. `defaultPath` is a directory to start in, or a file: start in its
 directory, and `save` suggests its name. `~` is expanded. Extensions may start with a dot and otherwise only contain
@@ -205,7 +205,7 @@ arguments), called from a deferred handler, see [Handlers](#handlers).
 | Platform | Dialog                                                                                    |
 | -------- | ----------------------------------------------------------------------------------------- |
 | Windows  | `IFileOpenDialog` / `IFileSaveDialog`                                                     |
-| Linux    | `GtkFileChooserNative`: the desktop portal where there is one (Flatpak, KDE), GTK otherwise |
+| Linux    | `GtkFileChooserNative` as a separate window: the desktop portal where there is one (Flatpak, KDE), GTK otherwise |
 | macOS    | `NSOpenPanel` / `NSSavePanel` as a separate panel (not a sheet); no filter menu, the extensions of all filters are allowed |
 
 On macOS, `publish` and async results wait until the dialog is closed.
