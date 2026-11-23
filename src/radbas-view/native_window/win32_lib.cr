@@ -221,4 +221,52 @@ module RadbasView
       size : UInt32,
     ) : Int32
   end
+
+  lib LibCom
+    struct GUID
+      data1 : UInt32
+      data2 : UInt16
+      data3 : UInt16
+      data4 : UInt8[8]
+    end
+  end
+
+  # Calls COM interface methods by their vtable slot (IUnknown takes 0-2)
+  module Com
+    S_OK = 0
+
+    # `Com.call(Int32, obj, 27, arg)` casts slot 27 of *obj*'s vtable to
+    # `(this, typeof(arg)...) -> R` and calls it
+    def self.call(ret : R.class, obj : Void*, slot : Int32, *args : *T) : R forall R, T
+      {% begin %}
+        fn = Proc(Void*, {% for t in T.type_vars %} {{ t }}, {% end %} R).new(
+          obj.as(Void***).value[slot], Pointer(Void).null
+        )
+        fn.call(obj, *args)
+      {% end %}
+    end
+
+    # IUnknown::QueryInterface, nil if *obj* doesn't implement *iid*.
+    # The result has to be released.
+    def self.query(obj : Void*, iid : LibCom::GUID) : Void*?
+      result = Pointer(Void).null
+      result if call(Int32, obj, 0, pointerof(iid), pointerof(result)) == S_OK && !result.null?
+    end
+
+    # IUnknown::Release
+    def self.release(obj : Void*) : Nil
+      call(UInt32, obj, 2)
+    end
+  end
+
+  # The parts of WebView2.h that are used
+  module WebView2
+    # ICoreWebView2Controller2, extends ICoreWebView2Controller (slots 3-25)
+    IID_CONTROLLER2 = LibCom::GUID.new(
+      data1: 0xc979903e_u32, data2: 0xd4ca_u16, data3: 0x4228_u16,
+      data4: StaticArray[0x92_u8, 0xeb_u8, 0x47_u8, 0xee_u8, 0x3f_u8, 0xa9_u8, 0x6e_u8, 0xab_u8]
+    )
+    # put_DefaultBackgroundColor(COREWEBVIEW2_COLOR)
+    CONTROLLER2_PUT_DEFAULT_BACKGROUND_COLOR = 27
+  end
 end

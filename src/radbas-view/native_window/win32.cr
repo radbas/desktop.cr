@@ -12,31 +12,29 @@ module RadbasView
     def self.app_id=(id : String)
     end
 
-    private WEBVIEW2_BACKGROUND_ENV = "WEBVIEW2_DEFAULT_BACKGROUND_COLOR"
-
-    # WebView2 fills the area around its last frame with this while a resize
-    # renders (white by default). It's only read when the web view is created.
-    def self.webview_background=(rgb : RGB)
-      r, g, b = rgb
-      ENV[WEBVIEW2_BACKGROUND_ENV] = "FF%02X%02X%02X" % {r, g, b}
-    end
-
-    def initialize(view : Webview::Webview)
-      previous_def
-      # the web view exists now, don't pass it on to programs `open_url` starts
-      ENV.delete(WEBVIEW2_BACKGROUND_ENV)
-    end
-
     def self.alert(title : String, message : String)
       User32.MessageBoxW(nil, message.to_utf16, title.to_utf16, User32::MB_OK | User32::MB_ICONERROR)
     end
 
-    def color=(rgb : RGB)
+    def background=(rgb : RGB)
       r, g, b = rgb
-      color = r.to_u32 | (g.to_u32 << 8) | (b.to_u32 << 16)
-      # Windows 11 only, silently ignored on older versions
-      Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_CAPTION_COLOR, pointerof(color), sizeof(UInt32))
-      Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_BORDER_COLOR, pointerof(color), sizeof(UInt32))
+      # COLORREF, Windows 11 only, silently ignored on older versions
+      colorref = r.to_u32 | (g.to_u32 << 8) | (b.to_u32 << 16)
+      Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_CAPTION_COLOR, pointerof(colorref), sizeof(UInt32))
+      Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_BORDER_COLOR, pointerof(colorref), sizeof(UInt32))
+
+      # WebView2 fills the area around its last frame with this while a resize
+      # renders, and shows it until the page has painted (white by default)
+      return if @browser.null?
+      unless controller = Com.query(@browser, WebView2::IID_CONTROLLER2)
+        Log.warn { "WebView2 runtime has no ICoreWebView2Controller2, can't set the background" }
+        return
+      end
+      # COREWEBVIEW2_COLOR {A, R, G, B} as one little endian value
+      argb = 0xFF_u32 | (r.to_u32 << 8) | (g.to_u32 << 16) | (b.to_u32 << 24)
+      result = Com.call(Int32, controller, WebView2::CONTROLLER2_PUT_DEFAULT_BACKGROUND_COLOR, argb)
+      Com.release(controller)
+      Log.warn { "can't set the WebView2 background (0x%08X)" % result } unless result == Com::S_OK
     end
 
     def frameless!

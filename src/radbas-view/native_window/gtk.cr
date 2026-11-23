@@ -66,7 +66,6 @@ module RadbasView
     fun gtk_message_dialog_format_secondary_text(dialog : Void*, format : LibC::Char*, ...)
     fun gtk_dialog_run(dialog : Void*) : Int32
     fun gtk_widget_destroy(widget : Void*)
-    fun gtk_bin_get_child(bin : Void*) : Void*
     fun gtk_widget_get_style_context(widget : Void*) : Void*
     fun gtk_style_context_add_provider(context : Void*, provider : Void*, priority : UInt32)
     fun gtk_css_provider_new : Void*
@@ -98,9 +97,6 @@ module RadbasView
       LibGtk.g_set_prgname(id)
     end
 
-    def self.webview_background=(rgb : RGB)
-    end
-
     def self.alert(title : String, message : String)
       return if LibGtk.gtk_init_check(nil, nil) == 0
 
@@ -114,13 +110,10 @@ module RadbasView
     # On a resize WebKit keeps showing its last frame until the web process
     # delivers one at the new size, the rest is filled with the web view's and
     # the window's background. Both default to the theme (white).
-    def color=(rgb : RGB)
+    def background=(rgb : RGB)
       r, g, b = rgb
-      web_view = LibGtk.gtk_bin_get_child(@handle)
-      unless web_view.null?
-        rgba = LibGtk::GdkRGBA.new(red: r / 255.0, green: g / 255.0, blue: b / 255.0, alpha: 1.0)
-        LibGtk.webkit_web_view_set_background_color(web_view, pointerof(rgba))
-      end
+      rgba = LibGtk::GdkRGBA.new(red: r / 255.0, green: g / 255.0, blue: b / 255.0, alpha: 1.0)
+      LibGtk.webkit_web_view_set_background_color(@browser, pointerof(rgba))
 
       provider = LibGtk.gtk_css_provider_new
       LibGtk.gtk_css_provider_load_from_data(provider, "window { background-color: rgb(#{r}, #{g}, #{b}); }", -1, nil)

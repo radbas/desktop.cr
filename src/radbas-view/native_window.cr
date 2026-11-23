@@ -6,8 +6,9 @@ module RadbasView
   # (HWND on Windows, GtkWindow* on Linux, NSWindow* on macOS).
   #
   # Every platform implements:
-  #   color=(rgb)       window, web view and caption background (best effort), fills
-  #                     the gap while the web view renders a resize; match the page
+  #   background=(rgb)  window and web view background (+ caption/border on Windows 11).
+  #                     Shown until the page first paints and around the web view's last
+  #                     frame while a resize renders; match the page background
   #   frameless!        remove the native title bar, keep resizing
   #   drag              start moving the window (call while a mouse button is down)
   #   resize(edge)      start resizing from an edge (call while a mouse button is down)
@@ -20,8 +21,6 @@ module RadbasView
   #   hook_close        route close requests to `close_requested`, see `on_close_request`
   #   install_menu      application menu (macOS only)
   #   self.app_id=      set before the window exists (Linux only)
-  #   self.webview_background=  set before the window exists (Windows only, WebView2
-  #                     reads it at creation)
   #   self.alert        modal error dialog, works without a window
   #
   # All methods must be called on the UI thread (bound callbacks and
@@ -45,11 +44,15 @@ module RadbasView
     Log = ::Log.for("window")
 
     getter? frameless = false
+    # NSWindow* / GtkWindow* / HWND
     @handle : Void*
+    # WKWebView* / WebKitWebView* / ICoreWebView2Controller*
+    @browser : Void*
     @on_close_request : Proc(Nil)?
 
     def initialize(@view : Webview::Webview)
       @handle = @view.window
+      @browser = @view.native_handle(Webview::NativeHandleKind::BROWSER_CONTROLLER)
     end
 
     def toggle_maximize

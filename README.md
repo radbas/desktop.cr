@@ -278,8 +278,8 @@ Opt-in via `frameless: true`. The page then has to draw its own title bar (the t
 | macOS    | transparent, traffic lights kept | native                                              |
 
 `color:` sets the window and web view background, and the caption/border color on Windows 11. Keep it in sync with
-the page background: on a resize or maximize every web view (WebKitGTK, WKWebView, WebView2) briefly shows its last
-frame at the old size and fills the rest with this color.
+the page background: it shows until the page first paints, and on a resize or maximize every web view (WebKitGTK,
+WKWebView, WebView2) briefly shows its last frame at the old size and fills the rest with this color.
 
 ## Working on the framework
 

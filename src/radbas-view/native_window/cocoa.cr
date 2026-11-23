@@ -22,6 +22,10 @@ module RadbasView
       {% end %}
     end
 
+    def self.responds?(receiver : Void*, selector : String) : Bool
+      send(UInt8, receiver, "respondsToSelector:", LibObjC.sel_registerName(selector)) != 0
+    end
+
     def self.class(name : String) : Void*
       LibObjC.objc_getClass(name)
     end
@@ -57,9 +61,6 @@ module RadbasView
     def self.app_id=(id : String)
     end
 
-    def self.webview_background=(rgb : RGB)
-    end
-
     def self.alert(title : String, message : String)
       app = ObjC.app
       # unbundled apps can't show windows otherwise
@@ -73,18 +74,24 @@ module RadbasView
       ObjC.send(Int64, alert, "runModal")
     end
 
-    def color=(rgb : RGB)
+    # WKWebView is the window's content view and paints opaque white until the
+    # page has painted, and around its last frame while a resize renders.
+    # Without its own background the window's shows through instead.
+    def background=(rgb : RGB)
       r, g, b = rgb
       color = ObjC.send(Pointer(Void), ObjC.class("NSColor"), "colorWithSRGBRed:green:blue:alpha:",
         r / 255.0, g / 255.0, b / 255.0, 1.0)
       ObjC.send(Nil, @handle, "setBackgroundColor:", color)
 
-      # what WKWebView shows around its last frame while a resize renders,
-      # it defaults to the page background once the page has painted (macOS 12+)
-      web_view = ObjC.send(Pointer(Void), @handle, "contentView")
-      selector = LibObjC.sel_registerName("setUnderPageBackgroundColor:")
-      if !web_view.null? && ObjC.send(UInt8, web_view, "respondsToSelector:", selector) != 0
-        ObjC.send(Nil, web_view, "setUnderPageBackgroundColor:", color)
+      # KVC resolves the key to the private `_setDrawsBackground:`, an unknown key raises
+      if ObjC.responds?(@browser, "_setDrawsBackground:")
+        no = ObjC.send(Pointer(Void), ObjC.class("NSNumber"), "numberWithBool:", 0_u8)
+        ObjC.send(Nil, @browser, "setValue:forKey:", no, ObjC.string("drawsBackground"))
+      end
+
+      # rubber band / overscroll area (macOS 12+)
+      if ObjC.responds?(@browser, "setUnderPageBackgroundColor:")
+        ObjC.send(Nil, @browser, "setUnderPageBackgroundColor:", color)
       end
     end
 

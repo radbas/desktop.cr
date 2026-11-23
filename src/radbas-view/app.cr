@@ -38,8 +38,9 @@ module RadbasView
     # - *frameless*: hide the native title bar, the page draws its own
     #   (see the `win` API in `@radbas/view`)
     # - *color*: window and web view background. Keep it in sync with the page
-    #   background: on a resize or maximize every web view briefly shows its
-    #   last frame at the old size and fills the rest with this color.
+    #   background: it shows until the page first paints, and on a resize or
+    #   maximize every web view briefly shows its last frame at the old size and
+    #   fills the rest with this color.
     # - *icon*: PNG, the window icon on X11 (the exe resource, app bundle or
     #   .desktop file provide it elsewhere)
     # - *debug*: dev tools (F12, right click → Inspect) and debug logging
@@ -110,17 +111,18 @@ module RadbasView
 
     private def open_window : Nil
       NativeWindow.app_id = @info.id
-      NativeWindow.webview_background = @color
 
       min_width, min_height = @min_size
       Webview.with_window(min_width, min_height, Webview::SizeHints::MIN, @info.name, @debug) do |view|
+        window = NativeWindow.new(view)
+        # before `view.size`, which already draws a frame on macOS
+        window.background = @color
+
         # MIN only sets a lower bound, on macOS the window starts at 0x0 without a real size
         width, height = @size
         view.size(width, height, Webview::SizeHints::NONE)
 
-        # call after any `view.size`, macOS resets the window style there
-        window = NativeWindow.new(view)
-        window.color = @color
+        # after any `view.size`, macOS resets the window style there
         window.frameless! if @frameless
         @icon.try { |icon| window.icon = icon }
         window.install_menu(@info.name)
