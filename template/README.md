@@ -2,12 +2,18 @@
 
 A [radbas View](https://github.com/radbas/desktop.cr) app: a Crystal backend (`src/`) and a web page as UI (`view/`).
 
+It starts out as a small sample, "Notes": a text / Markdown editor with a title bar, a folder sidebar, an outline
+sidebar and a status bar, to see how the layout behaves when the window is resized. It opens and saves files with the
+native file dialogs and reads, writes and lists them through the `fs/*` handlers in `src/main.cr`. Replace it with
+your app.
+
 | File                        | What                                                                       |
 | --------------------------- | -------------------------------------------------------------------------- |
 | `radbas-view.env`           | name, id and bundle id (the version is in `shard.yml`)                     |
-| `src/main.cr`               | window options, your handlers for `call()` in the page                     |
+| `src/main.cr`               | window options, your handlers for `call()` in the page (`fs/*` here)       |
 | `src/assets/app.png`, `.ico` | icons (Linux and macOS, Windows exe)                                      |
 | `view/`                     | the page: Vite, TypeScript, Mithril, `@radbas/view`                        |
+| `view/src/state/`           | the sample's state: the open note and folder, sidebar sizes                |
 
 ## Setup
 
