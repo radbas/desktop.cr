@@ -23,7 +23,39 @@ img {
 
 textarea {
   user-select: text;
-  cursor: text;
+  /* the reset leaves it inheriting `default` from body; `auto` is the caret
+     over the text and the arrow over the scrollbar, `text` would be the caret
+     everywhere */
+  cursor: auto;
+}
+
+::selection {
+  background-color: var(--selection);
+}
+
+/* thin scrollbars. Only the -webkit- pseudo elements: WebKit (Linux, macOS)
+   has nothing else, and Chromium (Windows) ignores them once the standard
+   scrollbar-width / scrollbar-color are set */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background-color: transparent;
+}
+
+/* the transparent border makes the visible thumb 6px */
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  /* border-radius: 5px; */
+  background-color: var(--scrollbar);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-hover);
 }
 
 :focus-visible {
