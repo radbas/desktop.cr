@@ -7,6 +7,12 @@ module RadbasView
     # must not be a closure, it is called from C
     @@subclass_proc : Proc(Void*, UInt32, UInt64, Int64, UInt64, UInt64, Int64)?
 
+    # see `hold_sizing_cursor`. Only one window can be in the modal move/size
+    # loop at a time, so this is per class.
+    @@cursor_event_proc : Proc(Void*, UInt32, Void*, Int32, Int32, UInt32, UInt32, Nil)?
+    @@cursor_hook = Pointer(Void).null
+    @@sizing_cursor = Pointer(Void).null
+
     @subclassed = false
     @background_brush = Pointer(Void).null
     # filters of the open file dialog, it may only point into them, see `with_file_dialog`
@@ -288,13 +294,68 @@ module RadbasView
         return nc_calc_size(hwnd, w, l) if window.frameless? && w != 0
       when User32::WM_NCHITTEST
         return nc_hit_test(hwnd, w, l) if window.frameless?
+      when User32::WM_ENTERSIZEMOVE, User32::WM_SIZING, User32::WM_EXITSIZEMOVE
+        size_move(msg, w)
       when User32::WM_NCDESTROY
+        size_move(User32::WM_EXITSIZEMOVE, 0_u64)
         @@subclass_proc.try { |proc| Comctl32.RemoveWindowSubclass(hwnd, proc.pointer, SUBCLASS_ID) }
       end
       Comctl32.DefSubclassProc(hwnd, msg, w, l)
     rescue
       # never let an exception unwind into Windows
       Comctl32.DefSubclassProc(hwnd, msg, w, l)
+    end
+
+    # The move/size loop sets its cursor once, when it starts. Past the min size
+    # the pointer ends up over the web view, and WebView2 (another process, but
+    # sharing our input queue) sets the page's cursor there, which the loop
+    # never takes back. Until the loop ends, cursor changes from other
+    # processes are undone.
+    private def self.size_move(msg : UInt32, w : UInt64) : Nil
+      case msg
+      when User32::WM_ENTERSIZEMOVE
+        hold_sizing_cursor
+      when User32::WM_SIZING
+        # the first one arrives with the first mouse move, a move loop sends none
+        @@sizing_cursor = sizing_cursor(w)
+        User32.SetCursor(@@sizing_cursor) unless @@sizing_cursor.null?
+      else
+        release_sizing_cursor
+      end
+    end
+
+    # WINEVENT_OUTOFCONTEXT runs the callback on this thread, from the loop's
+    # message pump, SKIPOWNPROCESS leaves out our own `SetCursor`
+    private def self.hold_sizing_cursor : Nil
+      return unless @@cursor_hook.null?
+      proc = @@cursor_event_proc ||= ->(_hook : Void*, _event : UInt32, _hwnd : Void*, object : Int32, _child : Int32, _thread : UInt32, _time : UInt32) : Nil {
+        cursor = @@sizing_cursor
+        User32.SetCursor(cursor) if object == User32::OBJID_CURSOR && !cursor.null?
+        nil
+      }
+      @@cursor_hook = User32.SetWinEventHook(
+        User32::EVENT_OBJECT_NAMECHANGE, User32::EVENT_OBJECT_NAMECHANGE, nil, proc.pointer, 0, 0,
+        User32::WINEVENT_OUTOFCONTEXT | User32::WINEVENT_SKIPOWNPROCESS
+      )
+    end
+
+    private def self.release_sizing_cursor : Nil
+      User32.UnhookWinEvent(@@cursor_hook) unless @@cursor_hook.null?
+      @@cursor_hook = Pointer(Void).null
+      @@sizing_cursor = Pointer(Void).null
+    end
+
+    # the cursor the move/size loop shows for a WM_SIZING edge
+    private def self.sizing_cursor(edge : UInt64) : Void*
+      id = case edge
+           when User32::WMSZ_LEFT, User32::WMSZ_RIGHT          then User32::IDC_SIZEWE
+           when User32::WMSZ_TOP, User32::WMSZ_BOTTOM          then User32::IDC_SIZENS
+           when User32::WMSZ_TOPLEFT, User32::WMSZ_BOTTOMRIGHT then User32::IDC_SIZENWSE
+           when User32::WMSZ_TOPRIGHT, User32::WMSZ_BOTTOMLEFT then User32::IDC_SIZENESW
+           else                                                     return Pointer(Void).null
+           end
+      # MAKEINTRESOURCE, a shared system cursor that is never freed
+      User32.LoadCursorW(nil, Pointer(UInt16).new(id.to_u64))
     end
 
     # Let Windows compute the regular frame, then give the caption area back

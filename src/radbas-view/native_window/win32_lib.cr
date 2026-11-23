@@ -22,6 +22,9 @@ module RadbasView
     WM_SYSCOMMAND      = 0x0112_u32
     WM_NCLBUTTONDOWN   = 0x00A1_u32
     WM_NCLBUTTONDBLCLK = 0x00A3_u32
+    WM_SIZING          = 0x0214_u32
+    WM_ENTERSIZEMOVE   = 0x0231_u32
+    WM_EXITSIZEMOVE    = 0x0232_u32
     SC_SIZE            = 0xF000_u32
     SC_MOVE            = 0xF010_u32
 
@@ -57,6 +60,26 @@ module RadbasView
     HTMINBUTTON   =  8
     HTMAXBUTTON   =  9
     HTCLOSE       = 20
+
+    # WM_SIZING edges
+    WMSZ_LEFT        = 1_u64
+    WMSZ_RIGHT       = 2_u64
+    WMSZ_TOP         = 3_u64
+    WMSZ_TOPLEFT     = 4_u64
+    WMSZ_TOPRIGHT    = 5_u64
+    WMSZ_BOTTOM      = 6_u64
+    WMSZ_BOTTOMLEFT  = 7_u64
+    WMSZ_BOTTOMRIGHT = 8_u64
+
+    IDC_SIZENWSE = 32642
+    IDC_SIZENESW = 32643
+    IDC_SIZEWE   = 32644
+    IDC_SIZENS   = 32645
+
+    EVENT_OBJECT_NAMECHANGE = 0x800C_u32
+    OBJID_CURSOR            =         -9
+    WINEVENT_OUTOFCONTEXT   =      0_u32
+    WINEVENT_SKIPOWNPROCESS =      2_u32
 
     SW_HIDE            = 0
     SW_SHOWNORMAL      = 1
@@ -129,6 +152,18 @@ module RadbasView
       wParam : UInt64,
       lParam : Int64,
     ) : Int64
+    fun LoadCursorW(instance : Void*, name : UInt16*) : Void*
+    fun SetCursor(cursor : Void*) : Void*
+    fun SetWinEventHook(
+      event_min : UInt32,
+      event_max : UInt32,
+      module : Void*,
+      proc : Void*,
+      process : UInt32,
+      thread : UInt32,
+      flags : UInt32,
+    ) : Void*
+    fun UnhookWinEvent(hook : Void*) : Int32
     fun ShowWindow(hwnd : Void*, nCmdShow : Int32) : Int32
     fun IsZoomed(hwnd : Void*) : Int32
     fun GetDpiForWindow(hwnd : Void*) : UInt32
