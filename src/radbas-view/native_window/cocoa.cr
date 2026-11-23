@@ -108,7 +108,7 @@ module RadbasView
     end
 
     # Keeps the traffic lights and native resizing, the content extends below
-    # a transparent title bar. Must be called after `Webview#size`, which
+    # a transparent title bar. Must be called after `WebView#size=`, which
     # resets the style mask.
     def frameless!
       return if @frameless

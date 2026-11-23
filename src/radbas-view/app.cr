@@ -1,6 +1,5 @@
 require "json"
 require "log"
-require "webview"
 require "./api"
 require "./api_handler"
 require "./app_dirs"
@@ -9,6 +8,7 @@ require "./app_log"
 require "./native_window"
 require "./page"
 require "./ui_thread"
+require "./web_view"
 require "./handler/*"
 
 module RadbasView
@@ -112,18 +112,18 @@ module RadbasView
     private def open_window : Nil
       NativeWindow.app_id = @info.id
 
-      min_width, min_height = @min_size
-      Webview.with_window(min_width, min_height, Webview::SizeHints::MIN, @info.name, @debug) do |view|
+      view = WebView.new(@info.name, @debug)
+      begin
+        view.min_size = @min_size
         window = NativeWindow.new(view)
-        # before `view.size`, which already draws a frame on macOS
+        # before `size=`, which already draws a frame on macOS
         window.background = @color
         window.disable_zoom
 
-        # MIN only sets a lower bound, on macOS the window starts at 0x0 without a real size
-        width, height = @size
-        view.size(width, height, Webview::SizeHints::NONE)
+        # the minimum is only a lower bound, on macOS the window starts at 0x0 without a real size
+        view.size = @size
 
-        # after any `view.size`, macOS resets the window style there
+        # after any `size=`, macOS resets the window style there
         window.frameless! if @frameless
         @icon.try { |icon| window.icon = icon }
         window.install_menu(@info.name)
@@ -135,7 +135,7 @@ module RadbasView
         # saved while the window still exists
         quitting = false
         quit = -> do
-          # webview's teardown closes the window once more
+          # the teardown closes the window once more
           unless quitting
             quitting = true
             window.save_placement(placement)
@@ -150,7 +150,7 @@ module RadbasView
         api.handle("window", WindowHandler.new(window, quit))
         api.handle("shell/open_url", ShellHandler.new(window))
         api.handle("log", LogHandler.new)
-        # deferred: a modal dialog can't run inside webview's bind callback
+        # deferred: a modal dialog can't run inside the web view's message callback
         api.handle("dialog/open", DialogHandler.new(window, :open), :deferred)
         api.handle("dialog/save", DialogHandler.new(window, :save), :deferred)
         @routes.each { |route| api.handle(route.name, route.handler, route.mode) }
@@ -158,10 +158,13 @@ module RadbasView
 
         # `__debug` lets the page keep its dev tools shortcuts, `__radbasView`
         # lets `@radbas/view` warn about a version mismatch
-        view.init("window.__debug = #{@debug}; window.__radbasView = #{VERSION.to_json};")
+        view.add_init_script("window.__debug = #{@debug}; window.__radbasView = #{VERSION.to_json};")
         view.html = @page.html
+        view.show
         view.run
         api.close
+      ensure
+        view.destroy
       end
     end
 
@@ -169,8 +172,8 @@ module RadbasView
       Log.fatal(exception: ex) { "failed" } rescue nil
       message = ex.message || ex.class.name
       {% if flag?(:windows) %}
-        # webview can't tell, it fails to create the window
-        message += "\n\nIs the Microsoft Edge WebView2 Runtime installed?" if ex.is_a?(Webview::Error)
+        # the web view can't tell, it fails to create the window
+        message += "\n\nIs the Microsoft Edge WebView2 Runtime installed?" if ex.is_a?(WebView::Error)
       {% end %}
       message += "\n\nLog: #{log_file}" if log_file
       NativeWindow.alert("#{@info.name} failed to start", message) rescue nil

@@ -1,6 +1,6 @@
 require "./spec_helper"
 
-# The shard and @radbas/view talk over `__call` / `__settle` / `__message`,
+# The shard and @radbas/view talk over `__call` / `__message`,
 # they are released together under one version.
 describe "version" do
   root = Path[__DIR__].parent

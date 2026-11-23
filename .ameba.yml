@@ -2,3 +2,8 @@
 Excluded:
   - lib
   - template/lib
+
+# manual tests that open a window, not run by `crystal spec`
+Lint/SpecFilename:
+  Excluded:
+    - spec/manual/**

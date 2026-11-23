@@ -6,55 +6,25 @@ export class ApiError extends Error {
   override name = 'ApiError';
 }
 
-type Pending = {
-  resolve: (value: unknown) => void;
-  reject: (reason: unknown) => void;
-};
-
-let lastId = 0;
-const pending = new Map<number, Pending>();
-
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
-
-const settle = (id: number, result: unknown) => {
-  const call = pending.get(id);
-  if (!call) {
-    return;
-  }
-  pending.delete(id);
-  if (isObject(result) && result.error === true) {
-    call.reject(new ApiError(String(result.message)));
-  }
-  else {
-    call.resolve(result);
-  }
-};
-
-// async handlers answer here, possibly before `__call` itself resolved
-window.__settle = settle;
 
 /**
  * Calls a handler registered with `App#handle` (or `Api#handle`).
  * Rejects with `ApiError` when the handler fails.
  */
-export const call = <R = unknown>(action: string, payload?: unknown): Promise<R> => {
-  const id = ++lastId;
-  const promise = new Promise<unknown>((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-  });
-
-  __call(action, payload, id).then(
-    (result) => {
-      // async handler, result follows via `__settle`
-      if (!(isObject(result) && result.__pending === true)) {
-        settle(id, result);
-      }
-    },
-    (err: unknown) => settle(id, { error: true, message: String(err) }),
-  );
-
-  return promise as Promise<R>;
+export const call = async <R = unknown>(action: string, payload?: unknown): Promise<R> => {
+  let result: unknown;
+  try {
+    result = await __call(action, payload);
+  }
+  catch (err) {
+    throw new ApiError(String(err));
+  }
+  if (isObject(result) && result.error === true) {
+    throw new ApiError(String(result.message));
+  }
+  return result as R;
 };
 
 export type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
@@ -132,7 +102,7 @@ export const windowState$ = fromEvent(window, 'resize').pipe(
   shareReplay({ bufferSize: 1, refCount: true }),
 );
 
-// the wire format (`__call`, `__settle`, `__message`) has to match the shard
+// the wire format (`__call`, `__message`) has to match the shard
 if (typeof window.__radbasView === 'string' && window.__radbasView !== VERSION) {
   const message = `@radbas/view ${VERSION} runs against the radbas-view shard ${window.__radbasView}, use the same version for both`;
   console.warn(message);

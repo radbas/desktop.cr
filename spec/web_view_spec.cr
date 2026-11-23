@@ -1,0 +1,74 @@
+require "./spec_helper"
+
+describe WebView::DispatchQueue do
+  it "wakes only for the first block after a drain" do
+    queue = WebView::DispatchQueue.new
+    queue.push(-> { }).should be_true
+    queue.push(-> { }).should be_false
+    queue.drain
+    queue.push(-> { }).should be_true
+  end
+
+  it "runs blocks in order" do
+    queue = WebView::DispatchQueue.new
+    ran = [] of Int32
+    3.times { |i| queue.push(-> { ran << i; nil }) }
+    queue.drain
+    ran.should eq([0, 1, 2])
+    queue.drain
+    ran.should eq([0, 1, 2])
+  end
+
+  it "runs blocks pushed while draining in the next drain" do
+    queue = WebView::DispatchQueue.new
+    ran = [] of Symbol
+    queue.push(-> do
+      ran << :first
+      queue.push(-> { ran << :nested; nil }).should be_true
+      nil
+    end)
+    queue.drain
+    ran.should eq([:first])
+    queue.drain
+    ran.should eq([:first, :nested])
+  end
+
+  it "logs a block that raises and runs the rest" do
+    queue = WebView::DispatchQueue.new
+    ran = false
+    queue.push(-> { raise "boom" })
+    queue.push(-> { ran = true; nil })
+    Log.capture("webview") do |logs|
+      queue.drain
+      logs.check(:error, /dispatched block failed/)
+    end
+    ran.should be_true
+  end
+
+  it "accepts blocks from other threads" do
+    queue = WebView::DispatchQueue.new
+    count = Atomic(Int32).new(0)
+    wakes = Atomic(Int32).new(0)
+    context = Fiber::ExecutionContext::Parallel.new("pushers", 4)
+    done = Channel(Nil).new
+    4.times do
+      context.spawn do
+        250.times { wakes.add(1) if queue.push(-> { count.add(1); nil }) }
+        done.send(nil)
+      end
+    end
+    4.times { done.receive }
+    wakes.get.should eq(1)
+    queue.drain
+    count.get.should eq(1000)
+  end
+end
+
+describe "WebView.bridge" do
+  it "puts the post function into the script" do
+    script = WebView.bridge("(message) => send(message)")
+    script.should contain("const post = (message) => send(message);")
+    script.should contain("window.__call = ")
+    script.should contain("window.__reply = ")
+  end
+end

@@ -1,8 +1,8 @@
 require "log"
-require "webview"
+require "./web_view"
 
 module RadbasView
-  # Thin wrapper around the native window that webview creates
+  # Thin wrapper around the native window of the `WebView`
   # (HWND on Windows, GtkWindow* on Linux, NSWindow* on macOS).
   #
   # Every platform implements:
@@ -27,7 +27,7 @@ module RadbasView
   #   self.alert        modal error dialog, works without a window
   #
   # All methods must be called on the UI thread (bound callbacks and
-  # `Webview#dispatch` blocks run there).
+  # `WebView#dispatch` blocks run there).
   class NativeWindow
     alias RGB = {UInt8, UInt8, UInt8}
 
@@ -84,9 +84,9 @@ module RadbasView
     @browser : Void*
     @on_close_request : Proc(Nil)?
 
-    def initialize(@view : Webview::Webview)
+    def initialize(@view : WebView)
       @handle = @view.window
-      @browser = @view.native_handle(Webview::NativeHandleKind::BROWSER_CONTROLLER)
+      @browser = @view.browser
     end
 
     def toggle_maximize
@@ -124,7 +124,7 @@ module RadbasView
     end
 
     # Replaces the native close (close button, Alt+F4, Cmd+W, Cmd+Q, Dock "Quit")
-    # with *block*, which has to quit via `Webview#terminate`. Call once.
+    # with *block*, which has to quit via `WebView#terminate`. Call once.
     def on_close_request(&block : ->) : Nil
       @on_close_request = block
       hook_close

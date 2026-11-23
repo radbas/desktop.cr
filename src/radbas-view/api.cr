@@ -1,29 +1,46 @@
 require "json"
-require "webview"
 require "./api_router"
+require "./web_view"
 
 module RadbasView
-  # JS bridge: `__call(action, payload, id?)` and `__message(topic, data)`.
-  #
-  # Sync handlers answer `__call` directly. Async and deferred ones (see
-  # `HandlerMode`) answer `{ __pending: true }`, and the result follows via
-  # `__settle(id, result)`.
+  # JS bridge: the page calls `__call(action, payload)` (see `WebView::BRIDGE`),
+  # which posts `{id, action, payload}`; the result goes back once, via
+  # `__reply(id, result)`, whenever the handler is done (see `HandlerMode`).
+  # `publish` calls `__message(topic, data)`.
   class Api
-    PENDING = JSON::Any.new({"__pending" => JSON::Any.new(true)})
-
     Log = ::Log.for("api")
+
+    # A call the page posted.
+    record Call, id : Int64, action : String, payload : JSON::Any
 
     @router = ApiRouter.new
     # `view.run` blocks the main thread inside C, so async work needs its own threads
     @workers : Fiber::ExecutionContext::Parallel?
-    # guards `@view` against workers once the webview is about to be destroyed
+    # guards `@view` against workers once the web view is about to be destroyed
     @lock = Mutex.new
     @closed = false
 
-    def initialize(@view : Webview::Webview)
-      # untyped bind so malformed calls from JS end up in our error instead of
-      # raising inside webview's C callback
-      view.bind("__call", Webview::JSProc.new { |args| process(args) })
+    def initialize(@view : WebView)
+      view.on_message { |message| receive(message) }
+    end
+
+    # The call in *message*, or why it's malformed (with the call id, if
+    # there is one, to answer it).
+    def self.parse(message : String) : Call | {Int64?, String}
+      json = begin
+        JSON.parse(message)
+      rescue JSON::ParseException
+        return {nil, "not JSON"}
+      end
+      fields = json.as_h? || return {nil, "not an object"}
+      id = fields["id"]?.try(&.as_i64?) || return {nil, "no call id"}
+      action = fields["action"]?.try(&.as_s?) || return {id, "expected __call(action: string, payload)"}
+      Call.new(id, action, fields["payload"]? || JSON::Any.new(nil))
+    end
+
+    # The JS that settles call *id* with *result*.
+    def self.reply_script(id : Int64, result : JSON::Any) : String
+      "typeof __reply === 'function' && __reply(#{id}, #{result.to_json})"
     end
 
     # Registers *handler* for `call(name, payload)` in the page, see `App#handle`.
@@ -38,7 +55,7 @@ module RadbasView
 
     # Safe to call from any thread. Does nothing after `close`.
     def publish(topic : String, payload)
-      eval_later("typeof __message === 'function' && __message(#{topic.to_json}, #{payload.to_json})")
+      dispatch { @view.eval("typeof __message === 'function' && __message(#{topic.to_json}, #{payload.to_json})") }
     end
 
     # Stops talking to the view, call before it's destroyed. Async handlers
@@ -48,49 +65,50 @@ module RadbasView
       @lock.synchronize { @closed = true }
     end
 
-    # runs inside webview's C callback, nothing may raise out of it
-    private def process(args : Array(JSON::Any)) : JSON::Any
-      action = args[0]?.try(&.as_s?) || return @router.error("expected __call(action: string, payload, id?)")
-      payload = args[1]? || JSON::Any.new(nil)
-      case @router.mode(action)
-      in .sync?
-        @router.call(action, payload)
-      in .async?
-        pending(action, args) { |id| workers.spawn { settle(id, @router.call(action, payload)) } }
-      in .deferred?
-        # next loop iteration on the UI thread, outside this callback
-        pending(action, args) { |id| dispatch { settle(id, @router.call(action, payload)) } }
+    # UI thread, inside the web view's callback: nothing may raise out of it
+    private def receive(message : String) : Nil
+      case call = Api.parse(message)
+      in Call
+        process(call)
+      in Tuple
+        id, reason = call
+        Log.error { "malformed __call: #{reason}" }
+        reply(id, @router.error(reason)) if id
       end
     rescue ex
       Log.error(exception: ex) { "__call failed" } rescue nil
-      @router.error(ex.message || ex.class.name)
+    end
+
+    private def process(call : Call) : Nil
+      case @router.mode(call.action)
+      in .sync?
+        reply(call.id, @router.call(call.action, call.payload))
+      in .async?
+        workers.spawn do
+          result = @router.call(call.action, call.payload)
+          dispatch { reply(call.id, result) }
+        end
+      in .deferred?
+        # next loop iteration on the UI thread, outside this callback
+        dispatch { reply(call.id, @router.call(call.action, call.payload)) }
+      end
     end
 
     private def workers : Fiber::ExecutionContext::Parallel
       @workers ||= Fiber::ExecutionContext::Parallel.new("api", 4)
     end
 
-    # yields the call id, the result follows via `settle`
-    private def pending(action : String, args : Array(JSON::Any), &) : JSON::Any
-      id = args[2]?.try(&.as_i64?) || return @router.error("handler '#{action}' needs a call id")
-      yield id
-      PENDING
+    # UI thread only
+    private def reply(id : Int64, result : JSON::Any) : Nil
+      @view.eval(Api.reply_script(id, result))
     end
 
-    private def settle(id : Int64, result : JSON::Any)
-      eval_later("typeof __settle === 'function' && __settle(#{id}, #{result.to_json})")
-    end
-
-    private def eval_later(js : String)
-      dispatch { @view.eval(js) rescue nil }
-    end
-
-    # runs *block* on the UI thread, nothing may raise out of it
+    # runs *block* on the UI thread, unless closed by then
     private def dispatch(&block : ->) : Nil
       @lock.synchronize do
         next if @closed
         @view.dispatch do
-          block.call
+          block.call unless @lock.synchronize { @closed }
         rescue ex
           Log.error(exception: ex) { "dispatched call failed" } rescue nil
         end

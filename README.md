@@ -156,8 +156,9 @@ bootstrap that loads both via `fs/load_file`. Options:
 
 ### Wire format
 
-- `__call(action, payload, id?)` resolves to the result or `{ error: true, message }`. For async handlers it
-  resolves to `{ __pending: true }` and the result follows via `__settle(id, result)`.
+- `__call(action, payload)` resolves to the result or `{ error: true, message }`, for every handler mode. The shard
+  defines it before any page script: it posts `{ id, action, payload }` as a string, and the Crystal side answers
+  with `__reply(id, result)` once the handler is done.
 - `__message(topic, data)` is called for `Api#publish`.
 - `window.__debug` is true in debug builds, `window.__radbasView` is the shard's version. `@radbas/view` warns
   (console and app log) when its own version differs.

@@ -129,7 +129,7 @@ Shared code in `web_view.cr` (unit-tested without a window):
 
 ## Phases
 
-### [ ] Phase 1: `WebView` interface + new bridge, on top of the shard (all platforms)
+### [x] Phase 1: `WebView` interface + new bridge, on top of the shard (all platforms)
 - `web_view.cr` (interface, dispatch queue, bridge script) and `web_view/shard.cr` (adapter)
 - port `App`, `Api`, `NativeWindow` (incl. `win32.cr`'s `native_handle(UI_WIDGET)`: keep a `widget` getter in
   the adapter until phase 4 removes `fill_host_windows`)
@@ -245,6 +245,7 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
 
 ## Verification (per platform)
 - `crystal spec`, `bin/ameba`, JS lint/typecheck
+- `crystal run spec/manual/bridge_smoke.cr` prints `OK` and exits 0 (opens a window briefly, quits on its own)
 - run `template/`:
   - no white flash, opens at the restored placement, frameless from the first frame
   - bridge: bootstrap (`fs/load_file`), sync, async and deferred calls, a handler that raises → `ApiError` in
@@ -258,3 +259,8 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
 
 ## Decisions log
 (append: date, platform, decision, reason)
+
+- 2026-11-23, all: the shard adapter transports page messages through a webview binding `__radbasPost` (its
+  promise is ignored); replies and publishes go through `eval` like on the native backends.
+- 2026-11-23, all: `Api` checks `close` again when a dispatched reply or publish runs, not only when queuing,
+  so nothing touches the view after `close` (matches the documented behaviour of deferred handlers).
