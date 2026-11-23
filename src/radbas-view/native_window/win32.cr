@@ -256,6 +256,39 @@ module RadbasView
       subclass
     end
 
+    # WebView2 zooms on Ctrl + wheel, Ctrl +/-/0 and pinch on its own, also
+    # before the page's script runs
+    def disable_zoom
+      return if @browser.null?
+      unless settings = webview_settings
+        Log.warn { "can't get the WebView2 settings, zoom stays enabled" }
+        return
+      end
+
+      result = Com.call(Int32, settings, WebView2::SETTINGS_PUT_IS_ZOOM_CONTROL_ENABLED, 0)
+      Log.warn { "can't disable WebView2 zoom (0x%08X)" % result.to_u32! } unless result == Com::S_OK
+
+      if settings5 = Com.query(settings, WebView2::IID_SETTINGS5)
+        result = Com.call(Int32, settings5, WebView2::SETTINGS5_PUT_IS_PINCH_ZOOM_ENABLED, 0)
+        Com.release(settings5)
+        Log.warn { "can't disable WebView2 pinch zoom (0x%08X)" % result.to_u32! } unless result == Com::S_OK
+      else
+        Log.warn { "WebView2 runtime has no ICoreWebView2Settings5, can't disable pinch zoom" }
+      end
+      Com.release(settings)
+    end
+
+    # ICoreWebView2Settings of the web view, has to be released
+    private def webview_settings : Void*?
+      core = Pointer(Void).null
+      result = Com.call(Int32, @browser, WebView2::CONTROLLER_GET_CORE_WEBVIEW2, pointerof(core))
+      return if result != Com::S_OK || core.null?
+      settings = Pointer(Void).null
+      result = Com.call(Int32, core, WebView2::WEBVIEW_GET_SETTINGS, pointerof(settings))
+      Com.release(core)
+      settings if result == Com::S_OK && !settings.null?
+    end
+
     def install_menu(app_name : String)
     end
 

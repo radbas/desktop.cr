@@ -117,6 +117,7 @@ module RadbasView
         window = NativeWindow.new(view)
         # before `view.size`, which already draws a frame on macOS
         window.background = @color
+        window.disable_zoom
 
         # MIN only sets a lower bound, on macOS the window starts at 0x0 without a real size
         width, height = @size

@@ -112,16 +112,18 @@ const target = await dialog.save({ defaultPath: '~/Documents/report.pdf' }); // 
 log('info', 'hello'); // app.log
 ```
 
-`installDefaults()` calls `forwardErrors()`, `disableDrop()` and `interceptLinks()`, and in release builds also
-`disableHotkeys()` and `disableContextMenu()`. Each is exported on its own too:
+`installDefaults()` calls `forwardErrors()`, `disableZoom()`, `disableDrop()` and `interceptLinks()`, and in release
+builds also `disableHotkeys()` and `disableContextMenu()`. Each is exported on its own too:
 
 - `forwardErrors()` writes uncaught errors, unhandled rejections, unhandled RxJS errors and `console.error` to
   the app log. Stops after 100 messages.
 - Following a link would replace the app with that page, which then still has `__call`. `interceptLinks()` opens
   web and mail links in the system browser and drops every other navigation, and `disableDrop()` stops dropped
   files and links from navigating.
+- `disableZoom()` blocks page zoom: Ctrl / Cmd with + - 0, Ctrl + wheel and pinch. The window also switches the web
+  view's own zoom off (WebView2 zoom and pinch, WebKitGTK touchpad pinch), in every build.
 - `disableHotkeys()` blocks history navigation (Alt+Left / Right, the mouse back and forward buttons), reload,
-  find, print and zoom. `disableContextMenu()` removes the right click menu. Debug builds keep both for the dev tools.
+  find and print. `disableContextMenu()` removes the right click menu. Debug builds keep both for the dev tools.
 
 `rxjs` is a peer dependency.
 

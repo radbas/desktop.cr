@@ -10,6 +10,7 @@ module RadbasView
   #                     Shown until the page first paints and around the web view's last
   #                     frame while a resize renders; match the page background
   #   frameless!        remove the native title bar, keep resizing
+  #   disable_zoom      switch off the web view's own page zoom (keys, Ctrl + wheel, pinch)
   #   drag              start moving the window (call while a mouse button is down)
   #   resize(edge)      start resizing from an edge (call while a mouse button is down)
   #   minimize, maximize, restore, maximized?

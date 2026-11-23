@@ -23,6 +23,9 @@ module RadbasView
 
     BUTTON_PRIMARY = 1
 
+    # GdkEventType
+    TOUCHPAD_PINCH = 42
+
     DIALOG_MODAL  = 1
     MESSAGE_ERROR = 3
     BUTTONS_OK    = 1
@@ -454,6 +457,18 @@ module RadbasView
       }
       # self lives as long as the window
       LibGtk.g_signal_connect_data(@handle, "delete-event", handler.pointer, self.as(Void*), nil, 0)
+    end
+
+    # WebKit zooms the page on a touchpad pinch on its own, the page never
+    # sees it. "event" runs before WebKit's class handler, TRUE drops the
+    # pinch. A touchscreen pinch reaches the page first, `disableZoom` in
+    # `@radbas/view` stops it.
+    def disable_zoom
+      handler = ->(_widget : Void*, event : Void*, _data : Void*) : LibGtk::Gboolean {
+        # GdkEvent starts with its GdkEventType
+        event.as(Int32*).value == LibGtk::TOUCHPAD_PINCH ? 1 : 0
+      }
+      LibGtk.g_signal_connect_data(@browser, "event", handler.pointer, nil, nil, 0)
     end
 
     def install_menu(app_name : String)

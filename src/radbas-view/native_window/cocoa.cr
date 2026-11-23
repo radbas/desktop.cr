@@ -150,6 +150,11 @@ module RadbasView
     def icon=(png : Bytes)
     end
 
+    # WKWebView has no zoom shortcuts, and pinch only zooms with
+    # `allowsMagnification`, which is off by default
+    def disable_zoom
+    end
+
     # NSWindow's own frame string, restored with `setFrameFromString:`
     def placement : String?
       ObjC.to_s(ObjC.send(Pointer(Void), @handle, "stringWithSavedFrame"))

@@ -343,6 +343,18 @@ module RadbasView
 
   # The parts of WebView2.h that are used
   module WebView2
+    # ICoreWebView2Controller: get_CoreWebView2(ICoreWebView2**)
+    CONTROLLER_GET_CORE_WEBVIEW2 = 25
+    # ICoreWebView2: get_Settings(ICoreWebView2Settings**)
+    WEBVIEW_GET_SETTINGS = 3
+    # ICoreWebView2Settings: put_IsZoomControlEnabled(BOOL)
+    SETTINGS_PUT_IS_ZOOM_CONTROL_ENABLED = 18
+
+    # ICoreWebView2Settings5, extends ICoreWebView2Settings4 (slots 3-28)
+    IID_SETTINGS5 = Com.guid("183E7052-1D03-43A0-AB99-98E043B66B39")
+    # put_IsPinchZoomEnabled(BOOL)
+    SETTINGS5_PUT_IS_PINCH_ZOOM_ENABLED = 30
+
     # ICoreWebView2Controller2, extends ICoreWebView2Controller (slots 3-25)
     IID_CONTROLLER2 = LibCom::GUID.new(
       data1: 0xc979903e_u32, data2: 0xd4ca_u16, data3: 0x4228_u16,
