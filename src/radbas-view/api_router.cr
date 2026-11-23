@@ -10,16 +10,17 @@ module RadbasView
 
     Log = ::Log.for("api")
 
-    private record Route, handler : Handler, async : Bool
+    private record Route, handler : Handler, mode : HandlerMode
 
     @routes = {} of String => Route
 
-    def register(name : String, handler : Handler, async : Bool = false)
-      @routes[name] = Route.new(handler, async)
+    def register(name : String, handler : Handler, mode : HandlerMode = :sync)
+      @routes[name] = Route.new(handler, mode)
     end
 
-    def async?(action : String) : Bool
-      @routes[action]?.try(&.async) || false
+    # sync for unknown actions, `call` answers them with an error right away
+    def mode(action : String) : HandlerMode
+      @routes[action]?.try(&.mode) || HandlerMode::Sync
     end
 
     def call(action : String, payload : JSON::Any) : JSON::Any

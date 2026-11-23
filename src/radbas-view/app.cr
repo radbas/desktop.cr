@@ -27,7 +27,7 @@ module RadbasView
     alias Size = {Int32, Int32}
     alias StartHook = Proc(Api, NativeWindow, Nil)
 
-    private record Route, name : String, handler : ApiRouter::Handler, async : Bool
+    private record Route, name : String, handler : ApiRouter::Handler, mode : HandlerMode
 
     getter info : AppInfo
 
@@ -51,27 +51,24 @@ module RadbasView
                    @icon : Bytes? = nil, @debug : Bool = DEBUG)
     end
 
-    # Registers *handler* for `call(name, payload)` in the page.
-    #
-    # - sync (default): runs on the UI thread and blocks it while running.
-    #   Keep it short. Anything touching the view or `NativeWindow` must be sync.
-    # - async: runs on a worker thread, the UI stays responsive. Must not touch
-    #   the view or `NativeWindow`; use `Api#publish` for side effects.
+    # Registers *handler* for `call(name, payload)` in the page. *mode* is
+    # where and when it runs, see `HandlerMode`: `:sync` (default), `:async`
+    # or `:deferred`.
     #
     # Raise `ApiError` for expected failures, its message reaches JS.
-    def handle(name : String, handler : ApiRouter::Handler, async : Bool = false) : self
-      @routes << Route.new(name, handler, async)
+    def handle(name : String, handler : ApiRouter::Handler, mode : HandlerMode = :sync) : self
+      @routes << Route.new(name, handler, mode)
       self
     end
 
     # :ditto:
-    def handle(name : String, async : Bool = false, &block : JSON::Any -> JSON::Any) : self
-      handle(name, block, async)
+    def handle(name : String, mode : HandlerMode = :sync, &block : JSON::Any -> JSON::Any) : self
+      handle(name, block, mode)
     end
 
     # Runs *block* on the UI thread once the window exists, before the page
     # loads. Handlers that need the window can be registered here with
-    # `Api#register_handler`.
+    # `Api#handle`.
     #
     # `run` blocks the main thread inside C, so plain `spawn` does not run while
     # the window is open. Background work needs its own execution context:
@@ -147,12 +144,12 @@ module RadbasView
         window.on_close_request(&quit)
 
         api = Api.new(view)
-        api.register_handler("fs/load_file", FileHandler.new(@page.files))
+        api.handle("fs/load_file", FileHandler.new(@page.files))
         # sync: they run on the UI thread, required for anything touching the window
-        api.register_handler("window", WindowHandler.new(window, quit))
-        api.register_handler("shell/open_url", ShellHandler.new(window))
-        api.register_handler("log", LogHandler.new)
-        @routes.each { |route| api.register_handler(route.name, route.handler, route.async) }
+        api.handle("window", WindowHandler.new(window, quit))
+        api.handle("shell/open_url", ShellHandler.new(window))
+        api.handle("log", LogHandler.new)
+        @routes.each { |route| api.handle(route.name, route.handler, route.mode) }
         @start_hooks.each(&.call(api, window))
 
         # `__debug` lets the page keep its dev tools shortcuts, `__radbasView`

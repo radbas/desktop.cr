@@ -18,7 +18,7 @@ app = RadbasView::App.new(
 # Handlers for `call(name, payload)` in the page. Sync ones run on the UI
 # thread, async ones on a worker thread (they must not touch the window).
 app.handle("greet") { |payload| JSON::Any.new("hello #{payload.as_s? || "you"}") }
-# app.handle("slow", async: true) { |payload| sleep 3.seconds; payload }
+# app.handle("slow", mode: :async) { |payload| sleep 3.seconds; payload }
 
 # Background work needs its own execution context, `publish` is thread safe:
 # app.on_start do |api|

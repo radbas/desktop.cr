@@ -40,7 +40,7 @@ app = RadbasView::App.new(
 )
 
 app.handle("greet") { |payload| JSON::Any.new("hello #{payload.as_s}") }   # sync
-app.handle("slow", SlowHandler.new, async: true)                            # async
+app.handle("slow", SlowHandler.new, mode: :async)                           # async
 app.on_start { |api, window| ... }  # UI thread, once the window exists
 app.run                             # blocks until the app quits
 ```
@@ -57,14 +57,18 @@ and runs the page. If startup fails, the error is logged and shown in a native d
 ### Handlers
 
 A handler is an `ApiHandler` (`def call(payload : JSON::Any) : JSON::Any`) or a block / `Proc(JSON::Any, JSON::Any)`.
+`mode:` (a `RadbasView::HandlerMode`) sets where and when it runs:
 
 - **sync** (default): runs on the UI thread and blocks it while running. Keep it short. Anything touching the
   view or `NativeWindow` must be sync.
 - **async**: runs on a worker thread (`Fiber::ExecutionContext::Parallel`), and the UI stays responsive. Must not touch
   the view or `NativeWindow`; use `api.publish` for side effects (thread safe).
+- **deferred**: runs on the UI thread like sync, but only after the call from JS returned (via `Webview#dispatch`).
+  For handlers that open modal UI: a dialog runs a nested event loop, which isn't safe inside webview's callback
+  (WebView2 forbids it).
 
 Raise `RadbasView::ApiError` for expected failures; its message reaches JS. Any other exception is logged and passed
-on with its message. Handlers that need the window are registered in `on_start` with `api.register_handler`.
+on with its message. Handlers that need the window are registered in `on_start` with `api.handle`.
 
 `run` blocks the main thread inside C, so plain `spawn` does not run while the window is open. Background work
 needs its own execution context:

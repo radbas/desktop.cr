@@ -11,7 +11,7 @@ end
 describe ApiRouter do
   router = ApiRouter.new
   router.register("echo", EchoHandler.new)
-  router.register("proc", ->(payload : JSON::Any) { JSON::Any.new(payload.as_i + 1) }, async: true)
+  router.register("proc", ->(payload : JSON::Any) { JSON::Any.new(payload.as_i + 1) }, mode: :async)
   router.register("fail", ->(_payload : JSON::Any) : JSON::Any { raise ApiError.new("nope") })
   router.register("crash", ->(_payload : JSON::Any) : JSON::Any { raise "boom" })
 
@@ -20,10 +20,13 @@ describe ApiRouter do
     router.call("proc", JSON::Any.new(1_i64)).as_i.should eq(2)
   end
 
-  it "knows which routes are async" do
-    router.async?("proc").should be_true
-    router.async?("echo").should be_false
-    router.async?("missing").should be_false
+  it "knows the mode of each route" do
+    deferred = ApiRouter.new
+    deferred.register("dialog", EchoHandler.new, :deferred)
+    deferred.mode("dialog").should eq(HandlerMode::Deferred)
+    router.mode("proc").should eq(HandlerMode::Async)
+    router.mode("echo").should eq(HandlerMode::Sync)
+    router.mode("missing").should eq(HandlerMode::Sync)
   end
 
   it "returns an error for unknown actions" do
