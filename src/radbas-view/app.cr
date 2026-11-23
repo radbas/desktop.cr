@@ -16,7 +16,7 @@ module RadbasView
   DEBUG = {{ !flag?(:release) }}
 
   # One window showing the page, with the built-in handlers (`fs/load_file`,
-  # `window`, `shell/open_url`, `log`) registered.
+  # `window`, `shell/open_url`, `log`, `dialog/open`, `dialog/save`) registered.
   #
   # ```
   # app = RadbasView::App.new(RadbasView.app_info, RadbasView.embed_page)
@@ -149,6 +149,9 @@ module RadbasView
         api.handle("window", WindowHandler.new(window, quit))
         api.handle("shell/open_url", ShellHandler.new(window))
         api.handle("log", LogHandler.new)
+        # deferred: a modal dialog can't run inside webview's bind callback
+        api.handle("dialog/open", DialogHandler.new(window, :open), :deferred)
+        api.handle("dialog/save", DialogHandler.new(window, :save), :deferred)
         @routes.each { |route| api.handle(route.name, route.handler, route.mode) }
         @start_hooks.each(&.call(api, window))
 

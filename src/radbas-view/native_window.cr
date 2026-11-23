@@ -14,6 +14,8 @@ module RadbasView
   #   resize(edge)      start resizing from an edge (call while a mouse button is down)
   #   minimize, maximize, restore, maximized?
   #   open_url(url)     open a URL with the default app, raises on failure
+  #   show_open_dialog(options, multiple, directory), show_save_dialog(options)
+  #                     the dialogs behind `open_dialog` / `save_dialog`
   #   icon=(png)        window icon on X11 (the exe resource, app bundle or
   #                     .desktop file provide it elsewhere)
   #   placement         size, position and maximized state as an opaque string, nil if unknown
@@ -39,6 +41,37 @@ module RadbasView
       SW
     end
 
+    # Files a dialog shows, e.g. `FileFilter.new("Images", ["png", "jpg"])`.
+    # Extensions may start with a dot, which is dropped, and otherwise only
+    # contain letters, digits, `_`, `+` and `-`: they end up in GTK and Win32
+    # patterns. Raises `ArgumentError` otherwise.
+    struct FileFilter
+      EXTENSION = /\A[A-Za-z0-9_+\-]+\z/
+
+      getter name : String
+      getter extensions : Array(String)
+
+      def initialize(@name : String, extensions : Enumerable(String))
+        @extensions = extensions.map(&.lchop('.')).to_a
+        raise ArgumentError.new("filter '#{name}' needs extensions") if @extensions.empty?
+        @extensions.each do |ext|
+          raise ArgumentError.new("filter '#{name}': invalid extension '#{ext}'") unless ext.matches?(EXTENSION)
+        end
+      end
+    end
+
+    # :nodoc: what both dialogs share, see `open_dialog`
+    record DialogOptions, title : String?, default_path : String?, filters : Array(FileFilter) do
+      # {directory to start in, file name to suggest}
+      def start : {String?, String?}
+        path = Path[default_path.presence || return {nil, nil}].expand(home: true)
+        return {path.to_s, nil} if Dir.exists?(path)
+
+        parent = path.parent
+        {Dir.exists?(parent) ? parent.to_s : nil, path.basename.presence}
+      end
+    end
+
     PLATFORM = {% if flag?(:windows) %}"windows"{% elsif flag?(:darwin) %}"macos"{% else %}"linux"{% end %}
 
     Log = ::Log.for("window")
@@ -57,6 +90,36 @@ module RadbasView
 
     def toggle_maximize
       maximized? ? restore : maximize
+    end
+
+    # Native file picker attached to the window, returns the chosen paths or
+    # nil when cancelled.
+    #
+    # - *default_path*: a directory to start in, or a file to start next to
+    # - *filters*: only show matching files (macOS has no filter menu, it
+    #   allows the extensions of all filters)
+    # - *multiple*: allow choosing several
+    # - *directory*: choose folders instead of files
+    #
+    # Runs a nested event loop: call it from a deferred handler
+    # (`HandlerMode::Deferred`), never from a sync one.
+    def open_dialog(*, title : String? = nil, default_path : String? = nil,
+                    filters : Array(FileFilter) = [] of FileFilter,
+                    multiple : Bool = false, directory : Bool = false) : Array(String)?
+      show_open_dialog(DialogOptions.new(title, default_path, filters), multiple, directory)
+    end
+
+    # Native save dialog attached to the window, returns the chosen path or
+    # nil when cancelled. Asks before overwriting an existing file.
+    #
+    # - *default_path*: a directory to start in, or a file: start next to it
+    #   and suggest its name
+    # - *filters*: as in `open_dialog`
+    #
+    # Runs a nested event loop, see `open_dialog`.
+    def save_dialog(*, title : String? = nil, default_path : String? = nil,
+                    filters : Array(FileFilter) = [] of FileFilter) : String?
+      show_save_dialog(DialogOptions.new(title, default_path, filters))
     end
 
     # Replaces the native close (close button, Alt+F4, Cmd+W, Cmd+Q, Dock "Quit")

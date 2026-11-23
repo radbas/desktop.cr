@@ -194,6 +194,26 @@ module RadbasView
       directory : UInt16*,
       show_cmd : Int32,
     ) : Void*
+    fun SHCreateItemFromParsingName(
+      path : UInt16*,
+      bind_ctx : Void*,
+      riid : LibCom::GUID*,
+      item : Void**,
+    ) : Int32
+  end
+
+  @[Link("ole32")]
+  lib Ole32
+    CLSCTX_INPROC_SERVER = 1_u32
+
+    fun CoCreateInstance(
+      clsid : LibCom::GUID*,
+      outer : Void*,
+      context : UInt32,
+      riid : LibCom::GUID*,
+      object : Void**,
+    ) : Int32
+    fun CoTaskMemFree(pointer : Void*)
   end
 
   @[Link("dwmapi")]
@@ -236,6 +256,12 @@ module RadbasView
       data3 : UInt16
       data4 : UInt8[8]
     end
+
+    # COMDLG_FILTERSPEC
+    struct FilterSpec
+      name : UInt16*
+      spec : UInt16*
+    end
   end
 
   # Calls COM interface methods by their vtable slot (IUnknown takes 0-2)
@@ -264,6 +290,20 @@ module RadbasView
     def self.release(obj : Void*) : Nil
       call(UInt32, obj, 2)
     end
+
+    # FAILED(hr) raises
+    def self.check(result : Int32, action : String) : Nil
+      raise "can't #{action} (0x%08X)" % result.to_u32! if result < 0
+    end
+
+    # "DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7" as in the headers
+    def self.guid(text : String) : LibCom::GUID
+      hex = text.delete('-')
+      LibCom::GUID.new(
+        data1: hex[0, 8].to_u32(16), data2: hex[8, 4].to_u16(16), data3: hex[12, 4].to_u16(16),
+        data4: StaticArray(UInt8, 8).new { |i| hex[16 + i * 2, 2].to_u8(16) }
+      )
+    end
   end
 
   # The parts of WebView2.h that are used
@@ -275,5 +315,46 @@ module RadbasView
     )
     # put_DefaultBackgroundColor(COREWEBVIEW2_COLOR)
     CONTROLLER2_PUT_DEFAULT_BACKGROUND_COLOR = 27
+  end
+
+  # The parts of ShObjIdl_core.h that are used: IFileOpenDialog / IFileSaveDialog
+  module FileDialogs
+    CLSID_OPEN     = Com.guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")
+    CLSID_SAVE     = Com.guid("C0B4E2F3-BA21-4773-8DBA-335EC946EB8B")
+    IID_OPEN       = Com.guid("D57C7288-D4AD-4768-BE02-9D969532D960")
+    IID_SAVE       = Com.guid("84BCCD23-5FDE-4CDB-AEA4-AF64B83D78AB")
+    IID_SHELL_ITEM = Com.guid("43826D1E-E718-42EE-BC55-A1E261C37BFE")
+
+    # FILEOPENDIALOGOPTIONS
+    FOS_OVERWRITEPROMPT  = 0x00000002_u32
+    FOS_PICKFOLDERS      = 0x00000020_u32
+    FOS_FORCEFILESYSTEM  = 0x00000040_u32
+    FOS_ALLOWMULTISELECT = 0x00000200_u32
+    FOS_PATHMUSTEXIST    = 0x00000800_u32
+    FOS_FILEMUSTEXIST    = 0x00001000_u32
+
+    SIGDN_FILESYSPATH = 0x80058000_u32
+
+    # HRESULT_FROM_WIN32(ERROR_CANCELLED), the user closed the dialog
+    CANCELLED = 0x800704C7_u32
+
+    # IModalWindow (3) < IFileDialog (4-26) < IFileOpenDialog (27-28) / IFileSaveDialog
+    SHOW                  =  3
+    SET_FILE_TYPES        =  4
+    SET_OPTIONS           =  9
+    GET_OPTIONS           = 10
+    SET_FOLDER            = 12
+    SET_FILE_NAME         = 15
+    SET_TITLE             = 17
+    GET_RESULT            = 20
+    SET_DEFAULT_EXTENSION = 22
+    OPEN_GET_RESULTS      = 27
+
+    # IShellItem
+    ITEM_GET_DISPLAY_NAME = 5
+
+    # IShellItemArray
+    ARRAY_GET_COUNT   = 7
+    ARRAY_GET_ITEM_AT = 8
   end
 end

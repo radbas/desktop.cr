@@ -26,6 +26,15 @@ const handlers: Record<string, (payload: unknown) => unknown> = {
   },
   // the browser console has it already
   'log': () => null,
+  // browsers don't give out paths, behave as if cancelled
+  'dialog/open': () => {
+    console.warn('[dev-bridge] native file dialogs need the app, returning null');
+    return null;
+  },
+  'dialog/save': () => {
+    console.warn('[dev-bridge] native file dialogs need the app, returning null');
+    return null;
+  },
   'shell/open_url': (payload) => {
     window.open(String(payload), '_blank', 'noopener');
     return null;

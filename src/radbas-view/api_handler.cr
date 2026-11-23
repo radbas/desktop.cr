@@ -16,8 +16,9 @@ module RadbasView
     # `NativeWindow`; use `Api#publish` for side effects (thread safe).
     Async
     # On the UI thread, but after the call from JS returned (via
-    # `Webview#dispatch`). For handlers that open modal UI: a nested event
-    # loop inside webview's bind callback isn't safe (WebView2 forbids it).
+    # `Webview#dispatch`). For handlers that open modal UI such as
+    # `NativeWindow#open_dialog`: a nested event loop inside webview's bind
+    # callback isn't safe (WebView2 forbids it).
     Deferred
   end
 

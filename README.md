@@ -65,10 +65,20 @@ A handler is an `ApiHandler` (`def call(payload : JSON::Any) : JSON::Any`) or a 
   the view or `NativeWindow`; use `api.publish` for side effects (thread safe).
 - **deferred**: runs on the UI thread like sync, but only after the call from JS returned (via `Webview#dispatch`).
   For handlers that open modal UI: a dialog runs a nested event loop, which isn't safe inside webview's callback
-  (WebView2 forbids it).
+  (WebView2 forbids it). The built-in `dialog/*` handlers are deferred.
 
 Raise `RadbasView::ApiError` for expected failures; its message reaches JS. Any other exception is logged and passed
-on with its message. Handlers that need the window are registered in `on_start` with `api.handle`.
+on with its message. Handlers that need the window are registered in `on_start` with `api.handle`:
+
+```crystal
+app.on_start do |api, window|
+  api.handle("import", mode: :deferred) do
+    csv = RadbasView::NativeWindow::FileFilter.new("CSV", ["csv"])
+    paths = window.open_dialog(title: "Import", filters: [csv])
+    JSON::Any.new(paths.try { |chosen| File.read(chosen.first).lines.size.to_i64 })
+  end
+end
+```
 
 `run` blocks the main thread inside C, so plain `spawn` does not run while the window is open. Background work
 needs its own execution context:
@@ -89,7 +99,7 @@ After the window closes, `publish` and async results are dropped.
 ## JS API
 
 ```ts
-import { call, installDefaults, log, openUrl, topic$, win, windowState$ } from '@radbas/view';
+import { call, dialog, installDefaults, log, openUrl, topic$, win, windowState$ } from '@radbas/view';
 
 installDefaults(); // once at startup, see below
 await win.minmax();
@@ -97,6 +107,8 @@ windowState$.subscribe(s => console.log(s.maximized)); // also follows OS snappi
 const name = await call<string>('greet', 'you'); // rejects with ApiError
 topic$<string>('time').subscribe(t => console.log(t)); // api.publish("time", ...)
 await openUrl('https://example.com'); // system browser
+const files = await dialog.open({ multiple: true, filters: [{ name: 'Images', extensions: ['png', 'jpg'] }] });
+const target = await dialog.save({ defaultPath: '~/Documents/report.pdf' }); // null when cancelled
 log('info', 'hello'); // app.log
 ```
 
@@ -176,6 +188,29 @@ Payload is a file name (`app.js` or `style.css`), returns `{ data, type }`. Used
 
 Payload is `{ level, message }`, `level` one of `debug info warn error`. Writes to the app log (`log()`). Messages
 are cut to 8000 characters.
+
+### `dialog/open`, `dialog/save`
+
+Native file dialogs (`dialog.open()`, `dialog.save()`), attached to the window. Payload (all optional):
+`{ title, defaultPath, filters: [{ name, extensions }], multiple, directory }`; `multiple` and `directory` (pick
+folders) only for `open`, `save` rejects them. `defaultPath` is a directory to start in, or a file: start in its
+directory, and `save` suggests its name. `~` is expanded. Extensions may start with a dot and otherwise only contain
+letters, digits, `_`, `+` and `-`.
+
+`open` returns the absolute paths, `save` the path (it asks before overwriting), both null when cancelled. The page
+only gets the path: reading or writing the file is up to the app's own handlers, there is no built-in file access.
+In Crystal, the same dialogs are `NativeWindow#open_dialog` and `#save_dialog` (with the same options as keyword
+arguments), called from a deferred handler, see [Handlers](#handlers).
+
+| Platform | Dialog                                                                                    |
+| -------- | ----------------------------------------------------------------------------------------- |
+| Windows  | `IFileOpenDialog` / `IFileSaveDialog`                                                     |
+| Linux    | `GtkFileChooserNative`: the desktop portal where there is one (Flatpak, KDE), GTK otherwise |
+| macOS    | `NSOpenPanel` / `NSSavePanel` as a separate panel (not a sheet); no filter menu, the extensions of all filters are allowed |
+
+On macOS, `publish` and async results wait until the dialog is closed.
+
+`<input type="file">` works too, but only gives the page the file contents, not the path.
 
 ### `shell/open_url`
 

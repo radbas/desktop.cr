@@ -1,4 +1,5 @@
 import { computed, signal } from '@preact/signals-core';
+import { dialog } from '@radbas/view';
 import { ChevronDown } from 'lucide';
 import { component, h } from '../lib/component';
 import { Button } from './button.component';
@@ -9,8 +10,13 @@ import { Titlebar } from './titlebar/titlebar.component';
 export const App = component(() => {
   const count = signal(0);
   const time = signal('');
+  const files = signal<string[]>([]);
   const decValue = computed(() => count.value - 1);
   const incValue = computed(() => count.value + 1);
+
+  const openFiles = async () => {
+    files.value = (await dialog.open({ multiple: true })) ?? [];
+  };
 
   // to receive `api.publish("time", ...)` from Crystal, replace the signal above with:
   // const time = fromObservable(topic$<string>('time'), '');
@@ -36,6 +42,8 @@ export const App = component(() => {
         },
         `Increment: ${incValue.value}`,
       ),
+      h(Button, { onClick: () => void openFiles() }, 'Open files…'),
+      files.value.map(file => h('p', file)),
       h(
         'div',
         count.value % 2 === 0 ? h(Text, { text: `Even ${count.value}` }) : null,

@@ -29,6 +29,19 @@ module RadbasView
 
     STYLE_PROVIDER_PRIORITY_APPLICATION = 600
 
+    RESPONSE_ACCEPT = -3
+
+    enum FileChooserAction
+      Open
+      Save
+      SelectFolder
+    end
+
+    struct GSList
+      data : Void*
+      next : GSList*
+    end
+
     # GdkWindowEdge
     enum WindowEdge
       NorthWest
@@ -71,6 +84,20 @@ module RadbasView
     fun gtk_css_provider_new : Void*
     fun gtk_css_provider_load_from_data(provider : Void*, data : LibC::Char*, length : LibC::SSizeT, error : GError**) : Gboolean
 
+    fun gtk_file_chooser_native_new(title : LibC::Char*, parent : Void*, action : FileChooserAction,
+                                    accept_label : LibC::Char*, cancel_label : LibC::Char*) : Void*
+    fun gtk_native_dialog_run(dialog : Void*) : Int32
+    fun gtk_file_chooser_set_select_multiple(chooser : Void*, value : Gboolean)
+    fun gtk_file_chooser_set_do_overwrite_confirmation(chooser : Void*, value : Gboolean)
+    fun gtk_file_chooser_set_current_folder(chooser : Void*, folder : LibC::Char*) : Gboolean
+    fun gtk_file_chooser_set_current_name(chooser : Void*, name : LibC::Char*)
+    fun gtk_file_chooser_add_filter(chooser : Void*, filter : Void*)
+    fun gtk_file_chooser_get_filename(chooser : Void*) : LibC::Char*
+    fun gtk_file_chooser_get_filenames(chooser : Void*) : GSList*
+    fun gtk_file_filter_new : Void*
+    fun gtk_file_filter_set_name(filter : Void*, name : LibC::Char*)
+    fun gtk_file_filter_add_pattern(filter : Void*, pattern : LibC::Char*)
+
     fun webkit_web_view_set_background_color(web_view : Void*, rgba : GdkRGBA*)
 
     fun gdk_display_get_default_seat(display : Void*) : Void*
@@ -83,6 +110,8 @@ module RadbasView
     fun gdk_pixbuf_loader_get_pixbuf(loader : Void*) : Void*
 
     fun g_error_free(error : GError*)
+    fun g_free(mem : Void*)
+    fun g_slist_free(list : GSList*)
     fun g_object_unref(object : Void*)
     fun g_signal_connect_data(instance : Void*, signal : LibC::Char*, handler : Void*, data : Void*, destroy : Void*, flags : Int32) : LibC::ULong
     fun g_set_prgname(name : LibC::Char*)
@@ -182,6 +211,74 @@ module RadbasView
       message = String.new(error.value.message)
       LibGtk.g_error_free(error)
       raise "could not open '#{url}': #{message}"
+    end
+
+    private def show_open_dialog(options : DialogOptions, multiple : Bool, directory : Bool) : Array(String)?
+      action = directory ? LibGtk::FileChooserAction::SelectFolder : LibGtk::FileChooserAction::Open
+      dialog = file_chooser(options, action)
+      begin
+        LibGtk.gtk_file_chooser_set_select_multiple(dialog, multiple ? 1 : 0)
+        return unless LibGtk.gtk_native_dialog_run(dialog) == LibGtk::RESPONSE_ACCEPT
+
+        paths = [] of String
+        list = node = LibGtk.gtk_file_chooser_get_filenames(dialog)
+        until node.null?
+          paths << String.new(node.value.data.as(UInt8*))
+          LibGtk.g_free(node.value.data)
+          node = node.value.next
+        end
+        LibGtk.g_slist_free(list)
+        paths
+      ensure
+        LibGtk.g_object_unref(dialog)
+      end
+    end
+
+    private def show_save_dialog(options : DialogOptions) : String?
+      dialog = file_chooser(options, LibGtk::FileChooserAction::Save)
+      begin
+        LibGtk.gtk_file_chooser_set_do_overwrite_confirmation(dialog, 1)
+        return unless LibGtk.gtk_native_dialog_run(dialog) == LibGtk::RESPONSE_ACCEPT
+
+        name = LibGtk.gtk_file_chooser_get_filename(dialog)
+        return if name.null?
+        path = String.new(name)
+        LibGtk.g_free(name)
+        path
+      ensure
+        LibGtk.g_object_unref(dialog)
+      end
+    end
+
+    # GtkFileChooserNative: the desktop portal where there is one (Flatpak,
+    # KDE with GTK_USE_PORTAL=1), the GTK dialog otherwise. Unref it when done.
+    private def file_chooser(options : DialogOptions, action : LibGtk::FileChooserAction) : Void*
+      dialog = LibGtk.gtk_file_chooser_native_new(options.title.try(&.to_unsafe) || Pointer(UInt8).null, @handle, action, nil, nil)
+      directory, name = options.start
+      directory.try { |dir| LibGtk.gtk_file_chooser_set_current_folder(dialog, dir) }
+      LibGtk.gtk_file_chooser_set_current_name(dialog, name) if name && action.save?
+      options.filters.each do |filter|
+        gtk_filter = LibGtk.gtk_file_filter_new
+        LibGtk.gtk_file_filter_set_name(gtk_filter, filter.name)
+        filter.extensions.each { |ext| LibGtk.gtk_file_filter_add_pattern(gtk_filter, NativeWindow.glob(ext)) }
+        # takes the floating reference
+        LibGtk.gtk_file_chooser_add_filter(dialog, gtk_filter)
+      end
+      dialog
+    end
+
+    # :nodoc: GTK 3 patterns are case sensitive: "png" -> "*.[pP][nN][gG]"
+    def self.glob(extension : String) : String
+      String.build do |io|
+        io << "*."
+        extension.each_char do |char|
+          if char.letter? && char.downcase != char.upcase
+            io << '[' << char.downcase << char.upcase << ']'
+          else
+            io << char
+          end
+        end
+      end
     end
 
     def icon=(png : Bytes)

@@ -1,6 +1,8 @@
 module RadbasView
   @[Link("objc")]
   @[Link(framework: "AppKit")]
+  # UTType for the dialog filters
+  @[Link(framework: "UniformTypeIdentifiers")]
   lib LibObjC
     fun objc_getClass(name : LibC::Char*) : Void*
     fun sel_registerName(name : LibC::Char*) : Void*
@@ -42,6 +44,13 @@ module RadbasView
     def self.app : Void*
       send(Pointer(Void), self.class("NSApplication"), "sharedApplication")
     end
+
+    # autoreleased NSMutableArray
+    def self.array(items : Enumerable(Void*)) : Void*
+      array = send(Pointer(Void), self.class("NSMutableArray"), "array")
+      items.each { |item| send(Nil, array, "addObject:", item) unless item.null? }
+      array
+    end
   end
 
   class NativeWindow
@@ -50,6 +59,9 @@ module RadbasView
 
     # BOOL is `bool` on arm64 and `signed char` on x86_64, UInt8 fits both
     private YES = 1_u8
+    private NO  = 0_u8
+
+    private NS_MODAL_RESPONSE_OK = 1_i64
 
     private NS_ALERT_STYLE_CRITICAL                  = 2_u64
     private NS_APPLICATION_ACTIVATION_POLICY_REGULAR = 0_i64
@@ -213,6 +225,60 @@ module RadbasView
       entry = ObjC.send(Pointer(Void), ObjC.class("NSMenuItem"), "new")
       ObjC.send(Nil, entry, "setSubmenu:", menu)
       ObjC.send(Nil, bar, "addItem:", entry)
+    end
+
+    private def show_open_dialog(options : DialogOptions, multiple : Bool, directory : Bool) : Array(String)?
+      panel = ObjC.send(Pointer(Void), ObjC.class("NSOpenPanel"), "openPanel")
+      ObjC.send(Nil, panel, "setCanChooseFiles:", directory ? NO : YES)
+      ObjC.send(Nil, panel, "setCanChooseDirectories:", directory ? YES : NO)
+      ObjC.send(Nil, panel, "setAllowsMultipleSelection:", multiple ? YES : NO)
+      setup_panel(panel, options, save: false)
+      return unless run_panel(panel)
+
+      urls = ObjC.send(Pointer(Void), panel, "URLs")
+      (0_u64...ObjC.send(UInt64, urls, "count")).compact_map do |i|
+        url_path(ObjC.send(Pointer(Void), urls, "objectAtIndex:", i))
+      end
+    end
+
+    # NSSavePanel asks before overwriting on its own
+    private def show_save_dialog(options : DialogOptions) : String?
+      panel = ObjC.send(Pointer(Void), ObjC.class("NSSavePanel"), "savePanel")
+      setup_panel(panel, options, save: true)
+      return unless run_panel(panel)
+
+      url_path(ObjC.send(Pointer(Void), panel, "URL"))
+    end
+
+    private def setup_panel(panel : Void*, options : DialogOptions, save : Bool)
+      ObjC.send(Nil, panel, "setCanCreateDirectories:", YES)
+      # the title bar of panels is hidden since macOS 11, the message shows above the files
+      options.title.try { |title| ObjC.send(Nil, panel, "setMessage:", ObjC.string(title)) }
+
+      directory, name = options.start
+      if directory
+        url = ObjC.send(Pointer(Void), ObjC.class("NSURL"), "fileURLWithPath:", ObjC.string(directory))
+        ObjC.send(Nil, panel, "setDirectoryURL:", url)
+      end
+      ObjC.send(Nil, panel, "setNameFieldStringValue:", ObjC.string(name)) if save && name
+
+      # no filter menu, allow the extensions of every filter
+      extensions = options.filters.flat_map(&.extensions).uniq!
+      return if extensions.empty?
+      ut_type = ObjC.class("UTType")
+      types = extensions.map { |ext| ObjC.send(Pointer(Void), ut_type, "typeWithFilenameExtension:", ObjC.string(ext)) }
+      ObjC.send(Nil, panel, "setAllowedContentTypes:", ObjC.array(types))
+    end
+
+    # app modal, `runModal` returns once the panel is closed
+    private def run_panel(panel : Void*) : Bool
+      ok = ObjC.send(Int64, panel, "runModal") == NS_MODAL_RESPONSE_OK
+      ObjC.send(Nil, @handle, "makeKeyAndOrderFront:", Pointer(Void).null)
+      ok
+    end
+
+    private def url_path(url : Void*) : String?
+      ObjC.to_s(ObjC.send(Pointer(Void), url, "path")) unless url.null?
     end
 
     def open_url(url : String)
