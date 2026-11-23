@@ -15,6 +15,10 @@ module RadbasView
   # dev tools and debug logging only in non-release builds
   DEBUG = {{ !flag?(:release) }}
 
+  # environment variable with a URL to show instead of the embedded page,
+  # debug builds only (see `App#run`)
+  DEV_URL = "RADBAS_VIEW_DEV_URL"
+
   # One window showing the page, with the built-in handlers (`window`,
   # `shell/open_url`, `log`, `dialog/open`, `dialog/save`) registered.
   #
@@ -112,18 +116,17 @@ module RadbasView
     private def open_window : Nil
       NativeWindow.app_id = @info.id
 
-      view = WebView.new(@info.name, @debug, state_dir / "WebView2")
+      # everything up to `show` configures the hidden window, so its first
+      # frame is already right
+      view = WebView.new(@info.name, @debug, state_dir)
+      api = nil
       begin
         view.min_size = @min_size
+        view.size = @size
         window = NativeWindow.new(view)
-        # before `size=`, which already draws a frame on macOS
         window.background = @color
         window.disable_zoom
-
-        # the minimum is only a lower bound, on macOS the window starts at 0x0 without a real size
-        view.size = @size
-
-        # after any `size=`, macOS resets the window style there
+        # after `size=`: Windows shrinks the hidden window by the caption, so the page keeps its size
         window.frameless! if @frameless
         @icon.try { |icon| window.icon = icon }
         window.install_menu(@info.name)
@@ -158,13 +161,26 @@ module RadbasView
         # `__debug` lets the page keep its dev tools shortcuts, `__radbasView`
         # lets `@radbas/view` warn about a version mismatch
         view.add_init_script("window.__debug = #{@debug}; window.__radbasView = #{VERSION.to_json};")
-        view.load(@page.files)
+        if url = dev_url
+          Log.info { "loading the page from #{url} (#{DEV_URL})" }
+          view.load_url(url)
+        else
+          view.load(@page.files)
+        end
         view.show
         view.run
-        api.close
       ensure
+        api.try &.close
         view.destroy
       end
+    end
+
+    # Debug builds load the page from `$RADBAS_VIEW_DEV_URL` if it's set,
+    # e.g. the Vite dev server (`pnpm dev`): hot reload with the real
+    # handlers. Release builds always show the embedded page, even with
+    # `debug: true`.
+    private def dev_url : String?
+      ENV[DEV_URL]?.presence if DEBUG
     end
 
     private def fail(ex : Exception, log_file : Path?) : NoReturn

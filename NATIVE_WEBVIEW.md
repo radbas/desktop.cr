@@ -182,7 +182,13 @@ Shared code in `web_view.cr` (unit-tested without a window):
   under X11 (`GDK_BACKEND=x11`) and Wayland
 
 ### [ ] Phase 3: macOS (AppKit + WebKit) — on the Mac
-`src/radbas-view/web_view/cocoa.cr` on top of `LibObjC` / `ObjC.send` in `native_window/cocoa.cr`. Add
+First move `LibObjC` / `ObjC` out of `native_window/cocoa.cr` into `native_window/cocoa_lib.cr` (like `gtk_lib.cr`,
+`win32_lib.cr`), required by both cocoa files. The shared part already has `load` / `load_url`, `serve`, `receive` and
+`loaded?` (see the class comment in `web_view.cr`); the backend implements `ORIGIN`, `navigate`, the scheme handler
+calling `serve(path)` and the script handler calling `receive(body, source)` with the frame's URL
+(`[[[message frameInfo] request] URL] absoluteString`).
+
+`src/radbas-view/web_view/cocoa.cr` on top of `LibObjC` / `ObjC.send` in `cocoa_lib.cr`. Add
 `objc_allocateClassPair`, `objc_registerClassPair`, `objc_lookUpClass`, `class_addProtocol`, `objc_getProtocol`,
 `objc_autoreleasePoolPush/Pop`, `dispatch_async_f` + the `_dispatch_main_q` symbol (`dispatch_get_main_queue()`
 is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
@@ -220,7 +226,10 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
 - autorelease pool around setup and in drain; retain what we keep, release in `destroy`
 - `native_window/cocoa.cr`: `hook_close` no longer patches webview's classes; `frameless!` / `background=` before
   show, drop the "after `Webview#size`" ordering. `bin/radbas-view`: drop the `ar rcs ...libwebview.o.a` step
-- verify on arm64 (x86_64 too if available): spec, "Verification", Cmd+Q, Dock "Quit", app bundle and plain binary
+- `App#open_window` calls `size=` before `frameless!` and both before `show`; if WKWebView needs another order, say
+  why in the comment there
+- verify on arm64 (x86_64 too if available): spec, "Verification", Cmd+Q, Dock "Quit", app bundle and plain binary,
+  `RADBAS_VIEW_DEV_URL` with `pnpm dev`
 
 ### [x] Phase 4: Windows (Win32 + WebView2) — on the Windows machine
 `src/radbas-view/web_view/win32.cr`, extending `win32_lib.cr` (`LibWin32`, `LibCom`, `Com`, `WebView2`).
@@ -371,3 +380,14 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
   template build (2 files in `assets/`, no CSP or 404 messages). Windows: the `Bytes` change in `web_view/win32.cr`
   cross-compiles (`--cross-compile --target x86_64-pc-windows-msvc`) but hasn't run yet; run the smoke test and the
   template there.
+- 2026-11-23, all: cleanup before phase 3. `load`, `@files`, the 404 / 500 handling (`serve`) and the "loaded yet?"
+  check for `eval` moved into the shared `web_view.cr`; backends only implement `navigate` and the native
+  request / response plumbing. `receive(message, source)` drops messages from other origins on every platform
+  (GTK passes the main frame's URL; frames are blocked by the CSP). `WebView.new` gets the state folder, the
+  WebView2 backend picks its `WebView2` subfolder. GTK bindings are one `native_window/gtk_lib.cr` (`LibGtk`,
+  `LibCairo`, `LibWebKit` for `webkit_*` / `jsc_*` only) instead of two overlapping libs.
+- 2026-11-23, all: debug builds (compile time, `DEBUG`) load the page from `RADBAS_VIEW_DEV_URL` if it's set, so the
+  Vite dev server runs in the app's window with the real handlers and hot reload; its origin is the one allowed
+  to post. Release builds ignore it, also with `debug: true`. Verified on Linux (scratch app: the call from the dev
+  origin answered, a post from another origin ignored; template loads from `pnpm dev`). Windows: cross-compiles,
+  not run yet.

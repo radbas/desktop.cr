@@ -143,6 +143,18 @@ if (import.meta.env.DEV) {
 }
 ```
 
+To use the real handlers with hot reload, point the app's window at the dev server: debug builds load the page from
+`RADBAS_VIEW_DEV_URL` instead of the embedded one (release builds ignore it). The dev bridge sees the real `__call`
+and stays out of the way. Only pages from that URL's origin can call Crystal.
+
+```sh
+(cd view && pnpm dev)                                          # terminal 1
+RADBAS_VIEW_DEV_URL=http://localhost:5173 crystal run src/main.cr   # terminal 2
+```
+
+On Windows (PowerShell): `$env:RADBAS_VIEW_DEV_URL = 'http://localhost:5173'; crystal run src\main.cr`.
+`embed_page` still needs a built page at compile time, so run `pnpm build` once first.
+
 ### Vite plugin
 
 ```ts

@@ -105,3 +105,15 @@ describe "WebView.resource" do
     WebView.resource(files, "/nope.js").should eq(WebView::Resource.new(404, "text/plain", "nope.js not found".to_slice))
   end
 end
+
+describe "WebView.origin" do
+  it "keeps scheme, host and port" do
+    WebView.origin("radbas://app/index.html").should eq("radbas://app/")
+    WebView.origin("https://radbas.localhost/assets/app.js").should eq("https://radbas.localhost/")
+    WebView.origin("http://localhost:5173/x?y=1#z").should eq("http://localhost:5173/")
+  end
+
+  it "ends with a slash, so another port isn't a prefix match" do
+    "http://localhost:51730/".starts_with?(WebView.origin("http://localhost:5173")).should be_false
+  end
+end

@@ -26,10 +26,13 @@ shards install                  # also puts bin/radbas-view in place
 
 ```sh
 (cd view && pnpm dev)           # the page in a browser, with a fake Crystal side
-(cd view && pnpm build) && crystal run src/main.cr   # the real app, debug build with dev tools (F12)
+RADBAS_VIEW_DEV_URL=http://localhost:5173 crystal run src/main.cr   # the app on the dev server: real handlers, hot reload
+(cd view && pnpm build) && crystal run src/main.cr   # the app with the embedded page, debug build with dev tools (F12)
 ```
 
-The page is embedded at compile time, so rebuild it before `crystal run`.
+The page is embedded at compile time, so build it at least once before `crystal run`, and again to see changes
+without the dev server. On Windows (PowerShell): `$env:RADBAS_VIEW_DEV_URL = 'http://localhost:5173'`. Release
+builds ignore `RADBAS_VIEW_DEV_URL`.
 
 ## Build
 

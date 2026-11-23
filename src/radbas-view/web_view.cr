@@ -10,10 +10,16 @@ module RadbasView
   # (installed by `BRIDGE` before any page script) posts a string, which
   # arrives in the `on_message` block; `eval` answers.
   #
-  # Platform files implement `initialize(title, debug, data_dir)`, the
-  # getters, `wake` (make the UI thread call `drain` soon, from any thread)
-  # and everything marked "platform" below. *data_dir* is where the web view
-  # may keep its profile (only WebView2 uses it).
+  # Platform files implement:
+  #   initialize(title, debug, state_dir)  raises `Error`; *state_dir* is where
+  #                       the web view may keep its profile (only WebView2 does)
+  #   window, browser     the native handles, see `NativeWindow`
+  #   ORIGIN              where `load` serves the page from, ends with `/`
+  #   min_size=, size=, add_init_script, eval, show, run, terminate, destroy
+  #   navigate(url)       private, open *url* in the web view
+  #   wake                private, make the UI thread call `drain` soon, from any thread
+  # and call `drain`, `receive` (what the page posted) and `serve` (a request
+  # to `ORIGIN`) from their callbacks.
   class WebView
     class Error < Exception
     end
@@ -89,10 +95,20 @@ module RadbasView
 
     @queue = DispatchQueue.new
     @on_message : Proc(String, Nil)?
+    @files = {} of String => Bytes
+    # pages from here may post messages, nil until `load` / `load_url`
+    @origin : String? = nil
 
     # The script that defines `__call` for the page, see `BRIDGE`.
     def self.bridge(post : String) : String
       BRIDGE % {post: post}
+    end
+
+    # `scheme://host[:port]/` of *url*
+    def self.origin(url : String) : String
+      uri = URI.parse(url)
+      port = uri.port.try { |number| ":#{number}" }
+      "#{uri.scheme}://#{uri.host}#{port}/"
     end
 
     # What a request for *path* (URL path, percent-encoded, may start with
@@ -114,6 +130,29 @@ module RadbasView
       @on_message = block
     end
 
+    # Shows `index.html` from *files* (see `Page`), served with the other
+    # files from the app's own origin (`ORIGIN`).
+    def load(files : Hash(String, Bytes)) : Nil
+      @files = files
+      open_page("#{ORIGIN}index.html")
+    end
+
+    # Shows *url* instead of the embedded page, e.g. the Vite dev server.
+    # Pages from its origin may post messages.
+    def load_url(url : String) : Nil
+      open_page(url)
+    end
+
+    private def open_page(url : String) : Nil
+      @origin = WebView.origin(url)
+      navigate(url)
+    end
+
+    # something is loaded, `eval` has a page to run in
+    protected def loaded? : Bool
+      !@origin.nil?
+    end
+
     # Runs *block* on the UI thread, soon. Safe to call from any thread,
     # nothing may raise out of *block* (it's logged).
     def dispatch(&block : ->) : Nil
@@ -125,11 +164,29 @@ module RadbasView
       @queue.drain
     end
 
-    # platform code calls it with what the page posted
-    protected def receive(message : String) : Nil
+    # Platform code calls it with what the page at *source* (its URL)
+    # posted. Only the loaded page may talk to Crystal: anything the web view
+    # navigates to can post too.
+    protected def receive(message : String, source : String) : Nil
+      origin = @origin
+      unless origin && source.starts_with?(origin)
+        Log.warn { "ignoring a message from #{source}" }
+        return
+      end
       @on_message.try &.call(message)
     rescue ex
       Log.error(exception: ex) { "message handler failed" } rescue nil
+    end
+
+    # Platform code calls it for a request to `ORIGIN` with the URL's
+    # *path*, nothing raises out of it.
+    protected def serve(path : String) : Resource
+      resource = WebView.resource(@files, path)
+      Log.warn { String.new(resource.body) } if resource.status == 404
+      resource
+    rescue ex
+      Log.error(exception: ex) { "can't serve #{path}" } rescue nil
+      Resource.new(500, "text/plain", "internal error".to_slice)
     end
   end
 end

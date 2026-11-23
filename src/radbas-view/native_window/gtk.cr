@@ -1,160 +1,6 @@
+require "./gtk_lib"
+
 module RadbasView
-  @[Link(pkg_config: "gtk+-3.0")]
-  lib LibGtk
-    alias Gboolean = LibC::Int
-
-    struct GError
-      domain : UInt32
-      code : Int32
-      message : LibC::Char*
-    end
-
-    struct GdkRGBA
-      red : Float64
-      green : Float64
-      blue : Float64
-      alpha : Float64
-    end
-
-    BUTTON_PRIMARY = 1
-
-    # GdkEventType
-    TOUCHPAD_PINCH = 42
-
-    DIALOG_MODAL  = 1
-    MESSAGE_ERROR = 3
-    BUTTONS_OK    = 1
-
-    STYLE_PROVIDER_PRIORITY_APPLICATION = 600
-    STYLE_PROVIDER_PRIORITY_USER        = 800
-
-    RESPONSE_ACCEPT = -3
-
-    enum FileChooserAction
-      Open
-      Save
-      SelectFolder
-    end
-
-    struct GSList
-      data : Void*
-      next : GSList*
-    end
-
-    # GdkWindowEdge
-    enum WindowEdge
-      NorthWest
-      North
-      NorthEast
-      West
-      East
-      SouthWest
-      South
-      SouthEast
-    end
-
-    fun gtk_widget_show(widget : Void*)
-    fun gtk_widget_hide(widget : Void*)
-    fun gtk_widget_get_visible(widget : Void*) : Gboolean
-    fun gtk_widget_unrealize(widget : Void*)
-    fun gtk_widget_get_display(widget : Void*) : Void*
-    fun gtk_box_new(orientation : Int32, spacing : Int32) : Void*
-    fun gtk_window_set_titlebar(window : Void*, titlebar : Void*)
-    fun gtk_window_iconify(window : Void*)
-    fun gtk_window_maximize(window : Void*)
-    fun gtk_window_unmaximize(window : Void*)
-    fun gtk_window_is_maximized(window : Void*) : Gboolean
-    fun gtk_window_begin_move_drag(window : Void*, button : Int32, root_x : Int32, root_y : Int32, timestamp : UInt32)
-    fun gtk_window_begin_resize_drag(window : Void*, edge : WindowEdge, button : Int32, root_x : Int32, root_y : Int32, timestamp : UInt32)
-    fun gtk_get_current_event_time : UInt32
-    fun gtk_show_uri_on_window(parent : Void*, uri : LibC::Char*, timestamp : UInt32, error : GError**) : Gboolean
-    fun gtk_window_get_size(window : Void*, width : Int32*, height : Int32*)
-    fun gtk_window_get_position(window : Void*, x : Int32*, y : Int32*)
-    fun gtk_window_resize(window : Void*, width : Int32, height : Int32)
-    fun gtk_window_move(window : Void*, x : Int32, y : Int32)
-    fun gtk_window_set_icon(window : Void*, pixbuf : Void*)
-    fun gtk_window_set_title(window : Void*, title : LibC::Char*)
-    fun gtk_init_check(argc : Int32*, argv : LibC::Char***) : Gboolean
-    fun gtk_message_dialog_new(parent : Void*, flags : Int32, type : Int32, buttons : Int32, format : LibC::Char*, ...) : Void*
-    fun gtk_message_dialog_format_secondary_text(dialog : Void*, format : LibC::Char*, ...)
-    fun gtk_dialog_run(dialog : Void*) : Int32
-    fun gtk_widget_destroy(widget : Void*)
-    fun gtk_widget_get_style_context(widget : Void*) : Void*
-    fun gtk_style_context_add_provider(context : Void*, provider : Void*, priority : UInt32)
-    fun gtk_css_provider_new : Void*
-    fun gtk_css_provider_load_from_data(provider : Void*, data : LibC::Char*, length : LibC::SSizeT, error : GError**) : Gboolean
-
-    fun gtk_file_chooser_native_new(title : LibC::Char*, parent : Void*, action : FileChooserAction,
-                                    accept_label : LibC::Char*, cancel_label : LibC::Char*) : Void*
-    fun gtk_native_dialog_run(dialog : Void*) : Int32
-    fun gtk_file_chooser_set_select_multiple(chooser : Void*, value : Gboolean)
-    fun gtk_file_chooser_set_do_overwrite_confirmation(chooser : Void*, value : Gboolean)
-    fun gtk_file_chooser_set_current_folder(chooser : Void*, folder : LibC::Char*) : Gboolean
-    fun gtk_file_chooser_set_current_name(chooser : Void*, name : LibC::Char*)
-    fun gtk_file_chooser_add_filter(chooser : Void*, filter : Void*)
-    fun gtk_file_chooser_get_filename(chooser : Void*) : LibC::Char*
-    fun gtk_file_chooser_get_filenames(chooser : Void*) : GSList*
-    fun gtk_file_filter_new : Void*
-    fun gtk_file_filter_set_name(filter : Void*, name : LibC::Char*)
-    fun gtk_file_filter_add_pattern(filter : Void*, pattern : LibC::Char*)
-
-    fun webkit_web_view_set_background_color(web_view : Void*, rgba : GdkRGBA*)
-
-    fun gdk_display_get_default_seat(display : Void*) : Void*
-    fun gdk_seat_get_pointer(seat : Void*) : Void*
-    fun gdk_device_get_position(device : Void*, screen : Void**, x : Int32*, y : Int32*)
-
-    fun gdk_pixbuf_loader_new : Void*
-    fun gdk_pixbuf_loader_write(loader : Void*, buf : UInt8*, count : LibC::SizeT, error : GError**) : Gboolean
-    fun gdk_pixbuf_loader_close(loader : Void*, error : GError**) : Gboolean
-    fun gdk_pixbuf_loader_get_pixbuf(loader : Void*) : Void*
-
-    fun g_error_free(error : GError*)
-    fun g_free(mem : Void*)
-    fun g_slist_free(list : GSList*)
-    fun g_object_unref(object : Void*)
-    fun g_signal_connect_data(instance : Void*, signal : LibC::Char*, handler : Void*, data : Void*, destroy : Void*, flags : Int32) : LibC::ULong
-    fun g_signal_override_class_handler(signal : LibC::Char*, instance_type : LibC::SizeT, handler : Void*)
-    fun g_signal_chain_from_overridden_handler(instance : Void*, ...)
-    fun g_set_prgname(name : LibC::Char*)
-
-    fun webkit_web_view_get_type : LibC::SizeT
-    fun gtk_window_get_type : LibC::SizeT
-    fun gtk_widget_get_type : LibC::SizeT
-    fun gtk_widget_get_toplevel(widget : Void*) : Void*
-    fun gtk_widget_get_allocated_width(widget : Void*) : Int32
-    fun gtk_widget_get_allocated_height(widget : Void*) : Int32
-    fun gtk_style_context_new : Void*
-    fun gtk_style_context_set_path(context : Void*, path : Void*)
-    fun gtk_render_background(context : Void*, cr : Void*, x : Float64, y : Float64, width : Float64, height : Float64)
-    fun gtk_style_context_has_class(context : Void*, name : LibC::Char*) : Gboolean
-    fun gtk_widget_path_new : Void*
-    fun gtk_widget_path_append_type(path : Void*, type : LibC::SizeT) : Int32
-    fun gtk_widget_path_iter_set_object_name(path : Void*, pos : Int32, name : LibC::Char*)
-    fun gtk_widget_path_iter_add_class(path : Void*, pos : Int32, name : LibC::Char*)
-    fun gtk_widget_path_unref(path : Void*)
-  end
-
-  @[Link("cairo")]
-  lib LibCairo
-    fun cairo_save(cr : Void*)
-    fun cairo_restore(cr : Void*)
-    fun cairo_new_sub_path(cr : Void*)
-    fun cairo_arc(cr : Void*, xc : Float64, yc : Float64, radius : Float64, angle1 : Float64, angle2 : Float64)
-    fun cairo_close_path(cr : Void*)
-    fun cairo_clip(cr : Void*)
-    fun cairo_scale(cr : Void*, sx : Float64, sy : Float64)
-    fun cairo_create(surface : Void*) : Void*
-    fun cairo_destroy(cr : Void*)
-    fun cairo_image_surface_create(format : Int32, width : Int32, height : Int32) : Void*
-    fun cairo_image_surface_get_data(surface : Void*) : UInt8*
-    fun cairo_image_surface_get_stride(surface : Void*) : Int32
-    fun cairo_surface_flush(surface : Void*)
-    fun cairo_surface_destroy(surface : Void*)
-
-    FORMAT_ARGB32 = 0
-  end
-
   class NativeWindow
     # size before maximizing, GTK only reports the maximized one
     @normal : {Int32, Int32, Int32, Int32}?
@@ -180,7 +26,7 @@ module RadbasView
     def background=(rgb : RGB)
       r, g, b = rgb
       rgba = LibGtk::GdkRGBA.new(red: r / 255.0, green: g / 255.0, blue: b / 255.0, alpha: 1.0)
-      LibGtk.webkit_web_view_set_background_color(@browser, pointerof(rgba))
+      LibWebKit.webkit_web_view_set_background_color(@browser, pointerof(rgba))
 
       provider = LibGtk.gtk_css_provider_new
       LibGtk.gtk_css_provider_load_from_data(provider, "window { background-color: rgb(#{r}, #{g}, #{b}); }", -1, nil)
@@ -260,7 +106,7 @@ module RadbasView
         LibCairo.cairo_restore(cr)
         result
       }
-      LibGtk.g_signal_override_class_handler("draw", LibGtk.webkit_web_view_get_type, draw.pointer)
+      LibGtk.g_signal_override_class_handler("draw", LibWebKit.webkit_web_view_get_type, draw.pointer)
     end
 
     # The theme's radius for the top corners of a client side decorated

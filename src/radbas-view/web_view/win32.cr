@@ -33,7 +33,6 @@ module RadbasView
     # ICoreWebView2Environment*, ICoreWebView2*
     @environment = Pointer(Void).null
     @core = Pointer(Void).null
-    @files : Hash(String, Bytes)? = nil
     @min_size = {0, 0}
     # window size minus client size, see `measure_frame`
     @frame_extra = {0, 0}
@@ -42,8 +41,8 @@ module RadbasView
 
     @@classes_registered = false
 
-    # *data_dir* holds the WebView2 profile (caches, localStorage).
-    def initialize(@title : String, debug : Bool, data_dir : Path)
+    # The WebView2 profile (caches, localStorage) goes to *state_dir*/WebView2.
+    def initialize(@title : String, debug : Bool, state_dir : Path)
       result = Ole32.CoInitializeEx(nil, Ole32::COINIT_APARTMENTTHREADED)
       raise Error.new("can't initialize COM (0x%08X)" % result.to_u32!) if result < 0
       WebView.enable_dpi_awareness
@@ -59,7 +58,7 @@ module RadbasView
         User32::HWND_MESSAGE, nil, instance, self.as(Void*))
       raise Error.new("can't create the message window (error #{Kernel32.GetLastError})") if @message_window.null?
 
-      create_browser(data_dir)
+      create_browser(state_dir / "WebView2")
       configure(debug)
       add_init_script(WebView.bridge(POST))
     end
@@ -274,17 +273,12 @@ module RadbasView
       end
     end
 
-    # what the page posted, only from the page itself: anything the web view
-    # might have navigated to has `chrome.webview` too
+    # what the page posted, `receive` checks where from
     private def receive_message(args : Void*) : Nil
       source = com_string(args, WebView2::MESSAGE_ARGS_GET_SOURCE) || return
-      unless source.starts_with?(ORIGIN)
-        Log.warn { "ignoring a message from #{source}" }
-        return
-      end
       # nil if the page posted something other than a string
       message = com_string(args, WebView2::MESSAGE_ARGS_TRY_GET_WEB_MESSAGE_AS_STRING) || return
-      receive(message)
+      receive(message, source)
     end
 
     # the page may read the clipboard (like webview did), WebView2 would ask the user
@@ -334,7 +328,7 @@ module RadbasView
       end
     end
 
-    # answers a request to `ORIGIN` from `@files`
+    # answers a request to `ORIGIN`
     private def respond(args : Void*) : Nil
       request = Pointer(Void).null
       return unless Com.call(Int32, args, WebView2::RESOURCE_ARGS_GET_REQUEST, pointerof(request)) == Com::S_OK
@@ -344,13 +338,7 @@ module RadbasView
         Com.release(request)
       end
 
-      resource = begin
-        WebView.resource(@files || {} of String => Bytes, URI.parse(uri || "").path)
-      rescue ex
-        Log.error(exception: ex) { "can't serve a request" } rescue nil
-        Resource.new(500, "text/plain", "internal error".to_slice)
-      end
-      Log.warn { String.new(resource.body) } if resource.status == 404
+      resource = serve(uri.try { |value| URI.parse(value).path } || "")
 
       body = resource.body
       # copies the body
@@ -460,18 +448,13 @@ module RadbasView
       Com.check(result, "add an init script")
     end
 
-    # Shows `index.html` from *files* (see `Page`), served with the other
-    # files from `https://radbas.localhost/`.
-    def load(files : Hash(String, Bytes)) : Nil
-      @files = files
-      url = "#{ORIGIN}index.html".to_utf16
-      Com.check(Com.call(Int32, @core, WebView2::WEBVIEW_NAVIGATE, url.to_unsafe), "load the page")
+    private def navigate(url : String) : Nil
+      Com.check(Com.call(Int32, @core, WebView2::WEBVIEW_NAVIGATE, url.to_utf16.to_unsafe), "load the page")
     end
 
     # Runs *js* in the page, the result is ignored. UI thread only.
     def eval(js : String) : Nil
-      # nothing loaded yet
-      return if @files.nil? || @core.null?
+      return if !loaded? || @core.null?
       source = js.to_utf16
       result = Com.call(Int32, @core, WebView2::WEBVIEW_EXECUTE_SCRIPT, source.to_unsafe, Pointer(Void).null)
       Log.warn { "can't run a script (0x%08X)" % result.to_u32! } if result < 0
