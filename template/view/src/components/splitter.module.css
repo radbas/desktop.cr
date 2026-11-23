@@ -1,0 +1,19 @@
+/* a 1px line with a wider hit area that overlaps its neighbours */
+.splitter {
+  position: relative;
+  width: 1px;
+  background-color: var(--border);
+  z-index: 1;
+}
+
+.splitter::before {
+  content: '';
+  position: absolute;
+  inset: 0 -3px;
+  cursor: col-resize;
+}
+
+.splitter:hover,
+.active {
+  background-color: var(--accent);
+}

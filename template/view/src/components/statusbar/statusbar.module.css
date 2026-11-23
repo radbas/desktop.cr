@@ -1,0 +1,69 @@
+/* Ln/Col and the page size go when the bar gets narrow, see .optional */
+.statusbar {
+  container-type: inline-size;
+  height: var(--statusbar-h);
+  background-color: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.items {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 100%;
+  padding: 0 4px 0 10px;
+  white-space: nowrap;
+}
+
+/* the path shrinks first */
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.info,
+.error {
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.info {
+  color: var(--ok);
+}
+
+.error {
+  color: var(--error);
+}
+
+.modified {
+  color: var(--warn);
+}
+
+.optional {
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 560px) {
+  .optional {
+    display: none;
+  }
+}
+
+.toggles {
+  display: flex;
+  gap: 2px;
+}
+
+.toggle {
+  justify-content: center;
+  width: 22px;
+  height: 18px;
+  padding: 0;
+  color: var(--fg-muted);
+}

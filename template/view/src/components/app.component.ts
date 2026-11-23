@@ -1,52 +1,66 @@
-import { computed, signal } from '@preact/signals-core';
-import { dialog } from '@radbas/view';
-import { ChevronDown } from 'lucide';
-import { component, h } from '../lib/component';
-import { Button } from './button.component';
-import { Icon } from './icon.component';
-import { Text } from './text.component';
+import { component, h, onRemove } from '../lib/component';
+import { clampWidth, left, right } from '../state/layout';
+import { openFile, save, saveAs } from '../state/notes';
+import styles from './app.module.css';
+import { Editor } from './editor/editor.component';
+import { FolderPanel } from './panels/folder-panel.component';
+import { OutlinePanel } from './panels/outline-panel.component';
+import { Splitter } from './splitter.component';
+import { Statusbar } from './statusbar/statusbar.component';
 import { Titlebar } from './titlebar/titlebar.component';
 
+// Ctrl on Windows / Linux, Cmd on macOS; `code`, as Alt changes `key` on macOS
+const shortcut = (e: KeyboardEvent): (() => unknown) | null => {
+  if (!(e.ctrlKey || e.metaKey) || e.repeat) {
+    return null;
+  }
+  switch (e.code) {
+    case 'KeyO': return openFile;
+    case 'KeyS': return e.shiftKey ? saveAs : save;
+    case 'KeyB': return e.altKey ? right.toggle : left.toggle;
+    default: return null;
+  }
+};
+
+/**
+ * Title bar, status bar and between them the folder sidebar, the editor and
+ * the outline sidebar. The editor column takes what is left and has a minimum,
+ * below it the grid shrinks the sidebars (`minmax(0, width)`).
+ */
 export const App = component(() => {
-  const count = signal(0);
-  const time = signal('');
-  const files = signal<string[]>([]);
-  const decValue = computed(() => count.value - 1);
-  const incValue = computed(() => count.value + 1);
-
-  const openFiles = async () => {
-    files.value = (await dialog.open({ multiple: true })) ?? [];
+  const handleKeydown = (e: KeyboardEvent) => {
+    const action = shortcut(e);
+    if (action) {
+      e.preventDefault();
+      void action();
+    }
   };
+  window.addEventListener('keydown', handleKeydown);
+  onRemove(() => window.removeEventListener('keydown', handleKeydown));
 
-  // to receive `api.publish("time", ...)` from Crystal, replace the signal above with:
-  // const time = fromObservable(topic$<string>('time'), '');
+  return () => {
+    const leftOpen = left.open.value;
+    const rightOpen = right.open.value;
+    const columns = [
+      leftOpen && `minmax(0, ${left.width.value}px) auto`,
+      'minmax(280px, 1fr)',
+      rightOpen && `auto minmax(0, ${right.width.value}px)`,
+    ].filter(Boolean).join(' ');
 
-  return () =>
-    h(
-      'div',
+    return h('div', { class: styles.app }, [
       h(Titlebar),
-      h('h1', time.value),
-      h('p', 'Count: ', count.value),
-      h(Icon, { node: ChevronDown }),
-      h(
-        Button,
-        {
-          onClick: () => count.value--,
-        },
-        `Decrement: ${decValue.value}`,
-      ),
-      h(
-        Button,
-        {
-          onClick: () => count.value++,
-        },
-        `Increment: ${incValue.value}`,
-      ),
-      h(Button, { onClick: () => void openFiles() }, 'Open files…'),
-      files.value.map(file => h('p', file)),
-      h(
-        'div',
-        count.value % 2 === 0 ? h(Text, { text: `Even ${count.value}` }) : null,
-      ),
-    );
+      h('main', { class: styles.body, style: { 'grid-template-columns': columns } }, [
+        leftOpen && [
+          h(FolderPanel),
+          h(Splitter, { side: 'left', onResize: w => (left.width.value = clampWidth(w)), onReset: left.reset }),
+        ],
+        h(Editor),
+        rightOpen && [
+          h(Splitter, { side: 'right', onResize: w => (right.width.value = clampWidth(w)), onReset: right.reset }),
+          h(OutlinePanel),
+        ],
+      ]),
+      h(Statusbar),
+    ]);
+  };
 });

@@ -1,9 +1,15 @@
 import type { Edge } from '@radbas/view';
 import { win, windowState$ } from '@radbas/view';
+import { Copy, Minus, NotebookPen, Square, X } from 'lucide';
 import { component, h } from '../../lib/component';
 import { fromObservable } from '../../lib/interop';
+import { dirty, guard, name } from '../../state/notes';
 import { Button } from '../button.component';
+import { Icon } from '../icon.component';
 import styles from './titlebar.module.css';
+
+// NAME from radbas-view.env, also the <title> in index.html
+const APP_NAME = document.title;
 
 export const Titlebar = component(() => {
   const state = fromObservable(windowState$);
@@ -51,25 +57,45 @@ export const Titlebar = component(() => {
     const ownControls = s?.frameless === true && s.platform !== 'macos';
     // the web view covers the native top border on Windows, see native_window/win32.cr
     const topResize = s?.frameless === true && s.platform === 'windows' && !s.maximized;
+    const title = `${name.value}${dirty.value ? ' •' : ''} — ${APP_NAME}`;
+    document.title = title;
 
     return h('div', {
       class: s?.platform === 'macos' ? `${styles.titlebar} ${styles.macos}` : styles.titlebar,
       onmousedown: handleMousedown,
       ondblclick: handleDblClick,
-    }, ownControls && [
-      h(Button, {
-        onClick: async () => win.minimize(),
-      }, 'Minimize'),
-      h(Button, {
-        onClick: async () => win.minmax(),
-      }, s?.maximized ? 'Restore' : 'Maximize'),
-      h(Button, {
-        onClick: async () => win.close(),
-      }, 'Close'),
-    ], topResize && [
-      resizeHandle('n', styles.resizeN),
-      resizeHandle('nw', styles.resizeNw),
-      resizeHandle('ne', styles.resizeNe),
+    }, [
+      // not hit-testable, so a press on them still drags the window
+      h('div', { class: styles.title }, [
+        h(Icon, { node: NotebookPen, size: 14 }),
+        h('span', title),
+      ]),
+      ownControls && h('div', { class: styles.controls }, [
+        h(Button, {
+          ghost: true,
+          class: styles.control,
+          title: 'Minimize',
+          onClick: async () => win.minimize(),
+        }, h(Icon, { node: Minus, size: 14 })),
+        h(Button, {
+          ghost: true,
+          class: styles.control,
+          title: s?.maximized ? 'Restore' : 'Maximize',
+          onClick: async () => win.minmax(),
+        }, h(Icon, { node: s?.maximized ? Copy : Square, size: 12 })),
+        h(Button, {
+          ghost: true,
+          class: `${styles.control} ${styles.close}`,
+          title: 'Close',
+          // asks about unsaved changes first
+          onClick: async () => guard(async () => void await win.close()),
+        }, h(Icon, { node: X, size: 14 })),
+      ]),
+      topResize && [
+        resizeHandle('n', styles.resizeN),
+        resizeHandle('nw', styles.resizeNw),
+        resizeHandle('ne', styles.resizeNe),
+      ],
     ]);
   };
 });

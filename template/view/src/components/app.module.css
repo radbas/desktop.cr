@@ -1,0 +1,12 @@
+.app {
+  display: grid;
+  grid-template-rows: var(--titlebar-h) minmax(0, 1fr) var(--statusbar-h);
+  height: 100%;
+}
+
+/* columns are set by App, they depend on the open sidebars */
+.body {
+  display: grid;
+  min-height: 0;
+  overflow: hidden;
+}

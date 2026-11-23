@@ -1,0 +1,75 @@
+.editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--bg);
+}
+
+/* the labels go when the toolbar gets narrow, see .label */
+.toolbar {
+  container-type: inline-size;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+@container (max-width: 520px) {
+  .label {
+    display: none;
+  }
+}
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  padding: 6px 8px 6px 12px;
+  background-color: rgba(235, 203, 139, 0.12);
+  border-bottom: 1px solid var(--border);
+  color: var(--warn);
+}
+
+.bannerActions {
+  display: flex;
+  gap: 4px;
+}
+
+.text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 12px 16px;
+  background-color: transparent;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  line-height: 1.6;
+  tab-size: 4;
+  resize: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.text:focus-visible {
+  outline: none;
+}
+
+.nowrap {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
