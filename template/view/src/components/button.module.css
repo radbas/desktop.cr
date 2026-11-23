@@ -1,0 +1,29 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  background-color: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--text-md);
+  white-space: nowrap;
+}
+
+.button:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+.button:disabled {
+  opacity: 0.4;
+}
+
+.button[aria-pressed='true'] {
+  background-color: var(--accent-bg);
+  color: var(--accent);
+}
+
+.ghost {
+  background-color: transparent;
+}

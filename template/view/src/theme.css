@@ -1,3 +1,25 @@
 :root {
-  /*  */
+  /* the page background, same as COLOR in src/main.cr: the web view shows it
+     around a stale frame while it renders a resize */
+  --bg: rgb(46, 52, 64);
+  --bg-panel: rgb(39, 44, 54);
+  --bg-raised: rgb(59, 66, 82);
+  --bg-hover: rgb(67, 76, 94);
+  --border: rgb(30, 34, 42);
+  --fg: rgb(236, 239, 244);
+  --fg-muted: rgb(150, 160, 178);
+  --accent: rgb(136, 192, 208);
+  --accent-bg: rgba(136, 192, 208, 0.16);
+  --warn: rgb(235, 203, 139);
+  --error: rgb(191, 97, 106);
+  --ok: rgb(163, 190, 140);
+
+  --titlebar-h: 30px;
+  --statusbar-h: 24px;
+  --radius: 4px;
+
+  --font-ui: system-ui, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+  --text-sm: 12px;
+  --text-md: 13px;
 }
