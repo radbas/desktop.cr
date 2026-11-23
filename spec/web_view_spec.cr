@@ -72,3 +72,26 @@ describe "WebView.bridge" do
     script.should contain("window.__reply = ")
   end
 end
+
+describe "WebView.resource" do
+  files = {"index.html" => "<html></html>", "app.js" => "go()", "style.css" => "body{}", "my file.txt" => "hi"}
+
+  it "serves files with their type" do
+    WebView.resource(files, "/app.js").should eq(WebView::Resource.new(200, "application/javascript", "go()"))
+    WebView.resource(files, "/style.css").type.should eq("text/css")
+    WebView.resource(files, "/index.html").type.should eq("text/html")
+  end
+
+  it "serves index.html for the root" do
+    WebView.resource(files, "/").body.should eq("<html></html>")
+    WebView.resource(files, "").body.should eq("<html></html>")
+  end
+
+  it "decodes the path" do
+    WebView.resource(files, "/my%20file.txt").body.should eq("hi")
+  end
+
+  it "answers 404 for unknown files" do
+    WebView.resource(files, "/nope.js").should eq(WebView::Resource.new(404, "text/plain", "nope.js not found"))
+  end
+end

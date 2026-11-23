@@ -159,7 +159,7 @@ module RadbasView
         # `__debug` lets the page keep its dev tools shortcuts, `__radbasView`
         # lets `@radbas/view` warn about a version mismatch
         view.add_init_script("window.__debug = #{@debug}; window.__radbasView = #{VERSION.to_json};")
-        view.html = @page.html
+        view.load(@page.files)
         view.show
         view.run
         api.close

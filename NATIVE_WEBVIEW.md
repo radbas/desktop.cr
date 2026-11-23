@@ -46,7 +46,8 @@ channel, so:
 | generic `bind(name)` per function, random 32-hex-char ids from `crypto.getRandomValues`, reply via `eval("onReply(id, status, '<json as string>')")` → `JSON.parse` again | one fixed channel: page posts `{id, action, payload}` with a numeric counter id; Crystal answers `__reply(id, <json>)` with the JSON as a JS literal, once, whenever the handler is done | one protocol instead of two; no `__pending` / `__settle`; no double encoding |
 | every incoming message is re-dispatched to the next loop iteration before the binding runs | sync handlers run directly in the message callback; deferred ones are dispatched; async go to workers | one less hop per call; keeps `HandlerMode` meaning exactly what it says |
 | `dispatch` allocates a heap `std::function` per call and posts one OS event per call | one `Mutex`-guarded `Deque(Proc(Nil))` owned by Crystal; posting only wakes the UI loop when the queue was empty; the wakeup drains the whole queue | no GC registry of boxed procs referenced from C, fewer wakeups under `publish` bursts, order guaranteed |
-| user scripts re-registered whenever a binding is added (`replace_user_script`) | the bridge script plus the app's init scripts are added once, before `html=` | no runtime bind/unbind |
+| user scripts re-registered whenever a binding is added (`replace_user_script`) | the bridge script plus the app's init scripts are added once, before `load` | no runtime bind/unbind |
+| page set as an HTML string (`set_html`: 2 MB limit on WebView2, opaque origin everywhere), so CSS and JS came in via a bootstrap and `fs/load_file` | `load(files)`: the page's files are served from the app's own origin (`radbas://app/` on Linux), `index.html` links them normally | no size limit, real origin (localStorage, uncaught error details, `'self'` in the CSP), and later code splitting and asset files (phase 5) |
 | size via one call with hints (`NONE`/`MIN`/`MAX`/`FIXED`) | `min_size=` and `size=` | clearer, no hint juggling |
 | Windows: top-level + extra host child window (needed for embedding) + message window; `GWLP_WNDPROC` swapping on teardown | top-level hosts WebView2 directly + message-only window for dispatch | one window and one background brush less (drops `fill_host_windows`) |
 | Windows: user data in `%APPDATA%\<exe name>` (roaming profile) | `AppDirs.state(id) / "WebView2"` (`%LOCALAPPDATA%`) | caches don't belong in the roaming profile; same place as logs |
@@ -76,8 +77,8 @@ class WebView
   def initialize(title : String, debug : Bool)  # window created hidden; raises Error
   def min_size=(size : {Int32, Int32})
   def size=(size : {Int32, Int32})
-  def add_init_script(js : String)              # document start, top frame, before page scripts; before html=
-  def html=(html : String)
+  def add_init_script(js : String)              # document start, top frame, before page scripts; before load
+  def load(files : Hash(String, String))        # serves files, shows index.html (see "Page loading")
   def on_message(&block : String ->)            # raw string the page posted, called on the UI thread
   def eval(js : String)                         # UI thread only, fire and forget
   def dispatch(&block : ->)                     # any thread
@@ -116,9 +117,21 @@ Shared code in `web_view.cr` (unit-tested without a window):
   `{error: true}` → `ApiError` mapping; `__settle`, `__pending`, the id map and the `id` parameter go away. The
   dev bridge already matches the new `__call` signature.
 
+### Page loading
+- `Page` is the built `dist/` by file name: `index.html`, `app.js`, `style.css`, `bootstrap.js`.
+- The Vite plugin writes `index.html` with exactly `WebView::STYLE_TAG` (`<link rel="stylesheet" href="./style.css">`)
+  and `WebView::SCRIPT_TAG` (`<script type="module" src="./app.js"></script>`), and a CSP with `script-src 'self'`
+  plus the hashes of `bootstrap.js` and `app.js`.
+- Native backends serve the files under their own origin (`WebView.resource` maps a URL path to status, MIME type
+  and body; 404 for unknown files) and navigate to `<origin>index.html`.
+- The shard adapter can't serve files: it replaces the two tags with `<script>{bootstrap.js}</script>`, which loads
+  both via `fs/load_file` (today's behaviour, below WebView2's 2 MB `NavigateToString` limit).
+- Until phase 5 the page stays a single `app.js` + `style.css` with inlined assets, because the shard path can
+  only load these two. `-Dwebview_shard` forces the shard on Linux to test that path.
+
 ### Outside `WebView`
 - `App#open_window`: `WebView.new(name, debug)`, `NativeWindow.new(view)`, background, frameless, icon,
-  placement, size, `view.show`, `html=`, `run`. The ordering comments in `app.cr` go.
+  placement, size, `view.show`, `load`, `run`. The ordering comments in `app.cr` go.
 - `NativeWindow#initialize(@view : WebView)`; `close_requested` fallback calls `@view.terminate`.
 - `App#fail`: `ex.is_a?(WebView::Error)`.
 - Transition: platforms not yet ported use `web_view/shard.cr`, an adapter implementing `WebView` on the shard
@@ -153,7 +166,10 @@ Shared code in `web_view.cr` (unit-tested without a window):
   `gtk_container_add(window, view)`, `gtk_widget_show(view)`, `gtk_widget_grab_focus(view)`
 - init scripts: `webkit_user_script_new(js, INJECT_TOP_FRAME, INJECT_AT_DOCUMENT_START, nil, nil)`,
   `webkit_user_content_manager_add_script`, `webkit_user_script_unref`
-- `html=`: `webkit_web_view_load_html(view, html, nil)`; `eval`: `webkit_web_view_evaluate_javascript(view, js,
+- `load`: `webkit_web_context_register_uri_scheme(context, "radbas", ...)`, registered as secure and CORS
+  enabled in the context's security manager, answered with `webkit_uri_scheme_response_new` +
+  `finish_with_response` (status and content type); `webkit_web_view_load_uri("radbas://app/index.html")`
+- `eval`: `webkit_web_view_evaluate_javascript(view, js,
   len, nil, nil, nil, nil, nil)` (skip while `webkit_web_view_get_uri` is null)
 - `min_size=`: `gtk_widget_set_size_request(window, w, h)`; `size=`: `gtk_window_set_default_size` before
   show, `gtk_window_resize` after; `show`: `gtk_widget_show(window)`
@@ -193,7 +209,14 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
   it responds (13.3+); container `NSView` (autoresizes subviews, web view width/height sizable) as content view so
   the inspector can dock; `browser` getter = WKWebView
 - init scripts: `WKUserScript initWithSource:injectionTime:AtDocumentStart forMainFrameOnly:YES`, `addUserScript:`
-- `html=`: `loadHTMLString:baseURL:nil`; `eval`: `evaluateJavaScript:completionHandler:nil`
+- `load`: own class `RadbasSchemeHandler` (NSObject + protocol `WKURLSchemeHandler`), set on the configuration
+  before the web view is created: `setURLSchemeHandler:forURLScheme:@"radbas"`. `webView:startURLSchemeTask:`
+  → `[[task request] URL]` path → `WebView.resource` → `NSHTTPURLResponse
+  initWithURL:statusCode:HTTPVersion:headerFields:` (`Content-Type`, `Content-Length`), `didReceiveResponse:`,
+  `didReceiveData:` (`NSData dataWithBytes:length:`), `didFinish`; `webView:stopURLSchemeTask:` does nothing
+  (answers are synchronous). Then `loadRequest:` with `radbas://app/index.html`. Check that the origin is
+  `radbas://app` (not `null`) and localStorage works (smoke test prints both)
+- `eval`: `evaluateJavaScript:completionHandler:nil`
 - wake: `dispatch_async_f(&_dispatch_main_q, nil, drain_cb)`
 - run: `[NSApp run]`; terminate: `stop:` + post an empty `NSEventTypeApplicationDefined` event at start
 - autorelease pool around setup and in drain; retain what we keep, release in `destroy`
@@ -228,9 +251,15 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
   the existing `WebView2` constants. Retry environment creation on `HRESULT_FROM_WIN32(ERROR_INVALID_STATE)`
   like upstream.
 - creation: pump `GetMessageW` in `initialize` until the controller arrived or failed; same per init script, so
-  scripts are registered before `html=`. Then settings (`AreDevToolsEnabled` = debug, `IsStatusBarEnabled` off),
+  scripts are registered before `load`. Then settings (`AreDevToolsEnabled` = debug, `IsStatusBarEnabled` off),
   `put_IsVisible(true)`, initial bounds
-- `html=`: `NavigateToString` (2 MB limit; only index.html, fine); `eval`: `ExecuteScript(js, nil)`
+- `load`: no custom scheme registration (that needs `ICoreWebView2EnvironmentOptions4` and
+  `ICoreWebView2CustomSchemeRegistration` objects); use the reserved `.localhost` domain instead:
+  `AddWebResourceRequestedFilter("https://radbas.localhost/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)` +
+  `add_WebResourceRequested` (one more COM handler): `get_Request` → `get_Uri` → path → `WebView.resource` →
+  `environment.CreateWebResourceResponse(stream, status, reason, "Content-Type: ...")` with the body in
+  `SHCreateMemStream`, `put_Response`. Then `Navigate("https://radbas.localhost/index.html")`. No 2 MB limit.
+- `eval`: `ExecuteScript(js, nil)`
 - run: `GetMessageW` loop until `WM_QUIT`; terminate: dispatch `PostQuitMessage(0)`
 - destroy: `controller.Close`, release COM pointers, destroy both windows, `CoUninitialize`
 - `native_window/win32.cr`: `fill_host_windows` and the brush workaround go; `background=` before show.
@@ -242,14 +271,22 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
 - delete `web_view/shard.cr`, drop `webview` from `shard.yml` / `shard.lock` and the `lib/webview` checks
 - README: replace the webview/naqvis mention, list system requirements (webkit2gtk-4.1; WebView2 Runtime)
 - grep leftovers: `Webview`, "webview's" in comments (`api_handler.cr`, `native_window.cr`, `ui_thread.cr`)
+- page loading without the bootstrap: delete `js/src/bootstrap.ts`, `bootstrap.js` in the plugin, the
+  `fs/load_file` handler (`FileHandler`), the CSP hashes (`script-src 'self'` is enough), the `-Dwebview_shard`
+  flag. Let the plugin build normally: code splitting on, assets as files (drop `codeSplitting: false`,
+  `assetsInlineLimit`, the "only app.js and style.css" check, and the fixed tags if Vite's own are fine).
+  `embed_page` then embeds every file in `dist/` (macros can't list directories: a small `{{ run(...) }}` helper
+  that prints a hash literal of the folder's files), binary assets included (`Page` files as `Bytes` or base64).
 
 ## Verification (per platform)
 - `crystal spec`, `bin/ameba`, JS lint/typecheck
 - `crystal run spec/manual/bridge_smoke.cr` prints `OK` and exits 0 (opens a window briefly, quits on its own)
 - run `template/`:
   - no white flash, opens at the restored placement, frameless from the first frame
-  - bridge: bootstrap (`fs/load_file`), sync, async and deferred calls, a handler that raises → `ApiError` in
-    JS, `api.publish` → `topic$`
+  - page from the app's origin: the smoke test prints `url`, `origin`, `secure`, `storage` (localStorage) and
+    `uncaught` (should be `Error: boom`, not `Script error.`); run it with `-Dwebview_shard` too while the
+    shard is around
+  - bridge: sync, async and deferred calls, a handler that raises → `ApiError` in JS, `api.publish` → `topic$`
   - `window.__debug` / `window.__radbasView` set before page scripts
   - drag, edge resize, minimize / maximize / restore, `windowState$` follows OS snapping
   - open / save dialogs
@@ -273,3 +310,7 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
   for `lib/radbas-view` instead of `lib/webview`.
 - 2026-11-23, Linux: `NativeWindow#frameless!` only does the hide / unrealize dance when the window is already
   shown; `App` calls it before `WebView#show`, so normally it doesn't.
+- 2026-11-23, all: the page is served from the app's own origin instead of `set_html` (see "Page loading"). Found
+  while testing: under `set_html` the page's origin is `null`, localStorage throws `SecurityError` and WebKit
+  reports uncaught errors as "Script error."; served from `radbas://app/` on Linux it has a secure origin,
+  localStorage works and errors keep their message. The bootstrap stays only for the shard path.

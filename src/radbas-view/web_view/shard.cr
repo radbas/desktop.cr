@@ -40,13 +40,20 @@ module RadbasView
     end
 
     # Runs *js* in every page at document start, before its own scripts.
-    # Call before `html=`.
+    # Call before `load`.
     def add_init_script(js : String) : Nil
       @view.init(js)
     end
 
-    def html=(html : String)
-      @view.html = html
+    # Shows `index.html` from *files* (see `Page`). webview can't serve files,
+    # so `bootstrap.js` takes the place of the CSS and JS tags and loads them
+    # via `fs/load_file` (WebView2 takes at most 2 MB of HTML).
+    def load(files : Hash(String, String)) : Nil
+      html = files["index.html"]
+      unless html.includes?(STYLE_TAG) && html.includes?(SCRIPT_TAG) && (bootstrap = files["bootstrap.js"]?)
+        raise Error.new("index.html needs #{STYLE_TAG} and #{SCRIPT_TAG}, and bootstrap.js has to exist")
+      end
+      @view.html = html.sub(STYLE_TAG, "").sub(SCRIPT_TAG, "<script>#{bootstrap}</script>")
     end
 
     # Runs *js* in the page, the result is ignored. UI thread only.

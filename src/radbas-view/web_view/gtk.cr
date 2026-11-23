@@ -44,7 +44,6 @@ module RadbasView
     fun webkit_user_script_unref(script : Void*)
     fun webkit_web_view_new_with_user_content_manager(manager : Void*) : Void*
     fun webkit_web_view_get_settings(view : Void*) : Void*
-    fun webkit_web_view_load_html(view : Void*, html : LibC::Char*, base_uri : LibC::Char*)
     fun webkit_web_view_get_uri(view : Void*) : LibC::Char*
     fun webkit_web_view_evaluate_javascript(view : Void*, script : LibC::Char*, length : LibC::SSizeT, world : LibC::Char*,
                                             source_uri : LibC::Char*, cancellable : Void*, callback : Void*, data : Void*)
@@ -53,12 +52,30 @@ module RadbasView
     fun webkit_settings_set_enable_write_console_messages_to_stdout(settings : Void*, enabled : Gboolean)
     fun webkit_javascript_result_get_js_value(result : Void*) : Void*
     fun jsc_value_to_string(value : Void*) : LibC::Char*
+
+    fun webkit_web_view_get_context(view : Void*) : Void*
+    fun webkit_web_view_load_uri(view : Void*, uri : LibC::Char*)
+    fun webkit_web_context_register_uri_scheme(context : Void*, scheme : LibC::Char*, callback : Void*, data : Void*, destroy : Void*)
+    fun webkit_web_context_get_security_manager(context : Void*) : Void*
+    fun webkit_security_manager_register_uri_scheme_as_secure(manager : Void*, scheme : LibC::Char*)
+    fun webkit_security_manager_register_uri_scheme_as_cors_enabled(manager : Void*, scheme : LibC::Char*)
+    fun webkit_uri_scheme_request_get_path(request : Void*) : LibC::Char*
+    fun webkit_uri_scheme_request_finish_with_response(request : Void*, response : Void*)
+    fun webkit_uri_scheme_response_new(stream : Void*, length : Int64) : Void*
+    fun webkit_uri_scheme_response_set_status(response : Void*, status : UInt32, reason : LibC::Char*)
+    fun webkit_uri_scheme_response_set_content_type(response : Void*, type : LibC::Char*)
+    fun g_bytes_new(data : Void*, size : LibC::SizeT) : Void*
+    fun g_bytes_unref(bytes : Void*)
+    fun g_memory_input_stream_new_from_bytes(bytes : Void*) : Void*
   end
 
   # GTK 3 window with a WebKitGTK web view (webkit2gtk-4.1).
   class WebView
     private HANDLER = "radbas"
     private POST    = "(message) => window.webkit.messageHandlers.#{HANDLER}.postMessage(message)"
+    # the page and its files are served from here, see `load`
+    private SCHEME = "radbas"
+    private ORIGIN = "#{SCHEME}://app/"
 
     # GtkWindow*
     getter window : Void*
@@ -68,6 +85,7 @@ module RadbasView
     @manager : Void*
     @loop : Void*
     @destroy_handler : LibC::ULong = 0
+    @files = {} of String => String
 
     def initialize(title : String, debug : Bool)
       raise Error.new("GTK can't be initialized (no display?)") if LibWebKit.gtk_init_check(nil, nil) == 0
@@ -103,6 +121,16 @@ module RadbasView
       }
       LibWebKit.g_signal_connect_data(@manager, "script-message-received::#{HANDLER}", on_message.pointer, self.as(Void*), nil, 0)
 
+      # one window per process, so the default context's scheme is ours; secure
+      # and CORS enabled, so the page gets a secure context and can load
+      # module scripts from its own origin
+      context = LibWebKit.webkit_web_view_get_context(@browser)
+      on_request = ->(request : Void*, data : Void*) { data.as(WebView).respond(request) }
+      LibWebKit.webkit_web_context_register_uri_scheme(context, SCHEME, on_request.pointer, self.as(Void*), nil)
+      security = LibWebKit.webkit_web_context_get_security_manager(context)
+      LibWebKit.webkit_security_manager_register_uri_scheme_as_secure(security, SCHEME)
+      LibWebKit.webkit_security_manager_register_uri_scheme_as_cors_enabled(security, SCHEME)
+
       add_init_script(WebView.bridge(POST))
     end
 
@@ -132,7 +160,7 @@ module RadbasView
     end
 
     # Runs *js* in every page at document start, before its own scripts.
-    # Call before `html=`.
+    # Call before `load`.
     def add_init_script(js : String) : Nil
       script = LibWebKit.webkit_user_script_new(js, LibWebKit::USER_CONTENT_INJECT_TOP_FRAME,
         LibWebKit::USER_SCRIPT_INJECT_AT_START, nil, nil)
@@ -140,8 +168,34 @@ module RadbasView
       LibWebKit.webkit_user_script_unref(script)
     end
 
-    def html=(html : String)
-      LibWebKit.webkit_web_view_load_html(@browser, html, nil)
+    # Shows `index.html` from *files* (see `Page`), served with the other
+    # files from `radbas://app/`.
+    def load(files : Hash(String, String)) : Nil
+      @files = files
+      LibWebKit.webkit_web_view_load_uri(@browser, "#{ORIGIN}index.html")
+    end
+
+    # answers a `radbas:` request from `@files`, nothing may raise into C
+    protected def respond(request : Void*) : Nil
+      path = LibWebKit.webkit_uri_scheme_request_get_path(request)
+      resource = begin
+        WebView.resource(@files, path.null? ? "" : String.new(path))
+      rescue ex
+        Log.error(exception: ex) { "can't serve a request" } rescue nil
+        Resource.new(500, "text/plain", "internal error")
+      end
+      Log.warn { resource.body } if resource.status == 404
+
+      body = resource.body
+      bytes = LibWebKit.g_bytes_new(body.to_unsafe, body.bytesize)
+      stream = LibWebKit.g_memory_input_stream_new_from_bytes(bytes)
+      LibWebKit.g_bytes_unref(bytes)
+      response = LibWebKit.webkit_uri_scheme_response_new(stream, body.bytesize)
+      LibWebKit.webkit_uri_scheme_response_set_status(response, resource.status, nil)
+      LibWebKit.webkit_uri_scheme_response_set_content_type(response, resource.type)
+      LibWebKit.webkit_uri_scheme_request_finish_with_response(request, response)
+      LibWebKit.g_object_unref(response)
+      LibWebKit.g_object_unref(stream)
     end
 
     # Runs *js* in the page, the result is ignored. UI thread only.

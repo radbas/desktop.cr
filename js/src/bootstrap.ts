@@ -6,8 +6,10 @@ type LoadError = { error: true; message: string };
 /**
  * Loads style.css and app.js from the Crystal side (`fs/load_file`).
  *
- * Inlined into the built index.html via `toString()` (see vite.ts),
- * so it must not use imports or anything outside its own body.
+ * Only where the web view can't serve the page's files (the webview shard):
+ * emitted as `bootstrap.js` via `toString()` (see vite.ts), and inlined into
+ * index.html by the Crystal side, so it must not use imports or anything
+ * outside its own body.
  */
 export async function bootstrap() {
   const load = async (name: string): Promise<LoadedFile> => {

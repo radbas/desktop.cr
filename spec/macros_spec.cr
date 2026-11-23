@@ -11,9 +11,13 @@ describe "RadbasView.app_info" do
 end
 
 describe "RadbasView.embed_page" do
-  it "embeds index.html, app.js and style.css" do
+  it "embeds index.html, app.js, style.css and bootstrap.js" do
     page = RadbasView.embed_page("fixtures/page")
-    page.html.should eq("<html></html>")
-    page.files.should eq({"app.js" => "console.log(1)", "style.css" => "body{}"})
+    page.files.should eq({
+      "index.html"   => "<html></html>",
+      "app.js"       => "console.log(1)",
+      "style.css"    => "body{}",
+      "bootstrap.js" => "(() => {})();",
+    })
   end
 end

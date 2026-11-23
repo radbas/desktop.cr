@@ -32,7 +32,7 @@ require "radbas-view"
 
 app = RadbasView::App.new(
   RadbasView.app_info("../radbas-view.env"),   # name, id, bundle id; version from shard.yml
-  RadbasView.embed_page("../view/dist"),       # index.html, app.js, style.css, at compile time
+  RadbasView.embed_page("../view/dist"),       # index.html, app.js, style.css, bootstrap.js, at compile time
   size: {800, 600}, min_size: {640, 480},
   frameless: true,                             # the page draws its own title bar
   color: {46_u8, 52_u8, 64_u8},                # window background, match the page
@@ -145,14 +145,17 @@ import { radbasView } from '@radbas/view/vite';
 export default defineConfig({ plugins: [radbasView()] });
 ```
 
-It builds the page so the shard can embed it: a single `app.js` and `style.css` (also when the page has no CSS),
-every other asset inlined as a data URL, and an `index.html` whose entry script is replaced by a small inlined
-bootstrap that loads both via `fs/load_file`. Options:
+It builds the page so the shard can embed it: an `index.html` that links a single `style.css` (also when the page has
+no CSS) and loads a single `app.js` as a module, with every other asset inlined as a data URL. The web view serves
+these files from the page's own origin (`radbas://app/` on Linux), so the page has a real origin: localStorage works,
+and uncaught errors arrive with their details. On macOS and Windows, which still run on the webview shard for now,
+the shard puts `bootstrap.js` (also emitted) in place of both tags, which loads them via `fs/load_file`; the page
+then has an opaque origin. Options:
 
 - `entry`: the entry module as written in `index.html` (`<script type="module" src="...">`), default `/src/main.ts`.
 - `csp`: Content-Security-Policy directives to add or replace. The default allows no remote scripts, styles,
   images or requests: `radbasView({ csp: { 'img-src': 'data: blob: https:' } })` loosens it. `script-src` always
-  keeps the hashes of the bootstrap and `app.js`. The dev server doesn't use the CSP.
+  keeps `'self'` and the hashes of the bootstrap and `app.js`. The dev server doesn't use the CSP.
 
 ### Wire format
 
@@ -185,7 +188,8 @@ which every maximize / restore causes, including ones done by the OS.
 
 ### `fs/load_file`
 
-Payload is a file name (`app.js` or `style.css`), returns `{ data, type }`. Used by the bootstrap.
+Payload is a file name (`app.js` or `style.css`), returns `{ data, type }`. Used by the bootstrap where the web
+view can't serve the page's files (macOS and Windows for now).
 
 ### `log`
 
@@ -295,8 +299,8 @@ Logs and the window placement go to `$XDG_STATE_HOME/<id>` (`~/.local/state/<id>
 - `window`: size, position and maximized state, restored on start. Wayland doesn't let apps place windows, so only
   the size is restored there.
 
-In WebKit (Linux, macOS), uncaught errors in the page show up only as "Script error.": a page loaded with
-`view.html` has an opaque origin, and WebKit hides the details. Rejections and `console.error` are logged in full.
+On macOS, uncaught errors in the page show up only as "Script error." for now: the page loaded through the webview
+shard has an opaque origin, and WebKit hides the details. Rejections and `console.error` are logged in full.
 
 ## Quitting
 

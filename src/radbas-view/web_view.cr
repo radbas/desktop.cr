@@ -1,4 +1,6 @@
 require "log"
+require "mime"
+require "uri"
 
 module RadbasView
   # The native window with the web view in it (WebKitGTK, WKWebView,
@@ -75,6 +77,15 @@ module RadbasView
       end
     end
 
+    # How the built `index.html` (see `Page`) loads its CSS and JS. Where the
+    # web view can serve files these load from the page's own URL, otherwise
+    # `load` replaces them with `bootstrap.js`.
+    STYLE_TAG  = %(<link rel="stylesheet" href="./style.css">)
+    SCRIPT_TAG = %(<script type="module" src="./app.js"></script>)
+
+    # A served file: HTTP status, MIME type (no parameters), body.
+    record Resource, status : Int32, type : String, body : String
+
     @queue = DispatchQueue.new
     @on_message : Proc(String, Nil)?
 
@@ -83,8 +94,21 @@ module RadbasView
       BRIDGE % {post: post}
     end
 
+    # What a request for *path* (URL path, percent-encoded, may start with
+    # `/`) gets from *files*. `/` is `index.html`.
+    def self.resource(files : Hash(String, String), path : String) : Resource
+      name = URI.decode(path).lchop('/')
+      name = "index.html" if name.empty?
+      if body = files[name]?
+        type = MIME.from_filename(name, "application/octet-stream").partition(';')[0].strip
+        Resource.new(200, type, body)
+      else
+        Resource.new(404, "text/plain", "#{name} not found")
+      end
+    end
+
     # *block* gets every string the page posts, on the UI thread. Set it
-    # before `html=`.
+    # before `load`.
     def on_message(&block : String ->) : Nil
       @on_message = block
     end
@@ -109,9 +133,10 @@ module RadbasView
   end
 end
 
-{% if flag?(:linux) %}
+# the platforms not ported yet still run on the webview shard;
+# `-Dwebview_shard` forces it on Linux too, to test that path
+{% if flag?(:linux) && !flag?(:webview_shard) %}
   require "./web_view/gtk"
 {% else %}
-  # the platforms not ported yet still run on the webview shard
   require "./web_view/shard"
 {% end %}

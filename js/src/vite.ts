@@ -9,8 +9,8 @@ export type RadbasViewOptions = {
   entry?: string;
   /**
    * Content-Security-Policy directives to add or replace, e.g.
-   * `{ 'img-src': 'data: blob: https:' }`. `script-src` keeps the hashes of
-   * the bootstrap and app.js, a value given here is added to them.
+   * `{ 'img-src': 'data: blob: https:' }`. `script-src` keeps `'self'` and
+   * the hashes of the bootstrap and app.js, a value given here is added to them.
    */
   csp?: Record<string, string>;
 };
@@ -20,13 +20,19 @@ const sha256 = async (text: string) => {
   return btoa(String.fromCharCode(...new Uint8Array(hash)));
 };
 
-// script: the inlined bootstrap and the app.js it inserts, by their hashes,
-// style: style.css is injected as <style>, and frameworks set style attributes.
+// The Crystal side must match these tags exactly (`WebView::STYLE_TAG`, `SCRIPT_TAG`)
+const STYLE_TAG = '<link rel="stylesheet" href="./style.css">';
+const SCRIPT_TAG = '<script type="module" src="./app.js"></script>';
+
+// script: app.js from the page's own origin, or, where the web view can't
+// serve files, the inlined bootstrap and the app.js it inserts, by their hashes.
+// style: style.css from the page's origin or injected as <style> by the
+// bootstrap, and frameworks set style attributes.
 // No remote scripts, styles, images or requests.
 const DEFAULT_CSP: Record<string, string> = {
   'default-src': `'none'`,
   'script-src': '',
-  'style-src': `'unsafe-inline'`,
+  'style-src': `'self' 'unsafe-inline'`,
   'img-src': 'data: blob:',
   'font-src': 'data:',
   'form-action': `'none'`,
@@ -36,6 +42,7 @@ const DEFAULT_CSP: Record<string, string> = {
 const cspHeader = (scriptHashes: string[], overrides: Record<string, string>) => {
   const directives = { ...DEFAULT_CSP, ...overrides };
   directives['script-src'] = [
+    `'self'`,
     ...scriptHashes.map(hash => `'sha256-${hash}'`),
     overrides['script-src'] ?? '',
   ].join(' ').trim();
@@ -44,9 +51,11 @@ const cspHeader = (scriptHashes: string[], overrides: Record<string, string>) =>
 
 /**
  * Builds the page so the Crystal side can embed it (`RadbasView.embed_page`):
- * a single `app.js` and `style.css`, which the inlined bootstrap in
- * `index.html` loads via `fs/load_file`, all other assets inlined as data URLs,
- * and a Content-Security-Policy that only allows these two. Build only, the
+ * `index.html` linking a single `style.css` and `app.js`, all other assets
+ * inlined as data URLs, and a Content-Security-Policy that only allows these.
+ * The web view serves them from the page's own origin; where it can't (the
+ * platforms still on the webview shard), the Crystal side puts `bootstrap.js`
+ * in place of both tags, which loads them via `fs/load_file`. Build only, the
  * dev server stays as it is (it needs inline scripts and a websocket).
  */
 export const radbasView = (options: RadbasViewOptions = {}): Plugin => {
@@ -60,12 +69,12 @@ export const radbasView = (options: RadbasViewOptions = {}): Plugin => {
     config: () => ({
       build: {
         cssCodeSplit: false,
-        // the page can only load app.js and style.css, images and fonts have
-        // to be data URLs, whatever their size
+        // the bootstrap can only load app.js and style.css, images and fonts
+        // have to be data URLs, whatever their size
         assetsInlineLimit: () => true,
         rollupOptions: {
-          // build from the entry, not index.html, so Vite doesn't inject
-          // <script src> / <link> tags that can't load under `view.html`
+          // build from the entry, not index.html, so Vite doesn't inject its
+          // own <script src> / <link> tags, the plugin writes them
           input: entry.replace(/^\//, ''),
           output: {
             codeSplitting: false,
@@ -82,7 +91,7 @@ export const radbasView = (options: RadbasViewOptions = {}): Plugin => {
       // after Vite's own plugins: they still emit style.css and change app.js here
       order: 'post',
       async handler(_options, bundle) {
-        // index.html is still the dev server entry, swap its entry script for the bootstrap
+        // index.html is still the dev server entry, swap its entry script for the built files
         const html = await this.fs.readFile(`${root}/index.html`, { encoding: 'utf8' });
         if (!html.includes(entryTag)) {
           this.error(`index.html must contain ${entryTag}`);
@@ -105,8 +114,9 @@ export const radbasView = (options: RadbasViewOptions = {}): Plugin => {
         this.emitFile({
           type: 'asset',
           fileName: 'index.html',
-          source: html.replace(entryTag, () => `${meta}\n  <script>${script}</script>`),
+          source: html.replace(entryTag, () => `${meta}\n  ${STYLE_TAG}\n  ${SCRIPT_TAG}`),
         });
+        this.emitFile({ type: 'asset', fileName: 'bootstrap.js', source: script });
       },
     },
   };
