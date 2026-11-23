@@ -1,0 +1,260 @@
+# Native web view without naqvis/webview
+
+Branch `native-webview`. Status per phase in the checkboxes below; update them as you go, and note decisions
+made along the way under "Decisions log" at the end.
+
+## Goal
+Replace the `webview` shard (naqvis/webview 0.2.6, which bundles the C++ webview/webview 0.12 in
+`lib/webview/ext/webview.h`) with our own Crystal layer over WebKitGTK, WKWebView and WebView2. Reasons:
+
+- webview creates and shows the window, so `NativeWindow` has to fix things up after the fact: the frameless
+  style after `view.size` (macOS resets it there), the GTK titlebar once the window is already shown, the
+  background after the first frame, and methods added to webview's private ObjC classes by name
+  (`WebviewNSWindowDelegate`, `WebviewAppDelegate`)
+- the bridge stacks two protocols (webview's promise per binding call plus our own `__pending` / `__settle`)
+- no C++ build step (`libwebview.a`, `-lstdc++` / `-lc++`, the `ar` workaround in `bin/radbas-view`, `WEBVIEW_DLL`
+  in `bin/radbas-view.bat`)
+- no dependency on naqvis's update pace
+
+The public Crystal API stays (`App`, `Api#handle` / `#publish`, `NativeWindow`, handlers, `HandlerMode`), and so
+does the JS API of `@radbas/view` (`call`, `topic$`, `win`, ...). The wire format between them changes (see
+"Bridge"); shard and npm package always ship the same version, and the existing version check in `api.ts`
+warns on a mismatch.
+
+## Reference: upstream webview
+Use upstream [webview/webview](https://github.com/webview/webview) (master, commit `f244320`, Oct 2026, still 0.12
+but split into readable files) as a reference for the platform API calls and their pitfalls, **not** as a
+design to copy: the differences below are deliberate. Paths relative to `core/include/webview/detail/`:
+
+| Phase | Upstream files |
+|---|---|
+| shared | `engine_base.hh` |
+| Linux | `backends/gtk_webkitgtk.hh`, `platform/linux/webkitgtk/dmabuf.hh` |
+| macOS | `backends/cocoa_webkit.hh`, `platform/darwin/{objc,cocoa,webkit}/*` |
+| Windows | `backends/win32_edge.hh`, `platform/windows/webview2/loader.hh`, `platform/windows/{dpi,theme,iid,reg_key,version}.hh` |
+
+MIT licensed; where code is ported closely (loader, DPI helpers), keep a credit line in the file header.
+
+## Deliberate differences from webview
+webview is a general embedding library (it can attach to a window the caller owns, supports many bindings
+added and removed at runtime, and hides async creation). We own the whole app and have one window and one
+channel, so:
+
+| webview | here | why |
+|---|---|---|
+| creates *and shows* the window in the constructor | create hidden, `show` explicitly after `NativeWindow` set background, frameless style, icon, placement, size | removes the post-hoc fixes in `native_window/*.cr` and the white flash |
+| generic `bind(name)` per function, random 32-hex-char ids from `crypto.getRandomValues`, reply via `eval("onReply(id, status, '<json as string>')")` → `JSON.parse` again | one fixed channel: page posts `{id, action, payload}` with a numeric counter id; Crystal answers `__reply(id, <json>)` with the JSON as a JS literal, once, whenever the handler is done | one protocol instead of two; no `__pending` / `__settle`; no double encoding |
+| every incoming message is re-dispatched to the next loop iteration before the binding runs | sync handlers run directly in the message callback; deferred ones are dispatched; async go to workers | one less hop per call; keeps `HandlerMode` meaning exactly what it says |
+| `dispatch` allocates a heap `std::function` per call and posts one OS event per call | one `Mutex`-guarded `Deque(Proc(Nil))` owned by Crystal; posting only wakes the UI loop when the queue was empty; the wakeup drains the whole queue | no GC registry of boxed procs referenced from C, fewer wakeups under `publish` bursts, order guaranteed |
+| user scripts re-registered whenever a binding is added (`replace_user_script`) | the bridge script plus the app's init scripts are added once, before `html=` | no runtime bind/unbind |
+| size via one call with hints (`NONE`/`MIN`/`MAX`/`FIXED`) | `min_size=` and `size=` | clearer, no hint juggling |
+| Windows: top-level + extra host child window (needed for embedding) + message window; `GWLP_WNDPROC` swapping on teardown | top-level hosts WebView2 directly + message-only window for dispatch | one window and one background brush less (drops `fill_host_windows`) |
+| Windows: user data in `%APPDATA%\<exe name>` (roaming profile) | `AppDirs.state(id) / "WebView2"` (`%LOCALAPPDATA%`) | caches don't belong in the roaming profile; same place as logs |
+| Windows: default loader is a reimplementation calling the undocumented `CreateWebViewEnvironmentWithOptionsInternal` | prefer Microsoft's `WebView2LoaderStatic.lib` (official, pinned version), decide in phase 4 | documented API |
+| GTK: run loop is a hand-rolled `while (!stop) g_main_context_iteration` | `GMainLoop` (`g_main_loop_run` / `g_main_loop_quit`) | standard API, same behaviour |
+| errors mostly swallowed (HRESULTs unchecked, GTK init failure as generic error) | creation failures raise `WebView::Error` with the step and code; later failures are logged as warnings | `App#fail` can show something useful |
+
+Kept from webview because they're right: the DMA-BUF workaround on X11 + NVIDIA (re-check if WebKitGTK still
+needs it), the macOS "run until launched" pattern (unless `finishLaunching` proves enough, see phase 3),
+activation only for unbundled macOS apps, the WebView2 clipboard-read permission, DPI handling on Windows,
+pumping messages until the WebView2 controller exists.
+
+## Design
+
+### `RadbasView::WebView`
+New file `src/radbas-view/web_view.cr` (shared part) plus `src/radbas-view/web_view/{gtk,cocoa,win32}.cr` with
+the platform `private def`s, same pattern as `NativeWindow`. One window per process, so platform callbacks may
+find the instance through a class var.
+
+```crystal
+class WebView
+  class Error < Exception; end
+
+  getter window : Void*   # GtkWindow* / NSWindow* / HWND
+  getter browser : Void*  # WebKitWebView* / WKWebView* / ICoreWebView2Controller*
+
+  def initialize(title : String, debug : Bool)  # window created hidden; raises Error
+  def min_size=(size : {Int32, Int32})
+  def size=(size : {Int32, Int32})
+  def add_init_script(js : String)              # document start, top frame, before page scripts; before html=
+  def html=(html : String)
+  def on_message(&block : String ->)            # raw string the page posted, called on the UI thread
+  def eval(js : String)                         # UI thread only, fire and forget
+  def dispatch(&block : ->)                     # any thread
+  def show
+  def run                                       # blocks until terminate
+  def terminate                                 # any thread
+  def destroy
+end
+```
+
+Shared code in `web_view.cr` (unit-tested without a window):
+- **dispatch queue**: `Mutex` + `Deque(Proc(Nil))`; `dispatch` pushes and calls the platform `wake` only if the
+  queue was empty; the platform wakeup callback calls `drain`, which swaps the deque out under the lock and runs
+  each proc outside it (rescuing and logging, nothing may raise into C). `terminate` is a dispatch.
+- **bridge script**, added by `WebView` before any app init script, platform post function injected:
+  ```js
+  (() => {
+    const post = /* platform */;
+    const pending = new Map(); let next = 0;
+    window.__call = (action, payload) => new Promise((resolve, reject) => {
+      const id = ++next; pending.set(id, { resolve, reject });
+      try { post(JSON.stringify({ id, action, payload })); } catch (e) { pending.delete(id); reject(e); }
+    });
+    window.__reply = (id, result) => { const p = pending.get(id); if (p) { pending.delete(id); p.resolve(result); } };
+  })();
+  ```
+  Post functions: `s => window.webkit.messageHandlers.radbas.postMessage(s)` (GTK, macOS),
+  `s => window.chrome.webview.postMessage(s)` (WebView2).
+
+### Bridge (`Api`)
+- `on_message` parses `{id, action, payload}`; malformed → log and drop (with a known `id`, reply an error).
+- `Sync`: route and reply right away. `Async`: worker, reply via `dispatch`. `Deferred`: `dispatch`, route, reply.
+  Reply = `eval("__reply(#{id}, #{result.to_json})")`. `close` keeps its meaning (later replies dropped).
+- `publish` unchanged (`__message`).
+- JS (`js/src/api.ts`, `globals.ts`, `bootstrap.ts`): `call()` becomes `__call(action, payload)` plus the
+  `{error: true}` → `ApiError` mapping; `__settle`, `__pending`, the id map and the `id` parameter go away. The
+  dev bridge already matches the new `__call` signature.
+
+### Outside `WebView`
+- `App#open_window`: `WebView.new(name, debug)`, `NativeWindow.new(view)`, background, frameless, icon,
+  placement, size, `view.show`, `html=`, `run`. The ordering comments in `app.cr` go.
+- `NativeWindow#initialize(@view : WebView)`; `close_requested` fallback calls `@view.terminate`.
+- `App#fail`: `ex.is_a?(WebView::Error)`.
+- Transition: platforms not yet ported use `web_view/shard.cr`, an adapter implementing `WebView` on the shard
+  (the bridge script is added with `view.init`, the post function is a shard binding `__radbasPost` whose
+  callback forwards the string to `on_message` and returns `null`; `show` is a no-op there). `require "webview"`
+  lives only in that file, required `{% unless flag?(:linux) %}` (extended as platforms land), so a native
+  platform doesn't link libwebview.
+
+## Phases
+
+### [ ] Phase 1: `WebView` interface + new bridge, on top of the shard (all platforms)
+- `web_view.cr` (interface, dispatch queue, bridge script) and `web_view/shard.cr` (adapter)
+- port `App`, `Api`, `NativeWindow` (incl. `win32.cr`'s `native_handle(UI_WIDGET)`: keep a `widget` getter in
+  the adapter until phase 4 removes `fill_host_windows`)
+- JS: new `__call` / `__reply`, simplified `call()`, update `globals.ts`, `bootstrap.ts`; rebuild the template page
+- specs: dispatch queue (order, coalesced wake, proc that raises, from other threads), message decode (valid,
+  missing id, wrong types), reply encoding; update `spec/api_router_spec.cr` if `Api` signatures move
+- verify: `crystal spec`, `bin/ameba`, js lint/typecheck, run `template/` on Linux: behaves as before
+
+### [ ] Phase 2: Linux (GTK 3 + webkit2gtk-4.1)
+`src/radbas-view/web_view/gtk.cr`; extend `LibGtk` in `native_window/gtk.cr`, whose `@[Link]`s become real:
+`@[Link(pkg_config: "gtk+-3.0")]`, `@[Link(pkg_config: "webkit2gtk-4.1")]` (drop 4.0).
+- init: `gtk_init_check(nil, nil)` → `Error` on failure; DMA-BUF workaround (upstream `dmabuf.hh`): set
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1` when WebKit >= 2.42, the variable is unset, `WAYLAND_DISPLAY` is unset, the
+  GDK display is X11 and the NVIDIA driver is loaded (`/sys/module/nvidia`)
+- window: `gtk_window_new(GTK_WINDOW_TOPLEVEL)`, title; `"destroy"` → `terminate`; not shown
+- web view: `webkit_user_content_manager_new`, `webkit_web_view_new_with_user_content_manager`,
+  `webkit_user_content_manager_register_script_message_handler(m, "radbas")`,
+  `g_signal_connect_data(m, "script-message-received::radbas", cb, nil, nil, 0)`; cb:
+  `webkit_javascript_result_get_js_value` → `jsc_value_to_string` → copy → `g_free`. Settings:
+  `javascript_can_access_clipboard`; debug → `enable_developer_extras`, `enable_write_console_messages_to_stdout`.
+  `gtk_container_add(window, view)`, `gtk_widget_show(view)`, `gtk_widget_grab_focus(view)`
+- init scripts: `webkit_user_script_new(js, INJECT_TOP_FRAME, INJECT_AT_DOCUMENT_START, nil, nil)`,
+  `webkit_user_content_manager_add_script`, `webkit_user_script_unref`
+- `html=`: `webkit_web_view_load_html(view, html, nil)`; `eval`: `webkit_web_view_evaluate_javascript(view, js,
+  len, nil, nil, nil, nil, nil)` (skip while `webkit_web_view_get_uri` is null)
+- `min_size=`: `gtk_widget_set_size_request(window, w, h)`; `size=`: `gtk_window_set_default_size` before
+  show, `gtk_window_resize` after; `show`: `gtk_widget_show(window)`
+- wake: `g_idle_add_full(G_PRIORITY_HIGH_IDLE, drain_cb, nil, nil)` returning `G_SOURCE_REMOVE`
+- run: `g_main_loop_new(nil, 0)` + `g_main_loop_run`; terminate: dispatch `g_main_loop_quit`
+- destroy: disconnect signals, `gtk_widget_destroy(window)`, then `while g_main_context_pending(nil);
+  g_main_context_iteration(nil, 0); end` so it actually closes
+- `native_window/gtk.cr`: remove what only existed because webview showed the window first (titlebar "after
+  shown"), configure before `show`; the `"draw"` override, pinch `"event"` filter, `background_color` stay
+- `bin/radbas-view`: no `lib/webview` needed on Linux (macOS `ar` step stays until phase 3)
+- verify: spec; `ldd` of the built app shows no libstdc++; run `template/` through "Verification"; also run
+  under X11 (`GDK_BACKEND=x11`) and Wayland
+
+### [ ] Phase 3: macOS (AppKit + WebKit) — on the Mac
+`src/radbas-view/web_view/cocoa.cr` on top of `LibObjC` / `ObjC.send` in `native_window/cocoa.cr`. Add
+`objc_allocateClassPair`, `objc_registerClassPair`, `objc_lookUpClass`, `class_addProtocol`, `objc_getProtocol`,
+`objc_autoreleasePoolPush/Pop`, `dispatch_async_f` + the `_dispatch_main_q` symbol (`dispatch_get_main_queue()`
+is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
+- own classes (registered once, `objc_lookUpClass` first), methods as non-closure Crystal procs that find the
+  instance through the class var; `BOOL` as `UInt8` like `cocoa.cr`:
+  - `RadbasAppDelegate` (NSResponder): `applicationDidFinishLaunching:`, `applicationShouldTerminate:` →
+    `close_requested`, returns `NSTerminateCancel`
+  - `RadbasWindowDelegate` (NSObject): `windowShouldClose:` → `close_requested`, returns NO;
+    `windowWillClose:` → `terminate`
+  - `RadbasScriptHandler` (NSObject + `WKScriptMessageHandler`):
+    `userContentController:didReceiveScriptMessage:` → `[[message body] UTF8String]` → `on_message`
+- launch: first try the simple way: set the delegate, `[NSApp finishLaunching]`, create the window. If
+  activation, menu or key focus misbehave, fall back to upstream's way (`[NSApp run]` once, stop it in
+  `applicationDidFinishLaunching:` by `stop:` + an empty application-defined event). Record the outcome in the
+  decisions log. When not in an `.app` bundle (`[[NSBundle mainBundle] bundlePath]` hasSuffix ".app"):
+  `setActivationPolicy: Regular` then `activateIgnoringOtherApps: YES`
+- window: `initWithContentRect:styleMask:backing:defer:` (titled, closable, miniaturizable, resizable; full-size
+  content view from the start when frameless), `setReleasedWhenClosed: NO`, delegate
+- web view: `WKWebViewConfiguration`; preferences `setValue:forKey:` with `[NSNumber numberWithBool:YES]` for
+  `javaScriptCanAccessClipboard`, `DOMPasteAllowed`, and `developerExtrasEnabled` when debug;
+  `addScriptMessageHandler:name:@"radbas"`; `initWithFrame:configuration:`; debug → `setInspectable:YES` where
+  it responds (13.3+); container `NSView` (autoresizes subviews, web view width/height sizable) as content view so
+  the inspector can dock; `browser` getter = WKWebView
+- init scripts: `WKUserScript initWithSource:injectionTime:AtDocumentStart forMainFrameOnly:YES`, `addUserScript:`
+- `html=`: `loadHTMLString:baseURL:nil`; `eval`: `evaluateJavaScript:completionHandler:nil`
+- wake: `dispatch_async_f(&_dispatch_main_q, nil, drain_cb)`
+- run: `[NSApp run]`; terminate: `stop:` + post an empty `NSEventTypeApplicationDefined` event at start
+- autorelease pool around setup and in drain; retain what we keep, release in `destroy`
+- `native_window/cocoa.cr`: `hook_close` no longer patches webview's classes; `frameless!` / `background=` before
+  show, drop the "after `Webview#size`" ordering. `bin/radbas-view`: drop the `ar rcs ...libwebview.o.a` step
+- verify on arm64 (x86_64 too if available): spec, "Verification", Cmd+Q, Dock "Quit", app bundle and plain binary
+
+### [ ] Phase 4: Windows (Win32 + WebView2) — on the Windows machine
+`src/radbas-view/web_view/win32.cr`, extending `win32_lib.cr` (`LibWin32`, `LibCom`, `Com`, `WebView2`).
+- process: `CoInitializeEx(nil, COINIT_APARTMENTTHREADED)`; DPI awareness with upstream `dpi.hh` fallbacks
+  (`SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` → `SetProcessDpiAwareness` → `SetProcessDPIAware`,
+  loaded dynamically)
+- **top-level window** (own class, brush in the app color, created hidden, instance via `GWLP_USERDATA` from
+  `WM_NCCREATE`): parent of the WebView2 controller. `WM_SIZE` → `put_Bounds(client rect)`; `WM_MOVE` →
+  `NotifyParentWindowPositionChanged`; `WM_ACTIVATE` → `MoveFocus(PROGRAMMATIC)`; `WM_GETMINMAXINFO` → min size
+  at the window's DPI; `WM_DPICHANGED` → apply the suggested rect; `WM_DESTROY` → terminate. Dark title bar:
+  check what `NativeWindow#background=` already does with DWM before porting `theme.hh`. `NativeWindow`'s
+  subclass keeps frameless / hit testing / close request.
+- **message-only window** (`HWND_MESSAGE`): `WM_APP` → `drain`. wake = `PostMessageW(msg_hwnd, WM_APP, 0, 0)`.
+  Modal loops (dialogs) still deliver it; the visible window's proc never sees it.
+- **loader** (decide first, record in the log): recommended is Microsoft's `WebView2LoaderStatic.lib` from the
+  `Microsoft.Web.WebView2` NuGet package at a pinned version (x64 and arm64), vendored or fetched by
+  `bin/radbas-view.bat` with a checksum, linked statically; calls the documented
+  `CreateCoreWebView2EnvironmentWithOptions`. Fallback if that's impractical: port upstream `loader.hh`
+  (registry lookup + `EmbeddedBrowserWebView.dll`). No runtime → `WebView::Error` (keeps the hint in `App#fail`).
+- user data folder: `AppDirs.state(id) / "WebView2"`
+- **COM callbacks**: one generic helper in `Com`: struct `{vtbl : Void*, refs : Int32, ...}` allocated with
+  `GC.malloc_uncollectable`, vtable of non-closure procs (`QueryInterface` for IUnknown + the handler IID,
+  `AddRef`, `Release` freeing at 0, `Invoke`). Handlers: environment completed, controller completed,
+  WebMessageReceived (`TryGetWebMessageAsString`, `CoTaskMemFree`), PermissionRequested (allow `CLIPBOARD_READ`),
+  AddScriptToExecuteOnDocumentCreated completed. IIDs from upstream `iid.hh` / WebView2.h, vtable slots next to
+  the existing `WebView2` constants. Retry environment creation on `HRESULT_FROM_WIN32(ERROR_INVALID_STATE)`
+  like upstream.
+- creation: pump `GetMessageW` in `initialize` until the controller arrived or failed; same per init script, so
+  scripts are registered before `html=`. Then settings (`AreDevToolsEnabled` = debug, `IsStatusBarEnabled` off),
+  `put_IsVisible(true)`, initial bounds
+- `html=`: `NavigateToString` (2 MB limit; only index.html, fine); `eval`: `ExecuteScript(js, nil)`
+- run: `GetMessageW` loop until `WM_QUIT`; terminate: dispatch `PostQuitMessage(0)`
+- destroy: `controller.Close`, release COM pointers, destroy both windows, `CoUninitialize`
+- `native_window/win32.cr`: `fill_host_windows` and the brush workaround go; `background=` before show.
+  `bin/radbas-view.bat`: drop the `lib\webview` check and `WEBVIEW_DLL`
+- verify: spec, "Verification", runtime missing (VM or renamed key) shows the error dialog, oldest supported
+  runtime, moving between monitors with different DPI
+
+### [ ] Phase 5: remove the shard
+- delete `web_view/shard.cr`, drop `webview` from `shard.yml` / `shard.lock` and the `lib/webview` checks
+- README: replace the webview/naqvis mention, list system requirements (webkit2gtk-4.1; WebView2 Runtime)
+- grep leftovers: `Webview`, "webview's" in comments (`api_handler.cr`, `native_window.cr`, `ui_thread.cr`)
+
+## Verification (per platform)
+- `crystal spec`, `bin/ameba`, JS lint/typecheck
+- run `template/`:
+  - no white flash, opens at the restored placement, frameless from the first frame
+  - bridge: bootstrap (`fs/load_file`), sync, async and deferred calls, a handler that raises → `ApiError` in
+    JS, `api.publish` → `topic$`
+  - `window.__debug` / `window.__radbasView` set before page scripts
+  - drag, edge resize, minimize / maximize / restore, `windowState$` follows OS snapping
+  - open / save dialogs
+  - close button, Alt+F4 / Cmd+Q: placement saved, exit code 0
+  - zoom (Ctrl + wheel, Ctrl +/-, pinch) disabled
+  - dev tools in debug builds only
+
+## Decisions log
+(append: date, platform, decision, reason)
