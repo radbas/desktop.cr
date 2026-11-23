@@ -313,7 +313,7 @@ Opt-in via `frameless: true`. The page then has to draw its own title bar (the t
 | Platform | Title bar                      | Resizing                                              |
 | -------- | ------------------------------ | ----------------------------------------------------- |
 | Windows  | removed                        | native on left/right/bottom, top via `resize:n` etc. (done by the `Titlebar` component) |
-| Linux    | removed, GTK shadow kept       | native (GTK client side decorations)                  |
+| Linux    | removed, GTK shadow and rounded corners kept (theme radius) | native (GTK client side decorations)    |
 | macOS    | transparent, traffic lights kept | native                                              |
 
 `color:` sets the window and web view background, and the caption/border color on Windows 11. Keep it in sync with

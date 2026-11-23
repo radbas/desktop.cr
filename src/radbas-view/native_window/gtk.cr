@@ -28,6 +28,7 @@ module RadbasView
     BUTTONS_OK    = 1
 
     STYLE_PROVIDER_PRIORITY_APPLICATION = 600
+    STYLE_PROVIDER_PRIORITY_USER        = 800
 
     RESPONSE_ACCEPT = -3
 
@@ -114,7 +115,45 @@ module RadbasView
     fun g_slist_free(list : GSList*)
     fun g_object_unref(object : Void*)
     fun g_signal_connect_data(instance : Void*, signal : LibC::Char*, handler : Void*, data : Void*, destroy : Void*, flags : Int32) : LibC::ULong
+    fun g_signal_override_class_handler(signal : LibC::Char*, instance_type : LibC::SizeT, handler : Void*)
+    fun g_signal_chain_from_overridden_handler(instance : Void*, ...)
     fun g_set_prgname(name : LibC::Char*)
+
+    fun webkit_web_view_get_type : LibC::SizeT
+    fun gtk_window_get_type : LibC::SizeT
+    fun gtk_widget_get_type : LibC::SizeT
+    fun gtk_widget_get_toplevel(widget : Void*) : Void*
+    fun gtk_widget_get_allocated_width(widget : Void*) : Int32
+    fun gtk_widget_get_allocated_height(widget : Void*) : Int32
+    fun gtk_style_context_new : Void*
+    fun gtk_style_context_set_path(context : Void*, path : Void*)
+    fun gtk_render_background(context : Void*, cr : Void*, x : Float64, y : Float64, width : Float64, height : Float64)
+    fun gtk_style_context_has_class(context : Void*, name : LibC::Char*) : Gboolean
+    fun gtk_widget_path_new : Void*
+    fun gtk_widget_path_append_type(path : Void*, type : LibC::SizeT) : Int32
+    fun gtk_widget_path_iter_set_object_name(path : Void*, pos : Int32, name : LibC::Char*)
+    fun gtk_widget_path_iter_add_class(path : Void*, pos : Int32, name : LibC::Char*)
+    fun gtk_widget_path_unref(path : Void*)
+  end
+
+  @[Link("cairo")]
+  lib LibCairo
+    fun cairo_save(cr : Void*)
+    fun cairo_restore(cr : Void*)
+    fun cairo_new_sub_path(cr : Void*)
+    fun cairo_arc(cr : Void*, xc : Float64, yc : Float64, radius : Float64, angle1 : Float64, angle2 : Float64)
+    fun cairo_close_path(cr : Void*)
+    fun cairo_clip(cr : Void*)
+    fun cairo_scale(cr : Void*, sx : Float64, sy : Float64)
+    fun cairo_create(surface : Void*) : Void*
+    fun cairo_destroy(cr : Void*)
+    fun cairo_image_surface_create(format : Int32, width : Int32, height : Int32) : Void*
+    fun cairo_image_surface_get_data(surface : Void*) : UInt8*
+    fun cairo_image_surface_get_stride(surface : Void*) : Int32
+    fun cairo_surface_flush(surface : Void*)
+    fun cairo_surface_destroy(surface : Void*)
+
+    FORMAT_ARGB32 = 0
   end
 
   class NativeWindow
@@ -151,9 +190,16 @@ module RadbasView
       LibGtk.g_object_unref(provider)
     end
 
+    # Window style classes GTK sets when the corners have to be square: the
+    # window touches screen edges, or there is no compositor (no alpha).
+    SQUARE_CLASSES = %w[maximized fullscreen tiled tiled-top tiled-right tiled-bottom tiled-left solid-csd]
+
+    # read by the web view's draw handler, which gets no user data
+    @@corner_radius = 0
+
     # Replaces the title bar with an empty widget that is never shown. GTK
-    # keeps drawing its client side decorations (shadow, rounded corners,
-    # resize borders) but no title bar.
+    # keeps drawing its client side decorations (shadow, resize borders) but
+    # no title bar.
     def frameless!
       return if @frameless
       @frameless = true
@@ -163,7 +209,101 @@ module RadbasView
       LibGtk.gtk_widget_hide(@handle)
       LibGtk.gtk_widget_unrealize(@handle)
       LibGtk.gtk_window_set_titlebar(@handle, LibGtk.gtk_box_new(0, 0))
+      round_corners
       LibGtk.gtk_widget_show(@handle)
+    end
+
+    # Themes only round the top of the decoration (a header bar carries the
+    # same radius), and the web view paints a rectangle over the corners.
+    # Rounds all four corners of the decoration and the window background
+    # with the theme's radius, and clips the web view to the same shape.
+    private def round_corners
+      radius = theme_corner_radius
+      Log.debug { "theme corner radius: #{radius}px" }
+      return if radius <= 0
+      @@corner_radius = radius
+
+      square = SQUARE_CLASSES
+        .flat_map { |name| ["window.csd.#{name}", "window.csd.#{name} decoration"] }
+        .join(", ")
+      css = "window.csd, window.csd decoration { border-radius: #{radius}px; }\n" \
+            "#{square} { border-radius: 0; }"
+      provider = LibGtk.gtk_css_provider_new
+      LibGtk.gtk_css_provider_load_from_data(provider, css, -1, nil)
+      LibGtk.gtk_style_context_add_provider(LibGtk.gtk_widget_get_style_context(@handle), provider,
+        LibGtk::STYLE_PROVIDER_PRIORITY_APPLICATION)
+      LibGtk.g_object_unref(provider)
+
+      # class wide, there is only one web view
+      draw = ->(widget : Void*, cr : Void*) : LibGtk::Gboolean {
+        result = 0
+        style = LibGtk.gtk_widget_get_style_context(LibGtk.gtk_widget_get_toplevel(widget))
+        if SQUARE_CLASSES.any? { |name| LibGtk.gtk_style_context_has_class(style, name) != 0 }
+          LibGtk.g_signal_chain_from_overridden_handler(widget, cr, pointerof(result))
+          return result
+        end
+
+        w = LibGtk.gtk_widget_get_allocated_width(widget).to_f
+        h = LibGtk.gtk_widget_get_allocated_height(widget).to_f
+        r = @@corner_radius.to_f
+        LibCairo.cairo_save(cr)
+        LibCairo.cairo_new_sub_path(cr)
+        LibCairo.cairo_arc(cr, w - r, r, r, -Math::PI / 2, 0)
+        LibCairo.cairo_arc(cr, w - r, h - r, r, 0, Math::PI / 2)
+        LibCairo.cairo_arc(cr, r, h - r, r, Math::PI / 2, Math::PI)
+        LibCairo.cairo_arc(cr, r, r, r, Math::PI, 3 * Math::PI / 2)
+        LibCairo.cairo_close_path(cr)
+        LibCairo.cairo_clip(cr)
+        LibGtk.g_signal_chain_from_overridden_handler(widget, cr, pointerof(result))
+        LibCairo.cairo_restore(cr)
+        result
+      }
+      LibGtk.g_signal_override_class_handler("draw", LibGtk.webkit_web_view_get_type, draw.pointer)
+    end
+
+    # The theme's radius for the top corners of a client side decorated
+    # window (`window.csd decoration`), 0 for square corners. GTK 3 can't
+    # query border radii, so this paints the decoration's background
+    # (opaque, without shadow) at 8x and measures where the top left corner
+    # crosses the diagonal: at r * (1 - 1/sqrt(2)).
+    private def theme_corner_radius : Int32
+      scale = 8
+      size = 64 # logical, radii up to 32 px
+
+      path = LibGtk.gtk_widget_path_new
+      LibGtk.gtk_widget_path_append_type(path, LibGtk.gtk_window_get_type)
+      LibGtk.gtk_widget_path_iter_set_object_name(path, 0, "window")
+      LibGtk.gtk_widget_path_iter_add_class(path, 0, "background")
+      LibGtk.gtk_widget_path_iter_add_class(path, 0, "csd")
+      LibGtk.gtk_widget_path_append_type(path, LibGtk.gtk_widget_get_type)
+      LibGtk.gtk_widget_path_iter_set_object_name(path, 1, "decoration")
+      context = LibGtk.gtk_style_context_new
+      LibGtk.gtk_style_context_set_path(context, path)
+      LibGtk.gtk_widget_path_unref(path)
+
+      # above the theme and the user's gtk.css, keeps their radius
+      provider = LibGtk.gtk_css_provider_new
+      LibGtk.gtk_css_provider_load_from_data(provider,
+        "decoration { background-color: black; background-image: none; box-shadow: none; }", -1, nil)
+      LibGtk.gtk_style_context_add_provider(context, provider, LibGtk::STYLE_PROVIDER_PRIORITY_USER + 1)
+      LibGtk.g_object_unref(provider)
+
+      pixels = size * scale // 2
+      surface = LibCairo.cairo_image_surface_create(LibCairo::FORMAT_ARGB32, pixels, pixels)
+      cr = LibCairo.cairo_create(surface)
+      LibCairo.cairo_scale(cr, scale, scale)
+      LibGtk.gtk_render_background(context, cr, 0, 0, size, size)
+      LibCairo.cairo_destroy(cr)
+      LibGtk.g_object_unref(context)
+
+      LibCairo.cairo_surface_flush(surface)
+      data = LibCairo.cairo_image_surface_get_data(surface)
+      stride = LibCairo.cairo_image_surface_get_stride(surface)
+      # native endian ARGB, alpha in the high byte
+      first = (0...pixels).find { |i| (data + i * stride + i * 4).as(UInt32*).value >> 24 >= 128 } || 0
+      LibCairo.cairo_surface_destroy(surface)
+
+      ((first + 0.5) / scale / (1 - Math.sqrt(0.5))).round.to_i
     end
 
     # The window manager grabs the pointer, the webview never receives the
