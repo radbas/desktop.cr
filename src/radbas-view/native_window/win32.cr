@@ -54,8 +54,9 @@ module RadbasView
       end
 
       widget = @view.native_handle(Webview::NativeHandleKind::UI_WIDGET)
+      # GDI handles are sign extended 32 bit values, the address can be above Int64::MAX
       {@handle, widget}.each do |hwnd|
-        User32.SetClassLongPtrW(hwnd, User32::GCLP_HBRBACKGROUND, brush.address.to_i64) unless hwnd.null?
+        User32.SetClassLongPtrW(hwnd, User32::GCLP_HBRBACKGROUND, brush.address.to_i64!) unless hwnd.null?
       end
 
       # only now that no class uses it anymore
