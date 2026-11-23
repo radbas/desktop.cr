@@ -74,24 +74,34 @@ describe "WebView.bridge" do
 end
 
 describe "WebView.resource" do
-  files = {"index.html" => "<html></html>", "app.js" => "go()", "style.css" => "body{}", "my file.txt" => "hi"}
+  files = {
+    "index.html"         => "<html></html>".to_slice,
+    "assets/app-1a2b.js" => "go()".to_slice,
+    "style.css"          => "body{}".to_slice,
+    "my file.txt"        => "hi".to_slice,
+    "img/dot.png"        => Bytes[0x89, 0x50, 0x4E, 0x47, 0xFF],
+  }
 
   it "serves files with their type" do
-    WebView.resource(files, "/app.js").should eq(WebView::Resource.new(200, "application/javascript", "go()"))
+    WebView.resource(files, "/assets/app-1a2b.js").should eq(WebView::Resource.new(200, "application/javascript", "go()".to_slice))
     WebView.resource(files, "/style.css").type.should eq("text/css")
     WebView.resource(files, "/index.html").type.should eq("text/html")
   end
 
+  it "serves binary files as they are" do
+    WebView.resource(files, "/img/dot.png").should eq(WebView::Resource.new(200, "image/png", Bytes[0x89, 0x50, 0x4E, 0x47, 0xFF]))
+  end
+
   it "serves index.html for the root" do
-    WebView.resource(files, "/").body.should eq("<html></html>")
-    WebView.resource(files, "").body.should eq("<html></html>")
+    WebView.resource(files, "/").body.should eq("<html></html>".to_slice)
+    WebView.resource(files, "").body.should eq("<html></html>".to_slice)
   end
 
   it "decodes the path" do
-    WebView.resource(files, "/my%20file.txt").body.should eq("hi")
+    WebView.resource(files, "/my%20file.txt").body.should eq("hi".to_slice)
   end
 
   it "answers 404 for unknown files" do
-    WebView.resource(files, "/nope.js").should eq(WebView::Resource.new(404, "text/plain", "nope.js not found"))
+    WebView.resource(files, "/nope.js").should eq(WebView::Resource.new(404, "text/plain", "nope.js not found".to_slice))
   end
 end

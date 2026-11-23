@@ -1,6 +1,6 @@
 name: radbas-view
 version: 0.1.0
-description: Desktop apps with a web page as UI, on top of webview
+description: Desktop apps with a web page as UI, in the platform's web view
 
 authors:
   - Johannes Rabausch <mail@jrabausch.de>
@@ -13,11 +13,6 @@ executables:
 targets:
   ameba:
     main: lib/ameba/bin/ameba.cr
-
-dependencies:
-  webview:
-    github: naqvis/webview
-    version: ~> 0.2.6
 
 development_dependencies:
   ameba:

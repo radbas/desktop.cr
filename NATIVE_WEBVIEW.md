@@ -118,16 +118,14 @@ Shared code in `web_view.cr` (unit-tested without a window):
   dev bridge already matches the new `__call` signature.
 
 ### Page loading
-- `Page` is the built `dist/` by file name: `index.html`, `app.js`, `style.css`, `bootstrap.js`.
-- The Vite plugin writes `index.html` with exactly `WebView::STYLE_TAG` (`<link rel="stylesheet" href="./style.css">`)
-  and `WebView::SCRIPT_TAG` (`<script type="module" src="./app.js"></script>`), and a CSP with `script-src 'self'`
-  plus the hashes of `bootstrap.js` and `app.js`.
-- Native backends serve the files under their own origin (`WebView.resource` maps a URL path to status, MIME type
+- The page is a normal Vite build (code splitting, assets as files, `public/`). The `radbasView()` plugin only adds
+  a CSP `<meta>` to `index.html`, right after the charset: `script-src 'self'`, images / fonts / media / requests
+  from `'self'` (plus data and blob URLs), nothing remote.
+- `Page` is every file of `dist/` as `Hash(String, Bytes)`, keys relative with `/`. `embed_page` gets them from
+  `{{ run("./page_files", dir) }}` (`src/radbas-view/page_files.cr`), which prints a hash literal of string
+  literals (`\xHH` for bytes that aren't UTF-8), so binary files work and the bodies sit in read-only data.
+- Backends serve the files under their own origin (`WebView.resource` maps a URL path to status, MIME type
   and body; 404 for unknown files) and navigate to `<origin>index.html`.
-- The shard adapter can't serve files: it replaces the two tags with `<script>{bootstrap.js}</script>`, which loads
-  both via `fs/load_file` (today's behaviour, below WebView2's 2 MB `NavigateToString` limit).
-- Until phase 5 the page stays a single `app.js` + `style.css` with inlined assets, because the shard path can
-  only load these two. `-Dwebview_shard` forces the shard on Linux to test that path.
 
 ### Outside `WebView`
 - `App#open_window`: `WebView.new(name, debug)`, `NativeWindow.new(view)`, background, frameless, icon,
@@ -267,7 +265,7 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
 - verify: spec, "Verification", runtime missing (VM or renamed key) shows the error dialog, oldest supported
   runtime, moving between monitors with different DPI
 
-### [ ] Phase 5: remove the shard
+### [x] Phase 5: remove the shard (done before phase 3)
 - delete `web_view/shard.cr`, drop `webview` from `shard.yml` / `shard.lock` and the `lib/webview` checks
 - README: replace the webview/naqvis mention, list system requirements (webkit2gtk-4.1; WebView2 Runtime)
 - grep leftovers: `Webview`, "webview's" in comments (`api_handler.cr`, `native_window.cr`, `ui_thread.cr`)
@@ -284,8 +282,8 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
 - run `template/`:
   - no white flash, opens at the restored placement, frameless from the first frame
   - page from the app's origin: the smoke test prints `url`, `origin`, `secure`, `storage` (localStorage) and
-    `uncaught` (should be `Error: boom`, not `Script error.`); run it with `-Dwebview_shard` too while the
-    shard is around
+    `uncaught` (should be `Error: boom`, not `Script error.`), and checks a stylesheet and a module in
+    `assets/`, a dynamic import and a binary image
   - bridge: sync, async and deferred calls, a handler that raises → `ApiError` in JS, `api.publish` → `topic$`
   - `window.__debug` / `window.__radbasView` set before page scripts
   - drag, edge resize, minimize / maximize / restore, `windowState$` follows OS snapping
@@ -358,3 +356,18 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
   placement); a main frame renderer exit reloads the page, unless the last reload was less than 10 s ago; other
   kinds are only logged. Slots and IIDs checked against WebView2.h of SDK 1.0.4314.35. Unused Win32 bindings
   (leftovers from fixing up webview's windows) were removed from `win32_lib.cr`.
+- 2026-11-23, all: phase 5 done before phase 3. The shard, `web_view/shard.cr`, the bootstrap, `fs/load_file` and
+  `-Dwebview_shard` are gone, so macOS doesn't compile (`web_view.cr` raises at compile time) until
+  `web_view/cocoa.cr` exists. Phase 3 also has to rewrite what `native_window/cocoa.cr` still does for webview
+  (`hook_close` patching `WebviewNSWindowDelegate` / `WebviewAppDelegate`, `frameless!` after `size=`, the ordering
+  comments in `App#open_window`). The `ar` step in `bin/radbas-view` is already gone.
+- 2026-11-23, all: `Page#files` are `Bytes`; `embed_page` runs `page_files.cr` at compile time, which prints the files as
+  string literals rather than `Bytes.literal` (compiles fast, no decoding at startup) or base64. `MIME.register` for
+  `.html`, `.js`, `.mjs`, `.css` moved to `web_view.cr` (same types on every platform).
+- 2026-11-23, all: the Vite plugin no longer touches the build options; its `entry` option is gone (Vite builds from
+  `index.html` and writes its own tags, `/assets/...` with `crossorigin`, which work under the app's origin). The
+  CSP `<meta>` goes after `<meta charset>` (or right after `<head>`).
+- 2026-11-23, Linux: verified the smoke test (with Vite's tag shapes, a dynamic import and a PNG), specs, and the
+  template build (2 files in `assets/`, no CSP or 404 messages). Windows: the `Bytes` change in `web_view/win32.cr`
+  cross-compiles (`--cross-compile --target x86_64-pc-windows-msvc`) but hasn't run yet; run the smoke test and the
+  template there.

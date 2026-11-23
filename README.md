@@ -1,8 +1,13 @@
 # radbas View
 
-Desktop apps with a web page as UI and Crystal behind it, on top of
-[webview](https://github.com/webview/webview) (WebKitGTK on Linux, WKWebView on macOS, WebView2 on Windows) via
-the Crystal bindings [naqvis/webview](https://github.com/naqvis/webview). Needs Crystal >= 1.22.
+Desktop apps with a web page as UI and Crystal behind it, in the platform's own web view: WebKitGTK on Linux,
+WebView2 on Windows, WKWebView on macOS (not yet on this branch, see `NATIVE_WEBVIEW.md`). No C or C++ library in
+between, the shard talks to them directly. Needs Crystal >= 1.22.
+
+System requirements of a built app:
+
+- Linux: GTK 3 and WebKitGTK 4.1 (`webkit2gtk-4.1`)
+- Windows: Windows 10 1703 or later and the Microsoft Edge WebView2 Runtime (preinstalled on Windows 11)
 
 This repo has three parts:
 
@@ -32,7 +37,7 @@ require "radbas-view"
 
 app = RadbasView::App.new(
   RadbasView.app_info("../radbas-view.env"),   # name, id, bundle id; version from shard.yml
-  RadbasView.embed_page("../view/dist"),       # index.html, app.js, style.css, bootstrap.js, at compile time
+  RadbasView.embed_page("../view/dist"),       # every file of the built page, at compile time
   size: {800, 600}, min_size: {640, 480},
   frameless: true,                             # the page draws its own title bar
   color: {46_u8, 52_u8, 64_u8},                # window background, match the page
@@ -63,9 +68,9 @@ A handler is an `ApiHandler` (`def call(payload : JSON::Any) : JSON::Any`) or a 
   view or `NativeWindow` must be sync.
 - **async**: runs on a worker thread (`Fiber::ExecutionContext::Parallel`), and the UI stays responsive. Must not touch
   the view or `NativeWindow`; use `api.publish` for side effects (thread safe).
-- **deferred**: runs on the UI thread like sync, but only after the call from JS returned (via `Webview#dispatch`).
-  For handlers that open modal UI: a dialog runs a nested event loop, which isn't safe inside webview's callback
-  (WebView2 forbids it). The built-in `dialog/*` handlers are deferred.
+- **deferred**: runs on the UI thread like sync, but only after the call from JS returned (via `WebView#dispatch`).
+  For handlers that open modal UI: a dialog runs a nested event loop, which isn't safe inside the web view's message
+  callback (WebView2 forbids it). The built-in `dialog/*` handlers are deferred.
 
 Raise `RadbasView::ApiError` for expected failures; its message reaches JS. Any other exception is logged and passed
 on with its message. Handlers that need the window are registered in `on_start` with `api.handle`:
@@ -145,17 +150,16 @@ import { radbasView } from '@radbas/view/vite';
 export default defineConfig({ plugins: [radbasView()] });
 ```
 
-It builds the page so the shard can embed it: an `index.html` that links a single `style.css` (also when the page has
-no CSS) and loads a single `app.js` as a module, with every other asset inlined as a data URL. The web view serves
-these files from the page's own origin (`radbas://app/` on Linux), so the page has a real origin: localStorage works,
-and uncaught errors arrive with their details. On macOS and Windows, which still run on the webview shard for now,
-the shard puts `bootstrap.js` (also emitted) in place of both tags, which loads them via `fs/load_file`; the page
-then has an opaque origin. Options:
+The build is Vite's own (code splitting, dynamic imports, assets as files, `public/`); the plugin only adds a
+Content-Security-Policy to the built `index.html`. `RadbasView.embed_page` embeds every file of the build output,
+binary ones included, and the web view serves them from the app's own origin (`radbas://app/` on Linux,
+`https://radbas.localhost/` on Windows) and opens `index.html`. So the page has a real origin: localStorage works,
+and uncaught errors arrive with their details. Options:
 
-- `entry`: the entry module as written in `index.html` (`<script type="module" src="...">`), default `/src/main.ts`.
-- `csp`: Content-Security-Policy directives to add or replace. The default allows no remote scripts, styles,
-  images or requests: `radbasView({ csp: { 'img-src': 'data: blob: https:' } })` loosens it. `script-src` always
-  keeps `'self'` and the hashes of the bootstrap and `app.js`. The dev server doesn't use the CSP.
+- `csp`: Content-Security-Policy directives to add or replace. The default allows the page's own files (`'self'`,
+  plus data and blob URLs for images, fonts and media) and nothing remote: no remote scripts, styles, images or
+  requests, no inline scripts. `radbasView({ csp: { 'img-src': "'self' data: blob: https:" } })` loosens it. The dev
+  server doesn't use the CSP.
 
 ### Wire format
 
@@ -185,11 +189,6 @@ Payload is one of:
 
 The window doesn't push state changes. `windowState$` asks for `state` again after every page `resize`,
 which every maximize / restore causes, including ones done by the OS.
-
-### `fs/load_file`
-
-Payload is a file name (`app.js` or `style.css`), returns `{ data, type }`. Used by the bootstrap where the web
-view can't serve the page's files (macOS and Windows for now).
 
 ### `log`
 
@@ -257,7 +256,7 @@ which is enough to run it locally. Distributing it needs a Developer ID certific
 ### Windows
 
 Nothing to build besides the app: the web view talks to the Microsoft Edge WebView2 Runtime directly (no
-`WebView2Loader.dll` or webview library needed; if a `WebView2Loader.dll` is next to the exe, it is used instead).
+`WebView2Loader.dll` needed; if a `WebView2Loader.dll` is next to the exe, it is used instead).
 
 ```bat
 bin\radbas-view.bat build                :: -> build\<id>.exe
@@ -281,9 +280,6 @@ Logs and the window placement go to `$XDG_STATE_HOME/<id>` (`~/.local/state/<id>
 - `window`: size, position and maximized state, restored on start. Wayland doesn't let apps place windows, so only
   the size is restored there.
 - `WebView2` (Windows): the web view's profile (cache, localStorage).
-
-On macOS, uncaught errors in the page show up only as "Script error." for now: the page loaded through the webview
-shard has an opaque origin, and WebKit hides the details. Rejections and `console.error` are logged in full.
 
 ## Quitting
 
@@ -318,7 +314,7 @@ show up there without publishing anything.
 
 ```sh
 pnpm install                # root: js/ and template/view/
-shards install              # root: webview, ameba for the specs and linting
+shards install              # root: ameba for the specs and linting
 crystal spec                # shard specs
 shards build ameba && bin/ameba
 pnpm typecheck && pnpm lint # both packages

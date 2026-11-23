@@ -33,7 +33,7 @@ module RadbasView
     # ICoreWebView2Environment*, ICoreWebView2*
     @environment = Pointer(Void).null
     @core = Pointer(Void).null
-    @files : Hash(String, String)? = nil
+    @files : Hash(String, Bytes)? = nil
     @min_size = {0, 0}
     # window size minus client size, see `measure_frame`
     @frame_extra = {0, 0}
@@ -345,16 +345,16 @@ module RadbasView
       end
 
       resource = begin
-        WebView.resource(@files || {} of String => String, URI.parse(uri || "").path)
+        WebView.resource(@files || {} of String => Bytes, URI.parse(uri || "").path)
       rescue ex
         Log.error(exception: ex) { "can't serve a request" } rescue nil
-        Resource.new(500, "text/plain", "internal error")
+        Resource.new(500, "text/plain", "internal error".to_slice)
       end
-      Log.warn { resource.body } if resource.status == 404
+      Log.warn { String.new(resource.body) } if resource.status == 404
 
       body = resource.body
       # copies the body
-      stream = Shlwapi.SHCreateMemStream(body.to_unsafe, body.bytesize.to_u32)
+      stream = Shlwapi.SHCreateMemStream(body.to_unsafe, body.size.to_u32)
       raise "can't create a stream for the response" if stream.null?
       begin
         reason = (REASONS[resource.status]? || "Error").to_utf16
@@ -462,7 +462,7 @@ module RadbasView
 
     # Shows `index.html` from *files* (see `Page`), served with the other
     # files from `https://radbas.localhost/`.
-    def load(files : Hash(String, String)) : Nil
+    def load(files : Hash(String, Bytes)) : Nil
       @files = files
       url = "#{ORIGIN}index.html".to_utf16
       Com.check(Com.call(Int32, @core, WebView2::WEBVIEW_NAVIGATE, url.to_unsafe), "load the page")

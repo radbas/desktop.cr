@@ -4,7 +4,3 @@ shards:
     git: https://github.com/crystal-ameba/ameba.git
     version: 1.7.0
 
-  webview:
-    git: https://github.com/naqvis/webview.git
-    version: 0.2.6
-

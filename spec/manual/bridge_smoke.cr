@@ -1,6 +1,6 @@
-# Opens a real window and loads a page the way apps do (`index.html` with
-# `style.css` and `app.js` as a module, a strict Content-Security-Policy),
-# then exercises the JS bridge: sync, async and deferred handlers, errors,
+# Opens a real window and loads a page the way Vite builds it (`index.html` with a
+# stylesheet, a module script in a subfolder that imports another one, a binary
+# image, a strict Content-Security-Policy), then exercises the JS bridge: sync, async and deferred handlers, errors,
 # parallel calls, the init script globals and `Api#publish`. Quits on its
 # own, prints the result and exits with 1 if it isn't the expected one.
 #
@@ -8,13 +8,20 @@
 #
 # Not part of `crystal spec` (needs a display). Window placement and logs go
 # to the `radbas-smoke` state folder (see `AppDirs.state`).
-require "digest/sha256"
+require "base64"
 require "../../src/radbas-view"
 
 APP_JS = <<-JS
   const out = {};
   try {
     out.style = getComputedStyle(document.body).getPropertyValue('--smoke').trim();
+    out.chunk = (await import('./chunk.js')).default;
+    out.image = await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img.naturalWidth);
+      img.onerror = () => resolve('failed');
+      img.src = '../img/dot.png';
+    });
     out.sync = await __call('echo', { a: 1 });
     out.async = await __call('slow', 2);
     out.deferred = await __call('later', 3);
@@ -49,23 +56,7 @@ APP_JS = <<-JS
   await __call('done', out);
   JS
 
-# a minimal stand-in for `@radbas/view`'s bootstrap.js, used by the webview shard
-BOOTSTRAP_JS = <<-JS
-  (async () => {
-    const load = async (name) => (await __call('fs/load_file', name)).data;
-    const [style, app] = await Promise.all([load('style.css'), load('app.js')]);
-    const css = document.createElement('style');
-    css.textContent = style;
-    document.head.appendChild(css);
-    const script = document.createElement('script');
-    script.type = 'module';
-    script.textContent = app;
-    document.head.appendChild(script);
-  })();
-  JS
-
-CSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' " +
-      [BOOTSTRAP_JS, APP_JS].map { |script| "'sha256-#{Digest::SHA256.base64digest(script)}'" }.join(' ')
+CSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self'"
 
 INDEX_HTML = <<-HTML
   <!doctype html>
@@ -73,8 +64,8 @@ INDEX_HTML = <<-HTML
   <head>
     <meta charset="UTF-8">
     <meta http-equiv="Content-Security-Policy" content="#{CSP}">
-    #{RadbasView::WebView::STYLE_TAG}
-    #{RadbasView::WebView::SCRIPT_TAG}
+    <link rel="stylesheet" crossorigin href="/assets/style.css">
+    <script type="module" crossorigin src="/assets/app.js"></script>
   </head>
   <body></body>
   </html>
@@ -83,6 +74,8 @@ INDEX_HTML = <<-HTML
 EXPECTED = JSON.parse(<<-JSON)
   {
     "style": "1",
+    "chunk": "chunk",
+    "image": 1,
     "sync": {"a": 1},
     "async": 4,
     "deferred": 103,
@@ -94,11 +87,15 @@ EXPECTED = JSON.parse(<<-JSON)
   }
   JSON
 
+# 1x1 PNG
+DOT_PNG = Base64.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
+
 page = RadbasView::Page.new({
-  "index.html"   => INDEX_HTML,
-  "style.css"    => "body { --smoke: 1; background: #2e3440; }",
-  "app.js"       => APP_JS,
-  "bootstrap.js" => BOOTSTRAP_JS,
+  "index.html"       => INDEX_HTML.to_slice,
+  "assets/style.css" => "body { --smoke: 1; background: #2e3440; }".to_slice,
+  "assets/app.js"    => APP_JS.to_slice,
+  "assets/chunk.js"  => "export default 'chunk';".to_slice,
+  "img/dot.png"      => DOT_PNG,
 })
 info = RadbasView::AppInfo.new("Bridge Smoke", "radbas-smoke", "de.radbas.smoke", RadbasView::VERSION)
 app = RadbasView::App.new(info, page, frameless: true, color: {46_u8, 52_u8, 64_u8}, debug: true)

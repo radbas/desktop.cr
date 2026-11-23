@@ -15,8 +15,8 @@ module RadbasView
   # dev tools and debug logging only in non-release builds
   DEBUG = {{ !flag?(:release) }}
 
-  # One window showing the page, with the built-in handlers (`fs/load_file`,
-  # `window`, `shell/open_url`, `log`, `dialog/open`, `dialog/save`) registered.
+  # One window showing the page, with the built-in handlers (`window`,
+  # `shell/open_url`, `log`, `dialog/open`, `dialog/save`) registered.
   #
   # ```
   # app = RadbasView::App.new(RadbasView.app_info, RadbasView.embed_page)
@@ -145,7 +145,6 @@ module RadbasView
         window.on_close_request(&quit)
 
         api = Api.new(view)
-        api.handle("fs/load_file", FileHandler.new(@page.files))
         # sync: they run on the UI thread, required for anything touching the window
         api.handle("window", WindowHandler.new(window, quit))
         api.handle("shell/open_url", ShellHandler.new(window))

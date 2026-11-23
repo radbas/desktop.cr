@@ -26,7 +26,7 @@ module RadbasView
   #   self.app_id=      set before the window exists (Linux only)
   #   self.alert        modal error dialog, works without a window
   #
-  # All methods must be called on the UI thread (bound callbacks and
+  # All methods must be called on the UI thread (sync and deferred handlers and
   # `WebView#dispatch` blocks run there).
   class NativeWindow
     alias RGB = {UInt8, UInt8, UInt8}

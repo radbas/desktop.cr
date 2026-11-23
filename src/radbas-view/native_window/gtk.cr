@@ -308,7 +308,7 @@ module RadbasView
       ((first + 0.5) / scale / (1 - Math.sqrt(0.5))).round.to_i
     end
 
-    # The window manager grabs the pointer, the webview never receives the
+    # The window manager grabs the pointer, the web view never receives the
     # button release. WebKit keeps the button pressed until the next click and
     # fires no `pointerdown` in between, so start drag/resize from mouse events.
     def drag

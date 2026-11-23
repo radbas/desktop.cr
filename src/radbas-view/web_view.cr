@@ -78,14 +78,14 @@ module RadbasView
       end
     end
 
-    # How the built `index.html` (see `Page`) loads its CSS and JS. Where the
-    # web view can serve files these load from the page's own URL, otherwise
-    # `load` replaces them with `bootstrap.js`.
-    STYLE_TAG  = %(<link rel="stylesheet" href="./style.css">)
-    SCRIPT_TAG = %(<script type="module" src="./app.js"></script>)
+    # the same on every platform, `MIME` would ask the system first
+    MIME.register(".html", "text/html")
+    MIME.register(".js", "application/javascript")
+    MIME.register(".mjs", "application/javascript")
+    MIME.register(".css", "text/css")
 
     # A served file: HTTP status, MIME type (no parameters), body.
-    record Resource, status : Int32, type : String, body : String
+    record Resource, status : Int32, type : String, body : Bytes
 
     @queue = DispatchQueue.new
     @on_message : Proc(String, Nil)?
@@ -97,14 +97,14 @@ module RadbasView
 
     # What a request for *path* (URL path, percent-encoded, may start with
     # `/`) gets from *files*. `/` is `index.html`.
-    def self.resource(files : Hash(String, String), path : String) : Resource
+    def self.resource(files : Hash(String, Bytes), path : String) : Resource
       name = URI.decode(path).lchop('/')
       name = "index.html" if name.empty?
       if body = files[name]?
         type = MIME.from_filename(name, "application/octet-stream").partition(';')[0].strip
         Resource.new(200, type, body)
       else
-        Resource.new(404, "text/plain", "#{name} not found")
+        Resource.new(404, "text/plain", "#{name} not found".to_slice)
       end
     end
 
@@ -134,12 +134,10 @@ module RadbasView
   end
 end
 
-# macOS still runs on the webview shard; `-Dwebview_shard` forces it on
-# Linux too, to test that path
 {% if flag?(:windows) %}
   require "./web_view/win32"
-{% elsif flag?(:linux) && !flag?(:webview_shard) %}
+{% elsif flag?(:linux) %}
   require "./web_view/gtk"
 {% else %}
-  require "./web_view/shard"
+  {% raise "radbas-view: no web view for this platform yet (macOS: phase 3 in NATIVE_WEBVIEW.md)" %}
 {% end %}

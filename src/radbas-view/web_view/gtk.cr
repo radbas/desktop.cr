@@ -85,7 +85,7 @@ module RadbasView
     @manager : Void*
     @loop : Void*
     @destroy_handler : LibC::ULong = 0
-    @files = {} of String => String
+    @files = {} of String => Bytes
 
     def initialize(title : String, debug : Bool, data_dir : Path)
       raise Error.new("GTK can't be initialized (no display?)") if LibWebKit.gtk_init_check(nil, nil) == 0
@@ -170,7 +170,7 @@ module RadbasView
 
     # Shows `index.html` from *files* (see `Page`), served with the other
     # files from `radbas://app/`.
-    def load(files : Hash(String, String)) : Nil
+    def load(files : Hash(String, Bytes)) : Nil
       @files = files
       LibWebKit.webkit_web_view_load_uri(@browser, "#{ORIGIN}index.html")
     end
@@ -182,15 +182,15 @@ module RadbasView
         WebView.resource(@files, path.null? ? "" : String.new(path))
       rescue ex
         Log.error(exception: ex) { "can't serve a request" } rescue nil
-        Resource.new(500, "text/plain", "internal error")
+        Resource.new(500, "text/plain", "internal error".to_slice)
       end
-      Log.warn { resource.body } if resource.status == 404
+      Log.warn { String.new(resource.body) } if resource.status == 404
 
       body = resource.body
-      bytes = LibWebKit.g_bytes_new(body.to_unsafe, body.bytesize)
+      bytes = LibWebKit.g_bytes_new(body.to_unsafe, body.size)
       stream = LibWebKit.g_memory_input_stream_new_from_bytes(bytes)
       LibWebKit.g_bytes_unref(bytes)
-      response = LibWebKit.webkit_uri_scheme_response_new(stream, body.bytesize)
+      response = LibWebKit.webkit_uri_scheme_response_new(stream, body.size)
       LibWebKit.webkit_uri_scheme_response_set_status(response, resource.status, nil)
       LibWebKit.webkit_uri_scheme_response_set_content_type(response, resource.type)
       LibWebKit.webkit_uri_scheme_request_finish_with_response(request, response)

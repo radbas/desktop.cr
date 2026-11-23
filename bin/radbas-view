@@ -48,11 +48,6 @@ FROZEN=
 if [ -f view/pnpm-lock.yaml ]; then FROZEN=--frozen-lockfile; fi
 (cd view && pnpm install $FROZEN && pnpm build)
 
-if [ "$(uname)" = "Darwin" ]; then
-  # the webview shard links `-lwebview.o` on macOS but only builds ext/webview.o
-  ar rcs lib/webview/ext/libwebview.o.a lib/webview/ext/webview.o
-fi
-
 mkdir -p build
 crystal build --release src/main.cr -o "build/$APP_ID"
 

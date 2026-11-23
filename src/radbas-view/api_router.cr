@@ -4,7 +4,7 @@ require "./api_handler"
 
 module RadbasView
   # Maps action names to handlers and turns every failure into
-  # `{ error: true, message }`. Knows nothing about the webview.
+  # `{ error: true, message }`. Knows nothing about the web view.
   class ApiRouter
     alias Handler = ApiHandler | Proc(JSON::Any, JSON::Any)
 
