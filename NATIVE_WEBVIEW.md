@@ -138,7 +138,7 @@ Shared code in `web_view.cr` (unit-tested without a window):
   missing id, wrong types), reply encoding; update `spec/api_router_spec.cr` if `Api` signatures move
 - verify: `crystal spec`, `bin/ameba`, js lint/typecheck, run `template/` on Linux: behaves as before
 
-### [ ] Phase 2: Linux (GTK 3 + webkit2gtk-4.1)
+### [x] Phase 2: Linux (GTK 3 + webkit2gtk-4.1)
 `src/radbas-view/web_view/gtk.cr`; extend `LibGtk` in `native_window/gtk.cr`, whose `@[Link]`s become real:
 `@[Link(pkg_config: "gtk+-3.0")]`, `@[Link(pkg_config: "webkit2gtk-4.1")]` (drop 4.0).
 - init: `gtk_init_check(nil, nil)` → `Error` on failure; DMA-BUF workaround (upstream `dmabuf.hh`): set
@@ -264,3 +264,12 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
   promise is ignored); replies and publishes go through `eval` like on the native backends.
 - 2026-11-23, all: `Api` checks `close` again when a dispatched reply or publish runs, not only when queuing,
   so nothing touches the view after `close` (matches the documented behaviour of deferred handlers).
+- 2026-11-23, Linux: the DMA-BUF workaround checks only the GDK display type (`GdkX11Display`) and
+  `/sys/module/nvidia`, not upstream's environment heuristics for Wayland (`WAYLAND_DISPLAY`,
+  `XDG_SESSION_TYPE`, `DESKTOP_SESSION`): what matters is the backend GDK actually uses, which also covers
+  `GDK_BACKEND=x11` inside a Wayland session.
+- 2026-11-23, Linux: shards has no per-platform dependencies, so `shards install` still fetches and builds the
+  webview shard on Linux until phase 5; the Linux build just doesn't link it anymore. `bin/radbas-view` checks
+  for `lib/radbas-view` instead of `lib/webview`.
+- 2026-11-23, Linux: `NativeWindow#frameless!` only does the hide / unrealize dance when the window is already
+  shown; `App` calls it before `WebView#show`, so normally it doesn't.

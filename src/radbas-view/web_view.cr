@@ -101,7 +101,7 @@ module RadbasView
     end
 
     # platform code calls it with what the page posted
-    private def receive(message : String) : Nil
+    protected def receive(message : String) : Nil
       @on_message.try &.call(message)
     rescue ex
       Log.error(exception: ex) { "message handler failed" } rescue nil
@@ -109,5 +109,9 @@ module RadbasView
   end
 end
 
-# the platforms not ported yet still run on the webview shard
-require "./web_view/shard"
+{% if flag?(:linux) %}
+  require "./web_view/gtk"
+{% else %}
+  # the platforms not ported yet still run on the webview shard
+  require "./web_view/shard"
+{% end %}

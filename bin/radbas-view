@@ -37,7 +37,7 @@ APP_ID=$(value ID)
 BUNDLE_ID=$(value BUNDLE_ID)
 VERSION=$(shards version)
 
-if [ ! -d lib/webview ]; then
+if [ ! -d lib/radbas-view ]; then
   echo "run 'shards install' first" >&2
   exit 1
 fi

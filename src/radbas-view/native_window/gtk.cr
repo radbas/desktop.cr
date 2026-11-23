@@ -1,10 +1,5 @@
 module RadbasView
-  # webview already links gtk/webkit via pkg-config, these are only declarations
-  @[Link("gtk-3")]
-  @[Link("gdk-3")]
-  @[Link("gdk_pixbuf-2.0")]
-  @[Link("gobject-2.0")]
-  @[Link("glib-2.0")]
+  @[Link(pkg_config: "gtk+-3.0")]
   lib LibGtk
     alias Gboolean = LibC::Int
 
@@ -60,6 +55,7 @@ module RadbasView
 
     fun gtk_widget_show(widget : Void*)
     fun gtk_widget_hide(widget : Void*)
+    fun gtk_widget_get_visible(widget : Void*) : Gboolean
     fun gtk_widget_unrealize(widget : Void*)
     fun gtk_widget_get_display(widget : Void*) : Void*
     fun gtk_box_new(orientation : Int32, spacing : Int32) : Void*
@@ -207,13 +203,16 @@ module RadbasView
       return if @frameless
       @frameless = true
 
-      # webview already showed the window, the titlebar can only be set
-      # while it is unrealized
-      LibGtk.gtk_widget_hide(@handle)
-      LibGtk.gtk_widget_unrealize(@handle)
+      # the titlebar can only be set while the window is unrealized, which it
+      # is until `WebView#show`
+      shown = LibGtk.gtk_widget_get_visible(@handle) != 0
+      if shown
+        LibGtk.gtk_widget_hide(@handle)
+        LibGtk.gtk_widget_unrealize(@handle)
+      end
       LibGtk.gtk_window_set_titlebar(@handle, LibGtk.gtk_box_new(0, 0))
       round_corners
-      LibGtk.gtk_widget_show(@handle)
+      LibGtk.gtk_widget_show(@handle) if shown
     end
 
     # Themes only round the top of the decoration (a header bar carries the
