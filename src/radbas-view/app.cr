@@ -8,6 +8,7 @@ require "./app_info"
 require "./app_log"
 require "./native_window"
 require "./page"
+require "./ui_thread"
 require "./handler/*"
 
 module RadbasView
@@ -93,6 +94,8 @@ module RadbasView
     # Opens the window and blocks until the app quits. If startup fails, the
     # error is logged and shown in a native dialog, and the process exits with 1.
     def run : Nil
+      # first, the log file and window placement are opened on this thread too
+      RadbasView.ui_thread = Thread.current
       log_file = AppLog.setup(state_dir, @debug)
       Log.info { "#{@info.name} #{@info.version} starting" }
 
