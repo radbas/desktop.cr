@@ -9,16 +9,14 @@ module RadbasView
     # webview's binding is only used to transport the string, its reply is ignored
     private POST = "(message) => window.__radbasPost(message)"
 
-    # NSWindow* / GtkWindow* / HWND
+    # NSWindow* / GtkWindow*
     getter window : Void*
-    # WKWebView* / WebKitWebView* / ICoreWebView2Controller*
+    # WKWebView* / WebKitWebView*
     getter browser : Void*
-    # :nodoc: the window WebView2 sits in, only used by the Win32 `NativeWindow`
-    getter widget : Void*
 
     @view : Webview::Webview
 
-    def initialize(title : String, debug : Bool)
+    def initialize(title : String, debug : Bool, data_dir : Path)
       @view = begin
         Webview::Webview.new(debug, title)
       rescue ex : Webview::Error
@@ -26,7 +24,6 @@ module RadbasView
       end
       @window = @view.window
       @browser = @view.native_handle(Webview::NativeHandleKind::BROWSER_CONTROLLER)
-      @widget = @view.native_handle(Webview::NativeHandleKind::UI_WIDGET)
       @view.bind("__radbasPost", Webview::JSProc.new { |args| post(args) })
       add_init_script(WebView.bridge(POST))
     end

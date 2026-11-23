@@ -27,12 +27,15 @@ module RadbasView
 
     def background=(rgb : RGB)
       r, g, b = rgb
+      # light caption text and dark system buttons on a dark color (Windows 10 2004+)
+      dark = (r.to_i * 299 + g.to_i * 587 + b.to_i * 114) < 128_000 ? 1 : 0
+      Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE, pointerof(dark), sizeof(Int32))
       # COLORREF, Windows 11 only, silently ignored on older versions
       colorref = r.to_u32 | (g.to_u32 << 8) | (b.to_u32 << 16)
       Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_CAPTION_COLOR, pointerof(colorref), sizeof(UInt32))
       Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_BORDER_COLOR, pointerof(colorref), sizeof(UInt32))
 
-      fill_host_windows(colorref)
+      fill_window(colorref)
 
       # WebView2 fills the area around its last frame with this while a resize
       # renders, and shows it until the page has painted (white by default)
@@ -45,25 +48,21 @@ module RadbasView
       argb = 0xFF_u32 | (r.to_u32 << 8) | (g.to_u32 << 16) | (b.to_u32 << 24)
       result = Com.call(Int32, controller, WebView2::CONTROLLER2_PUT_DEFAULT_BACKGROUND_COLOR, argb)
       Com.release(controller)
-      Log.warn { "can't set the WebView2 background (0x%08X)" % result } unless result == Com::S_OK
+      Log.warn { "can't set the WebView2 background (0x%08X)" % result.to_u32! } unless result == Com::S_OK
     end
 
-    # webview's window classes have no background brush, so whatever WebView2
-    # hasn't rendered yet after a resize or maximize stays black. The class
-    # brush makes the default WM_ERASEBKGND fill it with the color instead,
-    # right away, before WebView2's next frame.
-    private def fill_host_windows(colorref : UInt32)
+    # Whatever WebView2 hasn't rendered yet after a resize or maximize: the
+    # class brush makes the default WM_ERASEBKGND fill it with the color right
+    # away, before WebView2's next frame (black without a brush).
+    private def fill_window(colorref : UInt32)
       brush = Gdi32.CreateSolidBrush(colorref)
       if brush.null?
         Log.warn { "can't create the window background brush" }
         return
       end
 
-      widget = @view.widget
       # GDI handles are sign extended 32 bit values, the address can be above Int64::MAX
-      {@handle, widget}.each do |hwnd|
-        User32.SetClassLongPtrW(hwnd, User32::GCLP_HBRBACKGROUND, brush.address.to_i64!) unless hwnd.null?
-      end
+      User32.SetClassLongPtrW(@handle, User32::GCLP_HBRBACKGROUND, brush.address.to_i64!)
 
       # only now that no class uses it anymore
       Gdi32.DeleteObject(@background_brush) unless @background_brush.null?
@@ -75,11 +74,30 @@ module RadbasView
       @frameless = true
       subclass
 
+      before = client_size
       # force WM_NCCALCSIZE so the caption disappears right away
       User32.SetWindowPos(
         @handle, Pointer(Void).null, 0, 0, 0, 0,
         User32::SWP_FRAMECHANGED | User32::SWP_NOMOVE | User32::SWP_NOSIZE | User32::SWP_NOZORDER
       )
+      return unless User32.IsWindowVisible(@handle) == 0
+
+      # before it's shown: the caption area went to the page, shrink the window
+      # by as much, so the page keeps the size `WebView#size=` gave it
+      after = client_size
+      window = User32::RECT.new
+      User32.GetWindowRect(@handle, pointerof(window))
+      User32.SetWindowPos(
+        @handle, Pointer(Void).null, 0, 0,
+        (window.right - window.left) - (after[0] - before[0]), (window.bottom - window.top) - (after[1] - before[1]),
+        User32::SWP_NOMOVE | User32::SWP_NOZORDER | User32::SWP_NOACTIVATE
+      )
+    end
+
+    private def client_size : {Int32, Int32}
+      rect = User32::RECT.new
+      User32.GetClientRect(@handle, pointerof(rect))
+      {rect.right, rect.bottom}
     end
 
     def drag
@@ -165,7 +183,7 @@ module RadbasView
 
     # Creates and shows the dialog (a nested message loop, owned by the window),
     # yields it if the user picked something. COM is already initialized on the
-    # UI thread by webview.
+    # UI thread by `WebView`.
     private def with_file_dialog(clsid : LibCom::GUID, iid : LibCom::GUID, options : DialogOptions,
                                  flags : UInt32, save : Bool, &)
       dialog = Pointer(Void).null
@@ -242,14 +260,21 @@ module RadbasView
       "#{r.left} #{r.top} #{r.right} #{r.bottom} #{maximized ? 1 : 0}"
     end
 
-    # SetWindowPlacement moves the window back onto a monitor if it's off screen
+    # SetWindowPlacement moves the window back onto a monitor if it's off screen.
+    # A hidden window stays hidden, `WebView#show` maximizes it if needed.
     def placement=(value : String)
       left, top, right, bottom, maximized = value.split.map(&.to_i)
+      hidden = User32.IsWindowVisible(@handle) == 0
       wp = User32::WINDOWPLACEMENT.new
       wp.length = sizeof(User32::WINDOWPLACEMENT)
-      wp.show_cmd = (maximized == 1 ? User32::SW_MAXIMIZE : User32::SW_SHOWNORMAL).to_u32
+      wp.show_cmd = (hidden ? User32::SW_HIDE : maximized == 1 ? User32::SW_MAXIMIZE : User32::SW_SHOWNORMAL).to_u32
       wp.normal_position = User32::RECT.new(left: left, top: top, right: right, bottom: bottom)
       User32.SetWindowPlacement(@handle, pointerof(wp))
+      # Moving onto a monitor with another DPI sends WM_DPICHANGED, which
+      # scales the size that was already right for that monitor. Now the window
+      # is there, so the second time it stays as saved.
+      User32.SetWindowPlacement(@handle, pointerof(wp))
+      @view.show_maximized = maximized == 1 if hidden
     end
 
     def hook_close
@@ -259,34 +284,18 @@ module RadbasView
     # WebView2 zooms on Ctrl + wheel, Ctrl +/-/0 and pinch on its own, also
     # before the page's script runs
     def disable_zoom
-      return if @browser.null?
-      unless settings = webview_settings
-        Log.warn { "can't get the WebView2 settings, zoom stays enabled" }
-        return
+      @view.with_settings do |settings|
+        result = Com.call(Int32, settings, WebView2::SETTINGS_PUT_IS_ZOOM_CONTROL_ENABLED, 0)
+        Log.warn { "can't disable WebView2 zoom (0x%08X)" % result.to_u32! } unless result == Com::S_OK
+
+        if settings5 = Com.query(settings, WebView2::IID_SETTINGS5)
+          result = Com.call(Int32, settings5, WebView2::SETTINGS5_PUT_IS_PINCH_ZOOM_ENABLED, 0)
+          Com.release(settings5)
+          Log.warn { "can't disable WebView2 pinch zoom (0x%08X)" % result.to_u32! } unless result == Com::S_OK
+        else
+          Log.warn { "WebView2 runtime has no ICoreWebView2Settings5, can't disable pinch zoom" }
+        end
       end
-
-      result = Com.call(Int32, settings, WebView2::SETTINGS_PUT_IS_ZOOM_CONTROL_ENABLED, 0)
-      Log.warn { "can't disable WebView2 zoom (0x%08X)" % result.to_u32! } unless result == Com::S_OK
-
-      if settings5 = Com.query(settings, WebView2::IID_SETTINGS5)
-        result = Com.call(Int32, settings5, WebView2::SETTINGS5_PUT_IS_PINCH_ZOOM_ENABLED, 0)
-        Com.release(settings5)
-        Log.warn { "can't disable WebView2 pinch zoom (0x%08X)" % result.to_u32! } unless result == Com::S_OK
-      else
-        Log.warn { "WebView2 runtime has no ICoreWebView2Settings5, can't disable pinch zoom" }
-      end
-      Com.release(settings)
-    end
-
-    # ICoreWebView2Settings of the web view, has to be released
-    private def webview_settings : Void*?
-      core = Pointer(Void).null
-      result = Com.call(Int32, @browser, WebView2::CONTROLLER_GET_CORE_WEBVIEW2, pointerof(core))
-      return if result != Com::S_OK || core.null?
-      settings = Pointer(Void).null
-      result = Com.call(Int32, core, WebView2::WEBVIEW_GET_SETTINGS, pointerof(settings))
-      Com.release(core)
-      settings if result == Com::S_OK && !settings.null?
     end
 
     def install_menu(app_name : String)

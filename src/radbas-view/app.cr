@@ -112,7 +112,7 @@ module RadbasView
     private def open_window : Nil
       NativeWindow.app_id = @info.id
 
-      view = WebView.new(@info.name, @debug)
+      view = WebView.new(@info.name, @debug, state_dir / "WebView2")
       begin
         view.min_size = @min_size
         window = NativeWindow.new(view)
@@ -171,10 +171,6 @@ module RadbasView
     private def fail(ex : Exception, log_file : Path?) : NoReturn
       Log.fatal(exception: ex) { "failed" } rescue nil
       message = ex.message || ex.class.name
-      {% if flag?(:windows) %}
-        # the web view can't tell, it fails to create the window
-        message += "\n\nIs the Microsoft Edge WebView2 Runtime installed?" if ex.is_a?(WebView::Error)
-      {% end %}
       message += "\n\nLog: #{log_file}" if log_file
       NativeWindow.alert("#{@info.name} failed to start", message) rescue nil
       exit 1

@@ -34,7 +34,7 @@ if not defined APP_ID (
 for /f %%v in ('shards version') do set VERSION=%%v
 if not defined VERSION goto :error
 
-if not exist lib\webview (
+if not exist lib\radbas-view (
   echo run 'shards install' first
   exit /b 1
 )
@@ -61,9 +61,6 @@ if errorlevel 1 (
 )
 
 call crystal build --release --link-flags "/SUBSYSTEM:WINDOWS%RES%" src\main.cr -o build\%APP_ID%.exe || goto :error
-
-rem a dynamically linked webview needs webview.dll next to the exe
-if defined WEBVIEW_DLL copy /y "%WEBVIEW_DLL%" build\ >nul || goto :error
 
 echo built build\%APP_ID%.exe
 exit /b 0

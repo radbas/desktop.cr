@@ -87,7 +87,7 @@ module RadbasView
     @destroy_handler : LibC::ULong = 0
     @files = {} of String => String
 
-    def initialize(title : String, debug : Bool)
+    def initialize(title : String, debug : Bool, data_dir : Path)
       raise Error.new("GTK can't be initialized (no display?)") if LibWebKit.gtk_init_check(nil, nil) == 0
       WebView.avoid_dmabuf_bug
 

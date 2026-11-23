@@ -256,28 +256,10 @@ which is enough to run it locally. Distributing it needs a Developer ID certific
 
 ### Windows
 
-Build webview with cmake:
+Nothing to build besides the app: the web view talks to the Microsoft Edge WebView2 Runtime directly (no
+`WebView2Loader.dll` or webview library needed; if a `WebView2Loader.dll` is next to the exe, it is used instead).
 
 ```bat
-set PATH=C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%PATH%
-
-# config
-cmake -B build -A x64 -DWEBVIEW_BUILD_SHARED_LIBRARY=ON
-
-# build
-cmake --build build --config Release
-```
-
-copy webview\build\core\Release\webview.lib to <your crystal installation>\lib
-copy webview\build\core\Release\webview.dll to directory with your program
-
-You can also use webview_static.lib
-copy webview\build\core\Release\webview_static.lib to <your crystal installation>\lib
-
-change in shard naqvis/webview `@[Link("webview_static")]` in webview/src/lib.cr
-
-```bat
-set WEBVIEW_DLL=C:\path\to\webview.dll   :: optional, copied next to the exe
 bin\radbas-view.bat build                :: -> build\<id>.exe
 ```
 
@@ -298,6 +280,7 @@ Logs and the window placement go to `$XDG_STATE_HOME/<id>` (`~/.local/state/<id>
   Windows release builds.
 - `window`: size, position and maximized state, restored on start. Wayland doesn't let apps place windows, so only
   the size is restored there.
+- `WebView2` (Windows): the web view's profile (cache, localStorage).
 
 On macOS, uncaught errors in the page show up only as "Script error." for now: the page loaded through the webview
 shard has an opaque origin, and WebKit hides the details. Rejections and `console.error` are logged in full.

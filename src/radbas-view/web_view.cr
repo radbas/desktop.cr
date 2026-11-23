@@ -10,9 +10,10 @@ module RadbasView
   # (installed by `BRIDGE` before any page script) posts a string, which
   # arrives in the `on_message` block; `eval` answers.
   #
-  # Platform files implement `initialize(title, debug)`, the getters, `wake`
-  # (make the UI thread call `drain` soon, from any thread) and everything
-  # marked "platform" below.
+  # Platform files implement `initialize(title, debug, data_dir)`, the
+  # getters, `wake` (make the UI thread call `drain` soon, from any thread)
+  # and everything marked "platform" below. *data_dir* is where the web view
+  # may keep its profile (only WebView2 uses it).
   class WebView
     class Error < Exception
     end
@@ -133,9 +134,11 @@ module RadbasView
   end
 end
 
-# the platforms not ported yet still run on the webview shard;
-# `-Dwebview_shard` forces it on Linux too, to test that path
-{% if flag?(:linux) && !flag?(:webview_shard) %}
+# macOS still runs on the webview shard; `-Dwebview_shard` forces it on
+# Linux too, to test that path
+{% if flag?(:windows) %}
+  require "./web_view/win32"
+{% elsif flag?(:linux) && !flag?(:webview_shard) %}
   require "./web_view/gtk"
 {% else %}
   require "./web_view/shard"

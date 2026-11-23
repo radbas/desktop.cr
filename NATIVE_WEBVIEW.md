@@ -51,7 +51,7 @@ channel, so:
 | size via one call with hints (`NONE`/`MIN`/`MAX`/`FIXED`) | `min_size=` and `size=` | clearer, no hint juggling |
 | Windows: top-level + extra host child window (needed for embedding) + message window; `GWLP_WNDPROC` swapping on teardown | top-level hosts WebView2 directly + message-only window for dispatch | one window and one background brush less (drops `fill_host_windows`) |
 | Windows: user data in `%APPDATA%\<exe name>` (roaming profile) | `AppDirs.state(id) / "WebView2"` (`%LOCALAPPDATA%`) | caches don't belong in the roaming profile; same place as logs |
-| Windows: default loader is a reimplementation calling the undocumented `CreateWebViewEnvironmentWithOptionsInternal` | prefer Microsoft's `WebView2LoaderStatic.lib` (official, pinned version), decide in phase 4 | documented API |
+| Windows: default loader is a reimplementation calling the undocumented `CreateWebViewEnvironmentWithOptionsInternal` | same (ported), but Microsoft's `WebView2Loader.dll` next to the exe wins | no 11 MB static lib per architecture; see decisions log |
 | GTK: run loop is a hand-rolled `while (!stop) g_main_context_iteration` | `GMainLoop` (`g_main_loop_run` / `g_main_loop_quit`) | standard API, same behaviour |
 | errors mostly swallowed (HRESULTs unchecked, GTK init failure as generic error) | creation failures raise `WebView::Error` with the step and code; later failures are logged as warnings | `App#fail` can show something useful |
 
@@ -224,7 +224,7 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
   show, drop the "after `Webview#size`" ordering. `bin/radbas-view`: drop the `ar rcs ...libwebview.o.a` step
 - verify on arm64 (x86_64 too if available): spec, "Verification", Cmd+Q, Dock "Quit", app bundle and plain binary
 
-### [ ] Phase 4: Windows (Win32 + WebView2) — on the Windows machine
+### [x] Phase 4: Windows (Win32 + WebView2) — on the Windows machine
 `src/radbas-view/web_view/win32.cr`, extending `win32_lib.cr` (`LibWin32`, `LibCom`, `Com`, `WebView2`).
 - process: `CoInitializeEx(nil, COINIT_APARTMENTTHREADED)`; DPI awareness with upstream `dpi.hh` fallbacks
   (`SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` → `SetProcessDpiAwareness` → `SetProcessDPIAware`,
@@ -293,6 +293,8 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
   - close button, Alt+F4 / Cmd+Q: placement saved, exit code 0
   - zoom (Ctrl + wheel, Ctrl +/-, pinch) disabled
   - dev tools in debug builds only
+  - Windows: end the WebView2 browser process (`msedgewebview2.exe` without `--type=`) in Task Manager: error
+    dialog, the placement saved, exit 0; end the `--type=renderer` process: the page loads again
 
 ## Decisions log
 (append: date, platform, decision, reason)
@@ -314,3 +316,45 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
   while testing: under `set_html` the page's origin is `null`, localStorage throws `SecurityError` and WebKit
   reports uncaught errors as "Script error."; served from `radbas://app/` on Linux it has a secure origin,
   localStorage works and errors keep their message. The bootstrap stays only for the shard path.
+- 2026-11-23, Windows: loader ported from upstream `loader.hh` (`web_view/win32_loader.cr`): registry lookup of the
+  stable runtime (HKLM, then HKCU, 32 bit view), `EBWebView\<arch>\EmbeddedBrowserWebView.dll`,
+  `CreateWebViewEnvironmentWithOptionsInternal`. `WebView2LoaderStatic.lib` (NuGet 1.0.4314.35, BSD) links and works,
+  but is 11 MB per architecture (7 MB without debug info), too much to vendor, and fetching it at install time
+  wasn't wanted. Escape hatch if Microsoft changes the internal export: a `WebView2Loader.dll` in the exe's folder
+  (`LOAD_LIBRARY_SEARCH_APPLICATION_DIR` only, not PATH) is used instead.
+- 2026-11-23, Windows: no retries on environment / controller failure (upstream retries 60 x 200 ms); a failure
+  raises `WebView::Error` with the HRESULT, `ERROR_INVALID_STATE` gets a hint about the shared user data folder.
+  `App#fail` no longer appends its "Is the WebView2 Runtime installed?" hint, the loader's message says so itself.
+- 2026-11-23, Windows: DPI awareness via `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` linked directly,
+  no fallbacks (needs Windows 10 1703; `GetDpiForWindow` already needed 1607, the WebView2 Runtime needs 10 anyway).
+  `WM_DPICHANGED` applies the suggested rect. `NativeWindow#placement=` calls `SetWindowPlacement` twice, so a
+  placement on a monitor with another DPI isn't scaled a second time by `WM_DPICHANGED`.
+- 2026-11-23, Windows: `size=` / `min_size=` are CSS pixels, scaled by the window's DPI, plus the measured frame
+  (window minus client rect, so frameless counts). The frame is measured only in the restored state (`WM_SIZE`
+  `SIZE_RESTORED`, `size=`, `min_size=`), never in `WM_GETMINMAXINFO`: during a restore from maximized that arrives
+  with the maximized frame and made the window 12 px taller each time. `frameless!` on the hidden window shrinks it by
+  the caption, so the page keeps the size `size=` gave it (webview left it 1 caption taller).
+- 2026-11-23, Windows: `placement=` on the hidden window uses `SW_HIDE` and tells `WebView#show` to maximize
+  (`show_maximized`), so the window first appears in `show`, already placed and maximized.
+- 2026-11-23, Windows: COM handlers are one generic `Com.callback(iid) { |a, b| }` (IUnknown + `Invoke(a, b)`):
+  allocated with `GC.malloc`, kept in a class-level set until the last `Release` (Crystal binds no
+  `GC_malloc_uncollectable`). `put_Bounds(RECT)` passes the 16 byte struct as a pointer on x64 and as two registers on
+  arm64 (procs don't get C ABI struct lowering).
+- 2026-11-23, Windows: the page comes from `https://radbas.localhost/` via `WebResourceRequested`, with
+  `Cache-Control: no-store` (WebView2 may cache intercepted responses). Page messages are accepted only from that
+  origin: any page the web view navigates to has `chrome.webview.postMessage`. (GTK has no such check yet.)
+- 2026-11-23, Windows: dark caption (`DWMWA_USE_IMMERSIVE_DARK_MODE`) follows the app color's luminance, not the
+  system theme like upstream's `theme.hh`: the caption color is the app color on Windows 11 anyway.
+- 2026-11-23, Windows: `-Dwebview_shard` is Linux only now; the Win32 `NativeWindow` no longer has a fallback for
+  webview's extra host window.
+- 2026-11-23, Windows: verified on Windows 11 (runtime 157, 175 %, one monitor): smoke test (debug and release),
+  specs, template in debug and release: first frame in the app color, frameless from the start, maximize / restore,
+  placement round trip incl. maximized, first run size, close request saves the placement and exits 0. Not verified
+  yet: missing runtime, a second monitor with another DPI, arm64, dialogs and keyboard (Alt+F4) by hand.
+- 2026-11-23, Windows: `add_ProcessFailed` is handled. Found while testing: the RivaTuner Statistics Server overlay
+  (`RTSSHooks64.dll`, MSI Afterburner) injects into `msedgewebview2.exe` and crashed the browser process (Crashpad
+  dumps in `<state>\WebView2\EBWebView\Crashpad\reports`). That left the frameless window empty, with no way to close
+  it. Now a browser process exit logs the exit code, shows an error dialog and posts `WM_CLOSE` (so `quit` saves the
+  placement); a main frame renderer exit reloads the page, unless the last reload was less than 10 s ago; other
+  kinds are only logged. Slots and IIDs checked against WebView2.h of SDK 1.0.4314.35. Unused Win32 bindings
+  (leftovers from fixing up webview's windows) were removed from `win32_lib.cr`.
