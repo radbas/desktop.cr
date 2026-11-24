@@ -136,9 +136,13 @@ module RadbasView
       call(UInt32, obj, 2)
     end
 
-    # FAILED(hr) raises
+    # a failed COM call, see `check`
+    class Error < Exception
+    end
+
+    # FAILED(hr) raises `Error`
     def self.check(result : Int32, action : String) : Nil
-      raise "can't #{action} (0x%08X)" % result.to_u32! if result < 0
+      raise Error.new("can't #{action} (0x%08X)" % result.to_u32!) if result < 0
     end
 
     # "DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7" as in the headers

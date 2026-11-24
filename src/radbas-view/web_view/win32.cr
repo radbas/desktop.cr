@@ -64,9 +64,13 @@ module RadbasView
         User32::HWND_MESSAGE, nil, instance, self.as(Void*))
       raise Error.new("can't create the message window (error #{Kernel32.GetLastError})") if @message_window.null?
 
-      create_browser(state_dir / "WebView2")
-      configure(debug)
-      add_init_script(WebView.bridge(POST, ORIGIN, enable_shared_buffers))
+      begin
+        create_browser(state_dir / "WebView2")
+        configure(debug)
+        add_init_script(WebView.bridge(POST, ORIGIN, enable_shared_buffers))
+      rescue ex : Com::Error
+        raise Error.new(ex.message, cause: ex)
+      end
     end
 
     # Per monitor v2: the window gets WM_DPICHANGED and scales itself,
@@ -382,28 +386,34 @@ module RadbasView
       end
     end
 
-    # a request to `ORIGIN`: answered right away, or deferred until
-    # `complete` if it's a call
+    # a request to `ORIGIN`: a file is answered right away; a call is
+    # deferred before `answer` hands it on, so `complete` always finds the
+    # deferral, however soon the call is answered
     private def respond(args : Void*) : Nil
       request = Pointer(Void).null
       return unless Com.call(Int32, args, WebView2::RESOURCE_ARGS_GET_REQUEST, pointerof(request)) == Com::S_OK
-      resource = begin
+      begin
         uri = com_string(request, WebView2::REQUEST_GET_URI)
         method = com_string(request, WebView2::REQUEST_GET_METHOD) || "GET"
-        answer(uri.try { |value| URI.parse(value).path } || "", method, args) do
+        path = uri.try { |value| URI.parse(value).path } || ""
+        call = WebView.ipc?(path)
+        defer(args) if call
+        resource = answer(path, method, args) do
           {com_string(@core, WebView2::WEBVIEW_GET_SOURCE), request_header(request, "Content-Type"), request_body(request)}
         end
       ensure
         Com.release(request)
       end
-      if resource
-        put_response(args, resource)
-      else
-        deferral = Pointer(Void).null
-        Com.check(Com.call(Int32, args, WebView2::RESOURCE_ARGS_GET_DEFERRAL, pointerof(deferral)), "defer a call")
-        Com.add_ref(args)
-        @deferrals[args] = deferral
-      end
+      return unless resource
+      call ? complete(args, resource) : put_response(args, resource)
+    end
+
+    # keeps *args* (referenced) until `complete`
+    private def defer(args : Void*) : Nil
+      deferral = Pointer(Void).null
+      Com.check(Com.call(Int32, args, WebView2::RESOURCE_ARGS_GET_DEFERRAL, pointerof(deferral)), "defer a call")
+      Com.add_ref(args)
+      @deferrals[args] = deferral
     end
 
     private def request_header(request : Void*, name : String) : String?
