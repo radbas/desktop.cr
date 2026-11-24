@@ -170,11 +170,12 @@ module RadbasView
       LibGtk.g_signal_handler_disconnect(@window, @delete_handler)
       LibGtk.gtk_widget_destroy(@window)
       LibGtk.g_object_unref(@manager)
-      LibGtk.g_main_loop_unref(@loop)
-      # lets GTK actually close the window before the process goes on
+      # lets GTK actually close the window before the process goes on; runs
+      # what's still dispatched too (a `terminate` uses the loop)
       while LibGtk.g_main_context_pending(nil) != 0
         LibGtk.g_main_context_iteration(nil, 0)
       end
+      LibGtk.g_main_loop_unref(@loop)
     end
 
     # self lives as long as the window, and with it the idle source
