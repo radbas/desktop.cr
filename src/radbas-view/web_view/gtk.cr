@@ -189,11 +189,12 @@ module RadbasView
       response = LibWebKit.webkit_uri_scheme_response_new(stream, body.size)
       LibWebKit.webkit_uri_scheme_response_set_status(response, resource.status, nil)
       LibWebKit.webkit_uri_scheme_response_set_content_type(response, resource.type)
-      if extra = resource.headers
-        headers = LibSoup.soup_message_headers_new(LibSoup::MESSAGE_HEADERS_RESPONSE)
-        extra.each { |name, value| LibSoup.soup_message_headers_append(headers, name, value) }
-        LibWebKit.webkit_uri_scheme_response_set_http_headers(response, headers)
-      end
+      # the content type above is only the response's MIME type: `fetch`
+      # sees the header fields alone, and the bridge reads `Content-Type`
+      headers = LibSoup.soup_message_headers_new(LibSoup::MESSAGE_HEADERS_RESPONSE)
+      LibSoup.soup_message_headers_append(headers, "Content-Type", resource.type)
+      resource.headers.try &.each { |name, value| LibSoup.soup_message_headers_append(headers, name, value) }
+      LibWebKit.webkit_uri_scheme_response_set_http_headers(response, headers)
       LibWebKit.webkit_uri_scheme_request_finish_with_response(request, response)
       LibGtk.g_object_unref(response)
       LibGtk.g_object_unref(stream)
