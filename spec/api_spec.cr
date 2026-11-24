@@ -32,4 +32,67 @@ describe Api do
       Api.reply_script(4, result).should eq(%(typeof __reply === 'function' && __reply(4, {"text":"a \\"b\\" </script>"})))
     end
   end
+
+  describe ".message_script" do
+    it "passes topic and payload as JS literals" do
+      Api.message_script("tick", {n: 1}).should eq(%(typeof __message === 'function' && __message("tick", {"n":1})))
+    end
+  end
+
+  describe ".batch_script" do
+    it "runs each script on its own, in order" do
+      Api.batch_script(["a()", "b()"]).should eq(<<-JS)
+        try { a(); } catch (e) { setTimeout(() => { throw e; }); }
+        try { b(); } catch (e) { setTimeout(() => { throw e; }); }
+
+        JS
+    end
+  end
+end
+
+describe Api::Outbox do
+  it "asks for a flush only for the first script since the last take" do
+    outbox = Api::Outbox.new
+    wakes = 0
+    outbox.push("a") { wakes += 1 }
+    outbox.push("b") { wakes += 1 }
+    wakes.should eq(1)
+    outbox.take.should eq(["a", "b"])
+    outbox.take.should be_empty
+    outbox.push("c") { wakes += 1 }
+    wakes.should eq(2)
+  end
+
+  it "drops everything once closed" do
+    outbox = Api::Outbox.new
+    outbox.push("a") { }
+    outbox.close
+    outbox.closed?.should be_true
+    outbox.take.should be_empty
+    woken = false
+    outbox.push("b") { woken = true }
+    woken.should be_false
+    outbox.take.should be_empty
+  end
+
+  it "loses nothing pushed from several threads" do
+    outbox = Api::Outbox.new
+    wakes = Atomic(Int32).new(0)
+    context = Fiber::ExecutionContext::Parallel.new("outbox-spec", 4)
+    done = Channel(Nil).new
+    4.times do |thread|
+      context.spawn do
+        250.times { |i| outbox.push("#{thread}:#{i}") { wakes.add(1) } }
+        done.send(nil)
+      end
+    end
+    4.times { done.receive }
+    taken = outbox.take
+    taken.size.should eq(1000)
+    4.times do |thread|
+      mine = taken.select(&.starts_with?("#{thread}:"))
+      mine.should eq((0...250).map { |i| "#{thread}:#{i}" })
+    end
+    wakes.get.should eq(1)
+  end
 end

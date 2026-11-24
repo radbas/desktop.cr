@@ -33,6 +33,62 @@ APP_JS = <<-JS
     });
     await __call('publish', null);
     out.message = await message;
+
+    // a handler's publish arrives before its reply
+    const order = [];
+    window.__message = topic => order.push(topic);
+    await __call('publish', null);
+    order.push('reply');
+    out.order = order;
+
+    // bursts: parallel calls, many publishes from one handler
+    let count = 0;
+    window.__message = () => { count++; };
+    const echoes = await Promise.all(Array.from({ length: 100 }, (_, i) => __call('echo', i)));
+    const works = await Promise.all(Array.from({ length: 100 }, (_, i) => __call('work', i)));
+    await __call('burst', 20);
+    out.burst = [echoes.every((v, i) => v === i), works.every((v, i) => v === i), count];
+
+    // a subscriber that throws doesn't stop the rest of the batch, its error is reported
+    count = 0;
+    const thrown = new Promise((resolve) => {
+      window.addEventListener('error', (e) => {
+        e.preventDefault();
+        resolve(e.message.includes('subscriber'));
+      }, { once: true });
+    });
+    window.__message = (topic) => {
+      if (topic === 'bad') {
+        throw new Error('subscriber');
+      }
+      count++;
+    };
+    await __call('bad_publish', null);
+    out.isolated = [count, await thrown];
+
+    // printed, not checked
+    let start = performance.now();
+    for (let i = 0; i < 1000; i++) {
+      await __call('echo', i);
+    }
+    const sequential = performance.now() - start;
+    start = performance.now();
+    await Promise.all(Array.from({ length: 1000 }, (_, i) => __call('work', i)));
+    const parallel = performance.now() - start;
+    start = performance.now();
+    count = 0;
+    const all = new Promise((resolve) => {
+      window.__message = () => {
+        if (++count === 10000) {
+          resolve();
+        }
+      };
+    });
+    await __call('burst', 10000);
+    await all;
+    const publish = performance.now() - start;
+    out.timing = { sequential1000Sync: Math.round(sequential), parallel1000Async: Math.round(parallel),
+      publish10000: Math.round(publish) };
   }
   catch (err) {
     out.exception = String(err);
@@ -84,7 +140,10 @@ EXPECTED = JSON.parse(<<-JSON)
     "missing": {"error": true, "message": "handler for 'nope' not found"},
     "parallel": [20, 11, 24],
     "globals": [true, "string"],
-    "message": ["tick", {"n": 1}]
+    "message": ["tick", {"n": 1}],
+    "order": ["tick", "reply"],
+    "burst": [true, true, 20],
+    "isolated": [2, true]
   }
   JSON
 
@@ -106,12 +165,21 @@ app.handle("slow", mode: :async) do |payload|
   sleep 50.milliseconds
   JSON::Any.new(payload.as_i64 * 2)
 end
+app.handle("work", mode: :async) { |payload| payload }
 app.handle("fail") { |_payload| raise RadbasView::ApiError.new("nope") }
 
 result = nil
 app.on_start do |api|
   api.handle("publish") do |_payload|
     api.publish("tick", {n: 1})
+    JSON::Any.new(nil)
+  end
+  api.handle("burst") do |payload|
+    payload.as_i.times { |i| api.publish("burst", i) }
+    JSON::Any.new(nil)
+  end
+  api.handle("bad_publish") do |_payload|
+    {"ok", "bad", "ok"}.each { |topic| api.publish(topic, nil) }
     JSON::Any.new(nil)
   end
   api.handle("done") do |payload|
@@ -129,7 +197,7 @@ end
 
 app.run
 
-checked = result.try(&.as_h.reject("env"))
+checked = result.try(&.as_h.reject("env", "timing"))
 puts result.to_json
 if checked == EXPECTED.as_h
   puts "OK"
