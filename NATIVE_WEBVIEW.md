@@ -54,6 +54,13 @@ log). macOS was checked again after that; Linux and Windows only compile.
   - [x] drag, maximize / restore (button, Option + green button, double click on the title bar)
   - [x] dialogs, inspector docking, no white flash
   - [ ] x86_64 (only cross-compiled, uses the `objc_msgSend_stret` alias)
+- **Fetch calls** (2026-11-24, checked on macOS only, see the log): on Windows and Linux
+  - [ ] `crystal run spec/manual/bridge_smoke.cr` and `-- --post` print `OK`
+  - [ ] `crystal run --release spec/manual/bridge_bench.cr`: numbers into the log, bytes cases in single-digit ms
+  - [ ] Windows: a large call gets its `X-Radbas-Batch` header
+  - [ ] Linux: WebKitGTK < 2.40 (no `webkit_uri_scheme_request_get_http_body`) falls back to posting,
+    `window.__radbasIpc` is false
+  - [ ] a reload (F5) while a large async call runs: no crash, the new page's calls work
 - **Linux** (last run before the close request / background / zoom move):
   - [ ] smoke test, template: close button and Alt+F4 (`delete-event` is now connected by `WebView`),
     background color, touchpad pinch doesn't zoom
@@ -197,3 +204,36 @@ log). macOS was checked again after that; Linux and Windows only compile.
 - 2026-11-24, all: `RadbasView.ui_thread` is set when `ui_thread.cr` loads (the main thread, before the app's code),
   not in `App#run`, which now raises when called elsewhere. The `Fiber.syscall` override stays: it's about Crystal's
   execution contexts, not the web view (the UI fiber has native frames on its stack and must not move threads).
+- 2026-11-24, all: `spec/manual/bridge_bench.cr` measures the bridge (run it with `--release`). Baseline on macOS
+  (arm64, postMessage + `eval`, best of 5): 10k sequential sync calls 612 ms, 10k concurrent async calls 116 ms,
+  6.5 MB JSON to Crystal 43 ms and back 830 ms, 10 MB bytes as base64 to Crystal 131 ms and back 32 ms,
+  10k publishes 21 ms, first call 265 ms after start. The sequential case varies by ~20 % between runs.
+- 2026-11-24, all: replies and `publish` payloads from 1 KB on go as `JSON.parse('<json>')` (`Api.js_value`)
+  instead of a JS literal: the web view parses a large object literal as source code. 6.5 MB of JSON back to the
+  page: 830 → 42 ms. Below 1 KB the literal stays, it is a bit faster (10k publishes 21 ms, 25 ms with
+  `JSON.parse`).
+- 2026-11-24, all: calls can use `fetch` to `<origin>/__ipc/<action>` (the custom scheme on Linux and macOS,
+  `WebResourceRequested` on Windows), the payload as the body, raw bytes or JSON, answered later through
+  `WebView#finish` (WebKitGTK keeps a ref on the request, WKWebView retains the task, WebView2 takes a deferral).
+  Measured on macOS, setup excluded: a small call 63 µs posted / 110 µs fetched (12 / 28 µs concurrent), 6.5 MB of
+  JSON up 84 / 45 ms and down 36 / 33 ms, 10 MB of bytes up 87 / 2 ms and down 36 / 2 ms (posted as base64). So
+  the bridge picks per call: small JSON is posted, bytes and JSON from 64 KB are fetched. A posted call's binary
+  result waits in `Api::Stash` and the page fetches it (`__result`, one extra round trip), dropped after a minute
+  if the page never does. Pages from elsewhere (`RADBAS_VIEW_DEV_URL`) and WebKitGTK < 2.40 (no request bodies)
+  post everything, bytes as base64.
+- 2026-11-24, all: fetch replies aren't ordered with the outbox `eval`s. Each batch ends with `__batch(n)`; a
+  fetch reply names the newest batch if one opened after its call came in or was open then (`Outbox#mark`,
+  `#since`), and the page waits for it. Older batches are never named: they may have gone to the page before a
+  reload. Keeps "a handler's publishes arrive before its result" on both ways.
+- 2026-11-24, all: a call is accepted from the main frame's URL, the same rule as for posted messages (macOS has
+  no `Origin` header on custom scheme requests anyway): the task's `mainDocumentURL`, WebView2's `Source`,
+  WebKitGTK's view URI. `answer` never completes a call itself, so every backend defers the same way. No `Blob`
+  payloads: WKWebView drops `Blob` bodies of custom scheme requests, and working around it in the shared bridge
+  wasn't wanted; the page passes `await blob.arrayBuffer()`.
+- 2026-11-24, all: typed handlers, `handle(name, type) { |value| ... }`: the payload is parsed straight into the
+  type (no `JSON::Any` tree), `Bytes` passes through both ways. `JSON::Any` handlers keep working. Posted payloads
+  stay JSON text (`PullParser#read_raw`) until the handler's type parses them. The Vite plugin keeps `'self'` in
+  `connect-src`, a page that can't fetch its own origin couldn't make large calls.
+- 2026-11-24, all: benchmark after the change (macOS, best of 5, setup excluded, typed handlers): 10k sequential
+  sync calls 709 ms (noise range 610-750), 10k concurrent async 112 ms, 6.5 MB JSON to / from Crystal 43 / 39 ms,
+  10 MB bytes to / from Crystal 2 / 3 ms, 10k publishes 22 ms.

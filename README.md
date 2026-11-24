@@ -6,7 +6,7 @@ Crystal >= 1.22.
 
 System requirements of a built app:
 
-- Linux: GTK 3 and WebKitGTK 4.1 (`webkit2gtk-4.1`)
+- Linux: GTK 3 and WebKitGTK 4.1 (`webkit2gtk-4.1`); before WebKitGTK 2.40 every call is posted (bytes as base64)
 - macOS: macOS 11 or later (WKWebView is part of the system)
 - Windows: Windows 10 1703 or later and the Microsoft Edge WebView2 Runtime (preinstalled on Windows 11)
 
@@ -45,8 +45,9 @@ app = RadbasView::App.new(
   icon: {{ read_file("#{__DIR__}/assets/app.png") }}.to_slice,
 )
 
-app.handle("greet") { |payload| JSON::Any.new("hello #{payload.as_s}") }   # sync
-app.handle("slow", SlowHandler.new, mode: :async)                           # async
+app.handle("greet", String) { |name| "hello #{name}" }      # sync, payload parsed as a String
+app.handle("thumbnail", Bytes, mode: :async) { |png| ... }  # async, raw bytes in (and out)
+app.handle("slow", SlowHandler.new, mode: :async)           # JSON::Any in and out
 app.on_start { |api, window| ... }  # UI thread, once the window exists
 app.run                             # blocks until the app quits
 ```
@@ -58,11 +59,29 @@ missing or unknown, or the id isn't usable as a file name. The file has one `KEY
 
 `App#run` sets up logging, creates the window, restores its placement, registers the built-in handlers and yours,
 and runs the page. If startup fails, the error is logged and shown in a native dialog, and the process exits with 1.
-`debug:` (default: on unless built with `--release`) enables the dev tools and debug logging.
+`debug:` (default: on unless built with `--release`) enables the dev tools and debug logging. `workers:` (default 4)
+is the number of threads for async handlers.
 
 ### Handlers
 
-A handler is an `ApiHandler` (`def call(payload : JSON::Any) : JSON::Any`) or a block / `Proc(JSON::Any, JSON::Any)`.
+A handler is a block for a payload type, an `ApiHandler` (`def call(payload : JSON::Any) : JSON::Any`) or a block /
+`Proc(JSON::Any, JSON::Any)`.
+
+With a type, `handle(name, type) { |value| ... }`, the payload is parsed straight into it (`type.from_json`: `String`,
+`Int32`, `Array(Float64)`, a `JSON::Serializable` record, ...) and the result goes back with `to_json`. A payload that
+doesn't fit is answered with an `ApiError` before the block runs. `Bytes` is binary both ways: the block gets the
+bytes the page sent (an `ArrayBuffer` or typed array), and returning `Bytes` resolves the page's call to an
+`ArrayBuffer`. Neither is converted to base64 or JSON, see [Wire format](#wire-format).
+
+```crystal
+record Point, x : Float64, y : Float64 do
+  include JSON::Serializable
+end
+
+app.handle("length", Point) { |point| Math.sqrt(point.x ** 2 + point.y ** 2) }
+app.handle("read", String, mode: :async) { |path| File.read(path).to_slice }  # an ArrayBuffer in the page
+```
+
 `mode:` (a `RadbasView::HandlerMode`) sets where it runs:
 
 - **sync** (default): runs on the UI thread, in the order the calls arrived, and blocks the UI while running. Keep it
@@ -109,6 +128,7 @@ installDefaults(); // once at startup, see below
 await win.minmax();
 const stop = onWindowState(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
 const name = await call<string>('greet', 'you'); // rejects with ApiError
+const png = await call<ArrayBuffer>('thumbnail', await file.arrayBuffer()); // bytes both ways, no base64
 onTopic<string>('time', t => console.log(t)); // api.publish("time", ...), returns the unsubscribe function too
 await openUrl('https://example.com'); // system browser
 const files = await dialog.open({ multiple: true, filters: [{ name: 'Images', extensions: ['png', 'jpg'] }] });
@@ -170,17 +190,27 @@ and uncaught errors arrive with their details. Options:
 
 - `csp`: Content-Security-Policy directives to add or replace. The default allows the page's own files (`'self'`,
   plus data and blob URLs for images, fonts and media) and nothing remote: no remote scripts, styles, images or
-  requests, no inline scripts. `radbasView({ csp: { 'img-src': "'self' data: blob: https:" } })` loosens it. The dev
-  server doesn't use the CSP.
+  requests, no inline scripts. `radbasView({ csp: { 'img-src': "'self' data: blob: https:" } })` loosens it.
+  `connect-src` always keeps `'self'`, large and binary calls need it. The dev server doesn't use the CSP.
 
 ### Wire format
 
 - `__call(action, payload)` resolves to the result or `{ error: true, message }`, for every handler mode. The shard
-  defines it before any page script: it posts `{ id, action, payload }` as a string, and the Crystal side answers
-  with `__reply(id, result)` once the handler is done. Ids start at a random offset per page load, so a late reply
-  from before a reload is ignored.
-- `__message(topic, data)` is called for `Api#publish`. Replies and messages go out in the order they were sent,
-  batched into one script per event loop iteration.
+  defines it before any page script. A call goes one of two ways, chosen per call:
+  - posted: `{ id, action, payload }` as a string (a web view message), answered with `__reply(id, result)` once the
+    handler is done. Ids start at a random offset per page load, so a late reply from before a reload is ignored.
+  - `fetch`: `POST <origin>/__ipc/<action>` with the payload as the body (`application/json`, or
+    `application/octet-stream` for bytes), answered with the response (status 500 for an error).
+
+  The embedded page posts small JSON payloads and uses `fetch` for bytes and for JSON from 64 KB on: a post is
+  faster for small calls, `fetch` for large ones and much faster for bytes, which it sends without base64. A posted
+  call whose handler returns bytes gets a number back and fetches them (`__result`). A page from elsewhere
+  (`RADBAS_VIEW_DEV_URL`) posts every call, bytes as base64. `window.__radbasIpc` tells which one it is.
+- `__message(topic, data)` is called for `Api#publish`. Replies to posted calls and messages go out in the order
+  they were sent, batched into one script per event loop iteration, which ends with `__batch(n)`. A `fetch` reply
+  names the batch with the handler's messages (`X-Radbas-Batch`), and the call settles once the page has seen it:
+  either way, what a handler published arrives before its result. Values from 1 KB on go as `JSON.parse('...')`,
+  the web view parses that much faster than a large JS literal.
 - `window.__debug` is true in debug builds, `window.__radbasView` is the shard's version. `@radbas/view` warns
   (console and app log) when its own version differs.
 
@@ -354,9 +384,9 @@ Inside the repo, `@radbas/view` resolves to `js/src/*.ts` directly. A published 
 | Layer           | Files                                | What                                                                     |
 | --------------- | ------------------------------------ | ------------------------------------------------------------------------ |
 | platform        | `platform/*.cr`                      | C bindings (GTK, WebKitGTK, AppKit / ObjC, Win32, COM, WebView2), no logic |
-| web view        | `web_view.cr`, `web_view/*.cr`       | creates the window and the browser, event loop, dispatch, serves the page, bridge script, close requests from the OS |
+| web view        | `web_view.cr`, `web_view/*.cr`       | creates the window and the browser, event loop, dispatch, serves the page and takes `fetch` calls, bridge script, close requests from the OS |
 | window          | `native_window.cr`, `native_window/*.cr` | window chrome on `WebView#window`: frameless, drag / resize, placement, dialogs; never the browser |
-| bridge          | `api.cr`, `api_router.cr`, `handler/*.cr` | `__call` / `__reply` / `publish` on `WebView`; the built-in handlers on `NativeWindow` |
+| bridge          | `api.cr`, `api_router.cr`, `handler/*.cr` | calls, replies, `publish` and typed handlers on `WebView`; the built-in handlers on `NativeWindow` |
 | app             | `app.cr`, `app_*.cr`, `page.cr`, `ui_thread.cr` | puts it together: `App#run`                                   |
 
 Each platform folder has one file per platform (`gtk`, `cocoa`, `win32`), the shared part and the list of what
