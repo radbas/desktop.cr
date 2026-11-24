@@ -237,3 +237,9 @@ log). macOS was checked again after that; Linux and Windows only compile.
 - 2026-11-24, all: benchmark after the change (macOS, best of 5, setup excluded, typed handlers): 10k sequential
   sync calls 709 ms (noise range 610-750), 10k concurrent async 112 ms, 6.5 MB JSON to / from Crystal 43 / 39 ms,
   10 MB bytes to / from Crystal 2 / 3 ms, 10k publishes 22 ms.
+- 2026-11-24, all: per-call messages and cancellation, without anything per platform: every call has the page's id
+  (in the path for `fetch`, `__ipc/<id>/<action>`), `Call#emit` goes through the outbox as `__channel(id, data)`
+  (the batch wait keeps it before the result), an abort rejects in the page right away and posts `{ cancel: id }`.
+  Typed handlers take the `Call` as an optional second block parameter (a captured block may declare fewer
+  parameters than its restriction, so there's one `handle` for both). The `fetch` itself isn't aborted: the
+  response is ignored, the same on every backend. Benchmark unchanged (10k sequential sync calls 644 ms).

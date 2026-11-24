@@ -82,6 +82,23 @@ app.handle("length", Point) { |point| Math.sqrt(point.x ** 2 + point.y ** 2) }
 app.handle("read", String, mode: :async) { |path| File.read(path).to_slice }  # an ArrayBuffer in the page
 ```
 
+A second block parameter gets the `RadbasView::Call`: `call.emit(data)` sends messages to the page's `onMessage`
+for this call (in order, before the result; thread safe, ignored once the handler returned), and `call.cancelled?`
+is true once the page aborted the call (`signal`). The page doesn't wait for an aborted call, so the handler may
+stop early; what it returns is dropped.
+
+```crystal
+app.handle("import", String, mode: :async) do |path, call|
+  lines = File.read_lines(path)
+  lines.each_with_index do |line, i|
+    break if call.cancelled?
+    call.emit({done: i, total: lines.size})
+    store(line)
+  end
+  lines.size
+end
+```
+
 `mode:` (a `RadbasView::HandlerMode`) sets where it runs:
 
 - **sync** (default): runs on the UI thread, in the order the calls arrived, and blocks the UI while running. Keep it
@@ -129,6 +146,8 @@ await win.minmax();
 const stop = onWindowState(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
 const name = await call<string>('greet', 'you'); // rejects with ApiError
 const png = await call<ArrayBuffer>('thumbnail', await file.arrayBuffer()); // bytes both ways, no base64
+const stop = new AbortController(); // stop.abort() rejects with an AbortError, the handler sees call.cancelled?
+await call('import', path, { onMessage: p => console.log(p.done), signal: stop.signal });
 onTopic<string>('time', t => console.log(t)); // api.publish("time", ...), returns the unsubscribe function too
 await openUrl('https://example.com'); // system browser
 const files = await dialog.open({ multiple: true, filters: [{ name: 'Images', extensions: ['png', 'jpg'] }] });
@@ -195,11 +214,12 @@ and uncaught errors arrive with their details. Options:
 
 ### Wire format
 
-- `__call(action, payload)` resolves to the result or `{ error: true, message }`, for every handler mode. The shard
-  defines it before any page script. A call goes one of two ways, chosen per call:
+- `__call(action, payload, { onMessage, signal })` resolves to the result or `{ error: true, message }`, for every
+  handler mode. The shard defines it before any page script. Each call has an id; ids start at a random offset per
+  page load, so a late reply from before a reload is ignored. A call goes one of two ways, chosen per call:
   - posted: `{ id, action, payload }` as a string (a web view message), answered with `__reply(id, result)` once the
-    handler is done. Ids start at a random offset per page load, so a late reply from before a reload is ignored.
-  - `fetch`: `POST <origin>/__ipc/<action>` with the payload as the body (`application/json`, or
+    handler is done.
+  - `fetch`: `POST <origin>/__ipc/<id>/<action>` with the payload as the body (`application/json`, or
     `application/octet-stream` for bytes), answered with the response (status 500 for an error).
 
   The embedded page posts small JSON payloads and uses `fetch` for bytes and for JSON from 64 KB on: a post is
@@ -211,6 +231,8 @@ and uncaught errors arrive with their details. Options:
   names the batch with the handler's messages (`X-Radbas-Batch`), and the call settles once the page has seen it:
   either way, what a handler published arrives before its result. Values from 1 KB on go as `JSON.parse('...')`,
   the web view parses that much faster than a large JS literal.
+- `call.emit` calls `__channel(id, data)` in the same batches, so a call's messages also arrive before its result.
+  Aborting a call's `signal` posts `{ cancel: id }`.
 - `window.__debug` is true in debug builds, `window.__radbasView` is the shard's version. `@radbas/view` warns
   (console and app log) when its own version differs.
 
