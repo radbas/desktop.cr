@@ -1,4 +1,4 @@
-import type { WindowState } from './api.ts';
+import type { WindowState } from './window.ts';
 import './globals.ts';
 
 // Stand-in for the Crystal side when the page runs in a normal browser

@@ -1,5 +1,12 @@
+import './version.ts';
+
 export { version as VERSION } from '../package.json';
-export { ApiError, call, dialog, log, onWindowState, openUrl, win } from './api.ts';
-export type { Binary, CallOptions, Edge, FileFilter, OpenDialogOptions, SaveDialogOptions, WindowState } from './api.ts';
-export { onMessage, onTopic } from './bridge.ts';
-export { disableContextMenu, disableDrop, disableHotkeys, disableZoom, forwardErrors, installDefaults, interceptLinks } from './window.ts';
+export { ApiError, call } from './call.ts';
+export type { Binary, CallOptions } from './call.ts';
+export { disableContextMenu, disableDrop, disableHotkeys, disableZoom, forwardErrors, installDefaults, interceptLinks } from './defaults.ts';
+export { dialog } from './dialog.ts';
+export type { FileFilter, OpenDialogOptions, SaveDialogOptions } from './dialog.ts';
+export { log, openUrl } from './shell.ts';
+export { onAnyTopic, onTopic } from './topics.ts';
+export { onWindowState, win } from './window.ts';
+export type { Edge, WindowState } from './window.ts';

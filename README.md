@@ -138,7 +138,7 @@ After the window closes, `publish` and async results are dropped.
 ## JS API
 
 ```ts
-import { call, dialog, installDefaults, log, onTopic, onWindowState, openUrl, win } from '@radbas/view';
+import { call, dialog, installDefaults, log, onAnyTopic, onTopic, onWindowState, openUrl, win } from '@radbas/view';
 
 installDefaults(); // once at startup, see below
 await win.minmax();
@@ -148,6 +148,7 @@ const png = await call<ArrayBuffer>('thumbnail', await file.arrayBuffer()); // b
 const stop = new AbortController(); // stop.abort() rejects with an AbortError, the handler sees call.cancelled?
 await call('import', path, { onMessage: p => console.log(p.done), signal: stop.signal });
 onTopic<string>('time', t => console.log(t)); // api.publish("time", ...), returns the unsubscribe function too
+onAnyTopic((topic, data) => console.log(topic, data)); // every api.publish
 await openUrl('https://example.com'); // system browser
 const files = await dialog.open({ multiple: true, filters: [{ name: 'Images', extensions: ['png', 'jpg'] }] });
 const target = await dialog.save({ defaultPath: '~/Documents/report.pdf' }); // null when cancelled

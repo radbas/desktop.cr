@@ -1,5 +1,5 @@
 /* eslint-disable vars-on-top -- `declare var` puts these on `window` */
-import type { CallOptions } from './api.ts';
+import type { CallOptions } from './call.ts';
 
 declare global {
   // set by the Crystal side (`WebView`), use `call()` instead
@@ -19,7 +19,7 @@ declare global {
   // set by the Crystal side (`App#run`): version of the radbas-view shard
   var __radbasView: string | undefined;
 
-  // set by bridge.ts, receives `Api#publish`
+  // set by topics.ts, receives `Api#publish`
   var __message: ((topic: string, data: unknown) => void) | undefined;
 }
 
