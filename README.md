@@ -165,8 +165,8 @@ export default defineConfig({ plugins: [radbasView()] });
 
 The build is Vite's own (code splitting, dynamic imports, assets as files, `public/`); the plugin only adds a
 Content-Security-Policy to the built `index.html`. `RadbasView.embed_page` embeds every file of the build output,
-binary ones included, and the web view serves them from the app's own origin (`radbas://app/` on Linux,
-`https://radbas.localhost/` on Windows) and opens `index.html`. So the page has a real origin: localStorage works,
+binary ones included, and the web view serves them from the app's own origin (`radbas://app/` on Linux and
+macOS, `https://radbas.localhost/` on Windows) and opens `index.html`. So the page has a real origin: localStorage works,
 and uncaught errors arrive with their details. Options:
 
 - `csp`: Content-Security-Policy directives to add or replace. The default allows the page's own files (`'self'`,
@@ -294,6 +294,10 @@ Logs and the window placement go to `$XDG_STATE_HOME/<id>` (`~/.local/state/<id>
   the size is restored there.
 - `WebView2` (Windows): the web view's profile (cache, localStorage).
 
+On Linux and macOS the web view keeps its profile where WebKit puts it: `~/Library/WebKit/<bundle id>` on macOS
+(the binary's name when it isn't bundled), WebKit's default data and cache folders under `$XDG_DATA_HOME` /
+`$XDG_CACHE_HOME` on Linux.
+
 ## Quitting
 
 Every way out (close button, Alt+F4, Cmd+W, Cmd+Q, Dock "Quit", `win.close()`) goes through the same quit in
@@ -342,6 +346,21 @@ bin/radbas-view build       # release build
 
 Inside the repo, `@radbas/view` resolves to `js/src/*.ts` directly. A published package uses `js/dist/`
 (`publishConfig` in `js/package.json`, built by `prepack`).
+
+### Layers
+
+`src/radbas-view/`, each layer only uses the ones above it:
+
+| Layer           | Files                                | What                                                                     |
+| --------------- | ------------------------------------ | ------------------------------------------------------------------------ |
+| platform        | `platform/*.cr`                      | C bindings (GTK, WebKitGTK, AppKit / ObjC, Win32, COM, WebView2), no logic |
+| web view        | `web_view.cr`, `web_view/*.cr`       | creates the window and the browser, event loop, dispatch, serves the page, bridge script, close requests from the OS |
+| window          | `native_window.cr`, `native_window/*.cr` | window chrome on `WebView#window`: frameless, drag / resize, placement, dialogs; never the browser |
+| bridge          | `api.cr`, `api_router.cr`, `handler/*.cr` | `__call` / `__reply` / `publish` on `WebView`; the built-in handlers on `NativeWindow` |
+| app             | `app.cr`, `app_*.cr`, `page.cr`, `ui_thread.cr` | puts it together: `App#run`                                   |
+
+Each platform folder has one file per platform (`gtk`, `cocoa`, `win32`), the shared part and the list of what
+a platform implements are in `web_view.cr` and `native_window.cr`.
 
 ### Releasing
 
