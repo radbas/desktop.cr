@@ -1,6 +1,5 @@
 require "../platform/win32"
 require "../platform/com"
-require "../platform/webview2"
 require "../platform/file_dialogs"
 
 module RadbasView
@@ -18,7 +17,7 @@ module RadbasView
 
     @background_brush = Pointer(Void).null
     # filters of the open file dialog, it may only point into them, see `with_file_dialog`
-    @dialog_filters : {Array(Slice(UInt16)), Array(LibCom::FilterSpec)}?
+    @dialog_filters : {Array(Slice(UInt16)), Array(LibFileDialogs::FilterSpec)}?
 
     def initialize(@view : WebView)
       previous_def
@@ -32,10 +31,17 @@ module RadbasView
       User32.MessageBoxW(nil, message.to_utf16, title.to_utf16, User32::MB_OK | User32::MB_ICONERROR)
     end
 
+    # Whether *rgb* is dark: its luma (ITU-R BT.601 weights, in thousandths)
+    # is below 128 of 255.
+    protected def self.dark?(rgb : RGB) : Bool
+      r, g, b = rgb
+      r.to_i * 299 + g.to_i * 587 + b.to_i * 114 < 128 * 1000
+    end
+
     def background=(rgb : RGB)
       r, g, b = rgb
       # light caption text and dark system buttons on a dark color (Windows 10 2004+)
-      dark = (r.to_i * 299 + g.to_i * 587 + b.to_i * 114) < 128_000 ? 1 : 0
+      dark = NativeWindow.dark?(rgb) ? 1 : 0
       Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE, pointerof(dark), sizeof(Int32))
       # COLORREF, Windows 11 only, silently ignored on older versions
       colorref = r.to_u32 | (g.to_u32 << 8) | (b.to_u32 << 16)
@@ -131,8 +137,8 @@ module RadbasView
 
     def open_url(url : String)
       result = Shell32.ShellExecuteW(@handle, "open".to_utf16, url.to_utf16, nil, nil, User32::SW_SHOWNORMAL)
-      # values <= 32 are error codes
-      raise "could not open '#{url}' (#{result.address})" if result.address <= 32
+      # values up to 32 are error codes
+      raise "could not open '#{url}' (#{result.address})" if result.address <= Shell32::SE_ERR_MAX
     end
 
     private def show_open_dialog(options : DialogOptions, multiple : Bool, directory : Bool) : Array(String)?
@@ -198,7 +204,7 @@ module RadbasView
           strings = options.filters.flat_map do |filter|
             [filter.name.to_utf16, filter.extensions.join(';') { |ext| "*.#{ext}" }.to_utf16]
           end
-          specs = strings.each_slice(2).map { |(label, spec)| LibCom::FilterSpec.new(name: label.to_unsafe, spec: spec.to_unsafe) }.to_a
+          specs = strings.each_slice(2).map { |(label, spec)| LibFileDialogs::FilterSpec.new(name: label.to_unsafe, spec: spec.to_unsafe) }.to_a
           # kept alive until the dialog is closed
           @dialog_filters = {strings, specs}
           Com.call(Int32, dialog, FileDialogs::SET_FILE_TYPES, specs.size.to_u32, specs.to_unsafe)
@@ -388,8 +394,7 @@ module RadbasView
 
       window = User32::RECT.new
       User32.GetWindowRect(hwnd, pointerof(window))
-      x = (l & 0xFFFF).to_i16!.to_i32
-      y = ((l >> 16) & 0xFFFF).to_i16!.to_i32
+      x, y = Win32.point(l)
       border = frame_size(hwnd)
       return hit.to_i64 unless y < window.top + border
 

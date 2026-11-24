@@ -10,21 +10,24 @@ module RadbasView
   # The page calls Crystal with `__call(action, payload)` (installed by
   # `BRIDGE` before any page script): it posts a string, which arrives in
   # the `on_message` block, and `eval` answers; or, from the embedded page,
-  # with `fetch` to `ORIGIN` + `IPC_PATH` + id/action, which arrives in the
-  # `on_request` block and is answered with `finish`.
+  # with `fetch` to `ORIGIN` + `IPC_PATH` + id/action (or through shared
+  # buffers on Windows), which arrives in the `on_request` block and is
+  # answered with `finish`.
   #
-  # Layers: `platform/*` (C bindings) < `WebView` (window, browser, event
-  # loop) < `NativeWindow` (window chrome, only through `window`) < `Api` and
-  # the handlers < `App`.
+  # Layers: `platform/*` (C bindings and the FFI helpers they need) <
+  # `WebView` (window, browser, event loop) < `NativeWindow` (window chrome,
+  # only through `window`) < `Api` and the handlers < `App`.
   #
   # Platform files implement:
   #   initialize(title, debug, state_dir)  raises `Error`; *state_dir* is where
   #                       the web view may keep its profile (only WebView2 does);
-  #                       adds `WebView.bridge` with `ORIGIN`, or nil if the
-  #                       web view can't pass the bodies of calls to `answer`
+  #                       adds `WebView.bridge(POST, ORIGIN, shared)` as an init script
   #   window              the native window (GtkWindow* / NSWindow* / HWND), for `NativeWindow`
-  #   browser             the native web view (WebKitWebView* / WKWebView* / ICoreWebView2Controller*)
+  #   browser             protected, the native web view (WebKitWebView* / WKWebView* /
+  #                       ICoreWebView2Controller*), never used outside `WebView`
+  #   POST                JS function that sends a string to Crystal
   #   ORIGIN              where `load` serves the page from, ends with `/`
+  #                       (WebView2 only, the others share the one below)
   #   background=(rgb)    the web view's background until the page paints and around
   #                       its last frame while a resize renders
   #   disable_zoom        switch off the web view's own zoom (Ctrl + wheel, pinch)
@@ -34,11 +37,12 @@ module RadbasView
   #   complete(native, resource)  private, answer a call `answer` or `take_call`
   #                       deferred, or with nil only let go of it (UI thread)
   # and call `drain`, `receive` (what the page posted), `answer` (a request
-  # to `ORIGIN`), `stopped` (the page gave up on a call) and `close_requested`
-  # (the OS asks the window to close) from their callbacks; `destroy` calls
-  # `drop_requests` first. Only on one platform: `on_zoom` (macOS, AppKit's zoom),
-  # `show_maximized=` (Windows, `show` maximizes), calls through shared
-  # buffers (Windows, `take_call`).
+  # to `ORIGIN`), `stopped` (the page gave up on a call, where the web view
+  # tells) and `close_requested` (the OS asks the window to close) from their
+  # callbacks; `destroy` calls `drop_requests` first. Only on one platform:
+  # `on_zoom` / `zoom_requested` (macOS, AppKit's zoom goes to
+  # `NativeWindow`), `show_maximized=` (Windows, `show` maximizes), calls
+  # through shared buffers (Windows, `take_call`).
   class WebView
     class Error < Exception
     end

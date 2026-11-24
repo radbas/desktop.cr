@@ -1,6 +1,14 @@
 require "./com"
 
 module RadbasView
+  lib LibFileDialogs
+    # COMDLG_FILTERSPEC
+    struct FilterSpec
+      name : UInt16*
+      spec : UInt16*
+    end
+  end
+
   # The parts of ShObjIdl_core.h that are used: IFileOpenDialog / IFileSaveDialog
   module FileDialogs
     CLSID_OPEN     = Com.guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")

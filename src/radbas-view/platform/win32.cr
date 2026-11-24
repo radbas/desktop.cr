@@ -257,6 +257,9 @@ module RadbasView
 
   @[Link("shell32")]
   lib Shell32
+    # ShellExecuteW returns at most this on failure
+    SE_ERR_MAX = 32
+
     fun ShellExecuteW(
       hwnd : Void*,
       operation : UInt16*,
@@ -276,6 +279,7 @@ module RadbasView
   @[Link("kernel32")]
   lib Kernel32
     LOAD_LIBRARY_SEARCH_APPLICATION_DIR = 0x00000200_u32
+    ERROR_ACCESS_DENIED                 =              5
 
     fun GetModuleHandleW(name : UInt16*) : Void*
     fun LoadLibraryW(name : UInt16*) : Void*
@@ -340,5 +344,19 @@ module RadbasView
       value : Void*,
       size : UInt32,
     ) : Int32
+  end
+
+  # The windowsx.h / minwindef.h macros for packed message parameters
+  module Win32
+    # LOWORD
+    def self.low_word(value : Int) : UInt16
+      (value & 0xFFFF).to_u16!
+    end
+
+    # GET_X_LPARAM / GET_Y_LPARAM: signed, negative on a monitor left of or
+    # above the primary one
+    def self.point(lparam : Int64) : {Int32, Int32}
+      {(lparam & 0xFFFF).to_i16!.to_i32, ((lparam >> 16) & 0xFFFF).to_i16!.to_i32}
+    end
   end
 end

@@ -39,9 +39,9 @@ module RadbasView
               raise ApiError.new("invalid payload for '#{name}': #{ex.message}")
             end
           {% end %}
-        # `U | Nil`: a block that only raises is `NoReturn`, and Crystal
-        # would compile this proc to "can't execute" instead of running it
-        result = block.call(argument, call).as(U | Nil)
+        # `U?`: a block that only raises is `NoReturn`, and Crystal would
+        # compile this proc to "can't execute" instead of running it
+        result = block.call(argument, call).as(U?)
         result.is_a?(Bytes) ? result : result.to_json
       end
       @routes[name] = Route.new(run, mode)

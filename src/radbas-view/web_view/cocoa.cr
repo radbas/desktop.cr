@@ -17,7 +17,7 @@ module RadbasView
     # NSWindow*
     getter window : Void* = Pointer(Void).null
     # WKWebView*
-    getter browser : Void* = Pointer(Void).null
+    protected getter browser : Void* = Pointer(Void).null
 
     # Called instead of AppKit's `zoom:` (Option + green button, a double
     # click on the native title bar), see `NativeWindow#maximize`.

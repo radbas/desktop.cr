@@ -8,6 +8,8 @@ module RadbasView
   # close requests from the OS) belongs to `WebView`.
   #
   # Every platform implements:
+  #   initialize(view)  `previous_def`, then hooks into the native window
+  #                     (state tracking, subclass, AppKit's zoom)
   #   background=(rgb)  window background (+ caption/border on Windows 11), then
   #                     `WebView#background=`. Shown until the page first paints and
   #                     around the web view's last frame while a resize renders;
@@ -23,9 +25,9 @@ module RadbasView
   #                     .desktop file provide it elsewhere)
   #   placement         size, position and maximized state as an opaque string, nil if unknown
   #   placement=(str)   restore it
-  #   install_menu      application menu (macOS only)
-  #   self.app_id=      set before the window exists (Linux only)
-  #   self.alert        modal error dialog, works without a window
+  #   install_menu(app_name)  application menu (macOS only, a no-op elsewhere)
+  #   self.app_id=(id)  set before the window exists (Linux only, a no-op elsewhere)
+  #   self.alert(title, message)  modal error dialog, works without a window
   #
   # All methods must be called on the UI thread (sync handlers and
   # `WebView#dispatch` blocks run there).

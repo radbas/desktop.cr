@@ -1,19 +1,19 @@
 require "./spec_helper"
 
-private def parse(json : String) : DialogHandler::Options?
-  DialogHandler::Options?.from_json(json)
+private def parse(json : String) : DialogHandler::Options
+  DialogHandler::Options.from_json(json)
 end
 
 describe DialogHandler::Options do
   it "uses the defaults for null and an empty object" do
-    parse("null").should be_nil
-    options = parse("{}").not_nil!
+    DialogHandler::Options?.from_json("null").should be_nil
+    options = parse("{}")
     {options.title, options.default_path, options.filters, options.multiple}.should eq({nil, nil, nil, nil})
     options.file_filters.should be_empty
   end
 
   it "reads every option" do
-    options = parse(<<-JSON).not_nil!
+    options = parse(<<-JSON)
       {
         "title": "Open", "defaultPath": "/tmp/a.txt", "multiple": true, "directory": false,
         "filters": [{"name": "Images", "extensions": ["png", ".JPG"]}]
@@ -27,7 +27,7 @@ describe DialogHandler::Options do
   end
 
   it "treats null fields as missing" do
-    options = parse(%({"title": null, "filters": null, "multiple": null})).not_nil!
+    options = parse(%({"title": null, "filters": null, "multiple": null}))
     {options.title, options.filters, options.multiple}.should eq({nil, nil, nil})
   end
 
@@ -41,7 +41,7 @@ describe DialogHandler::Options do
   end
 
   it "passes invalid filters on as ApiError" do
-    options = parse(%({"filters": [{"name": "A", "extensions": ["*"]}]})).not_nil!
+    options = parse(%({"filters": [{"name": "A", "extensions": ["*"]}]}))
     expect_raises(ApiError, "filter 'A': invalid extension '*'") { options.file_filters }
   end
 end

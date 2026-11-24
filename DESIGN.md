@@ -17,7 +17,7 @@ the starter app, which is also the test app (`template/`). The shard and the pac
 
 | Layer    | Files                                           | What                                                                                     |
 | -------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| platform | `platform/*.cr`                                 | C bindings (GTK, WebKitGTK, AppKit / ObjC, Win32, COM, WebView2), no logic                 |
+| platform | `platform/*.cr`                                 | C bindings (GTK, WebKitGTK, AppKit / ObjC, Win32, COM, WebView2) and the FFI helpers they need (`ObjC.send`, `Com.callback`), no app logic |
 | web view | `web_view.cr`, `web_view/*.cr`                  | creates the window and the browser: event loop, dispatch, serves the page, takes calls, bridge script, close requests from the OS |
 | window   | `native_window.cr`, `native_window/*.cr`        | window chrome on `WebView#window`: frameless, drag / resize, placement, dialogs; never the browser |
 | bridge   | `api.cr`, `api_router.cr`, `call.cr`, `handler/*.cr` | calls, replies, `publish` and typed handlers on `WebView`; the built-in handlers on `NativeWindow` |
@@ -36,7 +36,9 @@ that list. Platform code calls back into a few protected methods (`drain`, `rece
 `close_requested`). The rules that must be the same everywhere live in those shared methods: which origin may talk
 to Crystal, what a request for a file gets, when a call is complete. A backend only does the native plumbing.
 
-`platform/` holds bindings only, so both middle layers can use them without reaching into each other's folders.
+`platform/` holds bindings and the FFI helpers that make them usable (calling through a vtable or `objc_msgSend`, a
+COM object made in Crystal), but no decisions, so both middle layers can use it without reaching into each other's
+folders.
 One exception stays on purpose. On Linux, the rounded corners of a frameless window override WebKitWebView's class
 `draw` handler to clip it. That's window chrome that needs the web view's class, not the instance, so it lives in
 `NativeWindow`.

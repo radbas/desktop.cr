@@ -7,12 +7,6 @@ module RadbasView
       data4 : UInt8[8]
     end
 
-    # COMDLG_FILTERSPEC
-    struct FilterSpec
-      name : UInt16*
-      spec : UInt16*
-    end
-
     # A COM object implemented in Crystal, see `Com.callback`
     struct Callback
       vtbl : Void**

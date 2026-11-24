@@ -7,7 +7,7 @@ module RadbasView
     # GtkWindow*
     getter window : Void*
     # WebKitWebView*
-    getter browser : Void*
+    protected getter browser : Void*
 
     @manager : Void*
     @loop : Void*

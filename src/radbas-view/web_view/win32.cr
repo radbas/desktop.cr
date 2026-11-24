@@ -27,7 +27,7 @@ module RadbasView
     # HWND
     getter window : Void* = Pointer(Void).null
     # ICoreWebView2Controller*
-    getter browser : Void* = Pointer(Void).null
+    protected getter browser : Void* = Pointer(Void).null
     # `show` maximizes the window; `NativeWindow#placement=` sets it while
     # the window is hidden
     property? show_maximized = false
@@ -78,8 +78,8 @@ module RadbasView
     protected def self.enable_dpi_awareness : Nil
       return unless User32.SetProcessDpiAwarenessContext(User32::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0
       error = Kernel32.GetLastError
-      # ERROR_ACCESS_DENIED: already set, by a manifest or an earlier call
-      Log.warn { "can't enable per monitor DPI awareness (error #{error})" } unless error == 5
+      # already set, by a manifest or an earlier call
+      Log.warn { "can't enable per monitor DPI awareness (error #{error})" } unless error == Kernel32::ERROR_ACCESS_DENIED
     end
 
     protected def self.register_classes(instance : Void*) : Nil
@@ -165,7 +165,7 @@ module RadbasView
         nil
       when User32::WM_ACTIVATE
         result = User32.DefWindowProcW(hwnd, msg, w, l)
-        focus_page unless (w & 0xFFFF) == User32::WA_INACTIVE # LOWORD(wParam)
+        focus_page unless Win32.low_word(w) == User32::WA_INACTIVE
         result
       when User32::WM_GETMINMAXINFO
         apply_min_size(hwnd, Pointer(User32::MINMAXINFO).new(l.to_u64!))
