@@ -91,7 +91,9 @@ module RadbasView
     #
     # `__call(action, payload, { onMessage, signal })`. Each call has an id.
     # It is posted as `{ id, action, payload }` (bytes as base64 in `bytes`)
-    # and answered with `__reply(id, result, kind)`. Bytes and JSON from
+    # and answered with `__reply(id, result, kind)`; kind 3 rejects with the
+    # handler's error, `{ error: true, message }`, which is a 500 on the
+    # other ways. Bytes and JSON from
     # `LARGE_CALL` on go another way if the page has one
     # (`window.__radbasIpc`), then it also posts `raw` and a binary or large
     # result comes back as a number (kind 2) to get it with that way
@@ -159,17 +161,27 @@ module RadbasView
         // of the new page
         let next = Math.floor(Math.random() * 2 ** 40);
 
+        // a handler's error is `{ error: true, message }` (JSON), anything
+        // else that failed is text
+        const settle = (status, result) => {
+          if (status >= 400) {
+            throw typeof result === 'string' ? new Error(result) : result;
+          }
+          return result;
+        };
+
         const viaFetch = async (id, action, body, binary) => {
           const response = await fetch(`${ipc}${id}/${encodeURIComponent(action)}`, {
             method: 'POST',
             headers: { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' },
             body,
           });
-          const result = response.headers.get('Content-Type') === 'application/octet-stream'
+          const type = response.headers.get('Content-Type');
+          const result = type === 'application/octet-stream'
             ? await response.arrayBuffer()
-            : await response.json();
+            : type === 'application/json' ? await response.json() : await response.text();
           await seen(Number(response.headers.get('X-Radbas-Batch')));
-          return result;
+          return settle(response.status, result);
         };
 
         // shared buffers: the bodies waiting for their buffer and the calls
@@ -214,7 +226,8 @@ module RadbasView
           let result;
           if (data.type !== 'application/octet-stream') {
             try {
-              result = JSON.parse(decoder.decode(new Uint8Array(buffer, 0, data.size)));
+              const text = decoder.decode(new Uint8Array(buffer, 0, data.size));
+              result = data.type === 'application/json' ? JSON.parse(text) : text;
             }
             finally {
               chrome.webview.releaseBuffer(buffer);
@@ -230,7 +243,7 @@ module RadbasView
             result = buffer;
           }
           await seen(Number(data.headers?.['X-Radbas-Batch'] ?? 0));
-          return result;
+          return settle(data.status, result);
         };
 
         // how bytes and large JSON go, null if they can't (they're posted)
@@ -253,6 +266,9 @@ module RadbasView
           }
           else if (kind === 2) {
             exchange(++next, '#{RESULT_ACTION}', String(result), false).then(call.resolve, call.reject);
+          }
+          else if (kind === 3) {
+            call.reject(result);
           }
           else {
             call.resolve(result);

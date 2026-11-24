@@ -201,12 +201,15 @@ module RadbasView
       false
     end
 
-    # The JS that settles posted call *id* with *reply*. With *stash*, a
-    # binary result and JSON from `WebView::LARGE_CALL` on go there and the
-    # reply has the number to get them with; otherwise bytes go as base64.
+    # The JS that settles posted call *id* with *reply*: an error rejects
+    # (kind 3). With *stash*, a binary result and JSON from
+    # `WebView::LARGE_CALL` on go there and the reply has the number to get
+    # them with; otherwise bytes go as base64.
     def self.reply_script(id : Int64, reply : ApiRouter::Reply, stash : Stash? = nil) : String
       body = reply.body
-      result = if stash && (body.is_a?(Bytes) || body.bytesize >= WebView::LARGE_CALL)
+      result = if reply.error
+                 "#{js_json(body.as(String))}, 3"
+               elsif stash && (body.is_a?(Bytes) || body.bytesize >= WebView::LARGE_CALL)
                  "#{stash.put(body)}, 2"
                elsif body.is_a?(Bytes)
                  "#{Base64.strict_encode(body).to_json}, 1"

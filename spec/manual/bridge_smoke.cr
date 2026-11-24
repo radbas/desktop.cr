@@ -31,8 +31,15 @@ APP_JS = <<-JS
     });
     out.sync = await __call('echo', { a: 1 });
     out.async = await __call('slow', 2);
-    out.error = await __call('fail', null);
-    out.missing = await __call('nope', null);
+    // a handler's error rejects, posted and large (fetch / shared buffers);
+    // a result that only looks like one resolves
+    const failed = call => call.then(result => ({ resolved: result }), error => error);
+    out.error = [
+      await failed(__call('fail', null)),
+      await failed(__call('fail', 'x'.repeat(100000))),
+      await failed(__call('echo', { error: true, message: 'mine' })),
+    ];
+    out.missing = await failed(__call('nope', null));
     out.parallel = await Promise.all([__call('slow', 10), __call('echo', 11), __call('slow', 12)]);
     out.globals = [window.__debug, typeof window.__radbasView];
     const message = new Promise((resolve) => {
@@ -59,7 +66,7 @@ APP_JS = <<-JS
       Array.from(new Uint8Array(await __call('bytes_echo', new Uint8Array(0)))),
       Array.from(new Uint8Array(await __call('bytes_of', 0))),
     ];
-    out.typed = [await __call('greet', 'you'), (await __call('greet', 5)).error, (await __call('bytes_echo', 'x')).error];
+    out.typed = [await __call('greet', 'you'), (await failed(__call('greet', 5))).error, (await failed(__call('bytes_echo', 'x'))).error];
 
     // a large call (fetch in the embedded page): its publishes still arrive first
     const large = [];
@@ -181,7 +188,11 @@ EXPECTED = JSON.parse(<<-JSON)
     "image": 1,
     "sync": {"a": 1},
     "async": 4,
-    "error": {"error": true, "message": "nope"},
+    "error": [
+      {"error": true, "message": "nope"},
+      {"error": true, "message": "nope"},
+      {"resolved": {"error": true, "message": "mine"}}
+    ],
     "missing": {"error": true, "message": "handler for 'nope' not found"},
     "parallel": [20, 11, 24],
     "globals": [true, "string"],

@@ -48,6 +48,17 @@ describe Api do
       Api.reply_script(4, reply).should eq(%(typeof __reply === 'function' && __reply(4, {"text":"a \\"b\\" </script>"})))
     end
 
+    it "rejects with an error, never stashed" do
+      reply = ApiRouter.new.error("nope")
+      expected = %(typeof __reply === 'function' && __reply(4, {"error":true,"message":"nope"}, 3))
+      Api.reply_script(4, reply, Api::Stash.new).should eq(expected)
+    end
+
+    it "resolves with a result that looks like an error" do
+      reply = ApiRouter::Reply.new(%({"error":true,"message":"mine"}))
+      Api.reply_script(4, reply).should eq(%(typeof __reply === 'function' && __reply(4, {"error":true,"message":"mine"})))
+    end
+
     it "passes a binary result as base64, or the number to fetch it with" do
       reply = ApiRouter::Reply.new(Bytes[1, 2, 3])
       Api.reply_script(4, reply).should eq(%(typeof __reply === 'function' && __reply(4, "AQID", 1)))

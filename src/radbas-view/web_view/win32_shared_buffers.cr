@@ -123,7 +123,7 @@ module RadbasView
       buffer = create_shared_buffer(body.size)
       begin
         body.copy_to(buffer.bytes)
-        data = {result: id, type: resource.type, size: body.size, headers: resource.headers}
+        data = {result: id, status: resource.status, type: resource.type, size: body.size, headers: resource.headers}
         post_shared_buffer(buffer, data.to_json)
       ensure
         buffer.close

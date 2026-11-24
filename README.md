@@ -215,16 +215,18 @@ and uncaught errors arrive with their details. Options:
 
 ### Wire format
 
-- `__call(action, payload, { onMessage, signal })` resolves to the result or `{ error: true, message }`, for every
-  handler mode. The shard defines it before any page script. Each call has an id; ids start at a random offset per
-  page load, so a late reply from before a reload is ignored. A call goes one of three ways, chosen per call:
-  - posted: `{ id, action, payload }` as a string (a web view message), answered with `__reply(id, result)` once the
-    handler is done.
+- `__call(action, payload, { onMessage, signal })` resolves to the result, or rejects with `{ error: true, message }`
+  when the handler failed, for every handler mode (a result that only looks like that resolves). The shard defines it
+  before any page script. Each call has an id; ids start at a random offset per page load, so a late reply from
+  before a reload is ignored. A call goes one of three ways, chosen per call:
+  - posted: `{ id, action, payload }` as a string (a web view message), answered with `__reply(id, result, kind)`
+    once the handler is done (kind 3 rejects with the handler's error).
   - `fetch` (Linux, macOS): `POST <origin>/__ipc/<id>/<action>` with the payload as the body (`application/json`,
     or `application/octet-stream` for bytes), answered with the response (status 500 for an error).
   - shared buffers (Windows, where `fetch` is slow for large bodies): the page posts `__send <id> <binary> <size>
     <action>`, gets a WebView2 shared buffer for the body, fills it and posts `__filled <id>`; the result comes in a
-    buffer of its own (`sharedbufferreceived`), and a binary result keeps it as its `ArrayBuffer`.
+    buffer of its own (`sharedbufferreceived`, the status in its `additionalData`), and a binary result keeps it as
+    its `ArrayBuffer`.
 
   Small JSON payloads are posted; bytes and JSON from 64 KB on go the third way the page has, `fetch` or shared
   buffers, which are faster for large calls and much faster for bytes (no base64). A posted call whose handler

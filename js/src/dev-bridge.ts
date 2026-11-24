@@ -46,7 +46,9 @@ if (typeof window.__call === 'undefined') {
     const handler = handlers[action];
     if (!handler) {
       console.warn(`[dev-bridge] no handler for '${action}'`);
-      return { error: true, message: `'${action}' is not available in the dev bridge` };
+      // rejects like a handler's error, which is a plain object on the wire
+      // eslint-disable-next-line no-throw-literal
+      throw { error: true, message: `'${action}' is not available in the dev bridge` };
     }
     return handler(payload) ?? null;
   };

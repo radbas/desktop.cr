@@ -32,21 +32,20 @@ export const call = async <R = unknown, M = unknown>(
   payload?: unknown,
   options: CallOptions<M> = {},
 ): Promise<R> => {
-  let result: unknown;
   try {
-    result = await __call(action, payload, options as CallOptions);
+    return await __call(action, payload, options as CallOptions) as R;
   }
   catch (err) {
     // an abort keeps its reason (an `AbortError` by default)
     if (options.signal?.aborted && err === options.signal.reason) {
       throw err;
     }
-    throw new ApiError(String(err));
+    // a handler's error, `{ error: true, message }`
+    if (isObject(err) && err.error === true) {
+      throw new ApiError(String(err.message));
+    }
+    throw new ApiError(err instanceof Error ? err.message : String(err));
   }
-  if (isObject(result) && result.error === true) {
-    throw new ApiError(String(result.message));
-  }
-  return result as R;
 };
 
 export type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
