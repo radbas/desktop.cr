@@ -6,19 +6,12 @@ module RadbasView
   # to it). Platform API calls follow webview/webview's cocoa_webkit.hh (MIT
   # License).
   class WebView
-    private HANDLER = "radbas"
-    private POST    = "(message) => window.webkit.messageHandlers.#{HANDLER}.postMessage(message)"
-    # the page and its files are served from here, see `load`
-    private SCHEME = "radbas"
-    private ORIGIN = "#{SCHEME}://app/"
-
     # titled, closable, miniaturizable, resizable
     private STYLE_MASK                = 0b1111_u64
     private BACKING_STORE_BUFFERED    =      2_u64
     private VIEW_WIDTH_HEIGHT_SIZABLE = 2_u64 | 16_u64
     private INJECT_AT_DOCUMENT_START  =  0_i64
     private TERMINATE_CANCEL          =  0_u64
-    private ACTIVATION_POLICY_REGULAR =  0_i64
     private EVENT_APPLICATION_DEFINED = 15_u64
 
     # NSWindow*
@@ -55,7 +48,7 @@ module RadbasView
       ObjC.send(Nil, app, "setDelegate:", @app_delegate)
       # an app bundle gets the Dock icon and menu bar from Launch Services, a
       # plain binary has to ask for them
-      ObjC.send(UInt8, app, "setActivationPolicy:", ACTIVATION_POLICY_REGULAR) unless WebView.bundled?
+      ObjC.send(UInt8, app, "setActivationPolicy:", ObjC::ACTIVATION_POLICY_REGULAR) unless WebView.bundled?
       ObjC.send(Nil, app, "finishLaunching")
 
       # hidden until `show`, `size=` sets the real size

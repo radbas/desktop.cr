@@ -4,12 +4,6 @@ require "../platform/webkit_gtk"
 module RadbasView
   # GTK 3 window with a WebKitGTK web view (webkit2gtk-4.1).
   class WebView
-    private HANDLER = "radbas"
-    private POST    = "(message) => window.webkit.messageHandlers.#{HANDLER}.postMessage(message)"
-    # the page and its files are served from here, see `load`
-    private SCHEME = "radbas"
-    private ORIGIN = "#{SCHEME}://app/"
-
     # GtkWindow*
     getter window : Void*
     # WebKitWebView*

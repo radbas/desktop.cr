@@ -38,6 +38,15 @@ module RadbasView
 
     Log = ::Log.for("webview")
 
+    {% unless flag?(:windows) %}
+      # WebKitGTK and WKWebView: the script message handler the page posts to
+      private HANDLER = "radbas"
+      private POST    = "(message) => window.webkit.messageHandlers.#{HANDLER}.postMessage(message)"
+      # the page and its files are served from here, see `load`
+      private SCHEME = "radbas"
+      private ORIGIN = "#{SCHEME}://app/"
+    {% end %}
+
     # Defines `__call` / `__reply`. `%{post}` is a JS function that sends a
     # string to Crystal.
     BRIDGE = <<-JS

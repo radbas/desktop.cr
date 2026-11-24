@@ -72,6 +72,9 @@ module RadbasView
     YES = 1_u8
     NO  = 0_u8
 
+    # NSApplicationActivationPolicyRegular: Dock icon and menu bar
+    ACTIVATION_POLICY_REGULAR = 0_i64
+
     # `ObjC.send(Pointer(Void), obj, "setFoo:", arg)` casts objc_msgSend to
     # `(id, SEL, typeof(arg)...) -> R` and calls it
     def self.send(ret : R.class, receiver : Void*, selector : String, *args : *T) : R forall R, T

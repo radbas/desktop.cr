@@ -7,8 +7,7 @@ module RadbasView
 
     private NS_MODAL_RESPONSE_OK = 1_i64
 
-    private NS_ALERT_STYLE_CRITICAL                  = 2_u64
-    private NS_APPLICATION_ACTIVATION_POLICY_REGULAR = 0_i64
+    private NS_ALERT_STYLE_CRITICAL = 2_u64
 
     # the frame before `maximize`
     @restore_frame : LibObjC::NSRect? = nil
@@ -25,7 +24,7 @@ module RadbasView
     def self.alert(title : String, message : String)
       app = ObjC.app
       # unbundled apps can't show windows otherwise
-      ObjC.send(UInt8, app, "setActivationPolicy:", NS_APPLICATION_ACTIVATION_POLICY_REGULAR)
+      ObjC.send(UInt8, app, "setActivationPolicy:", ObjC::ACTIVATION_POLICY_REGULAR)
       ObjC.send(Nil, app, "activateIgnoringOtherApps:", ObjC::YES)
 
       alert = ObjC.send(Pointer(Void), ObjC.class("NSAlert"), "new")
@@ -58,7 +57,7 @@ module RadbasView
     end
 
     def drag
-      app = ObjC.send(Pointer(Void), ObjC.class("NSApplication"), "sharedApplication")
+      app = ObjC.app
       event = ObjC.send(Pointer(Void), app, "currentEvent")
       ObjC.send(Nil, @handle, "performWindowDragWithEvent:", event) unless event.null?
     end
