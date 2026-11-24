@@ -1,6 +1,7 @@
 require "json"
 require "log"
 require "./api_handler"
+require "./call"
 
 module RadbasView
   # What a call sends and a handler returns, on the wire: JSON text, or raw
@@ -19,14 +20,14 @@ module RadbasView
 
     Log = ::Log.for("api")
 
-    private record Route, run : Proc(Body, Body), mode : HandlerMode
+    private record Route, run : Proc(Body, Call, Body), mode : HandlerMode
 
     @routes = {} of String => Route
 
     # Registers *handler*, which gets the payload as `JSON::Any` and returns
     # JSON. A binary payload is refused before it runs.
     def register(name : String, handler : Handler, mode : HandlerMode = :sync) : Nil
-      run = ->(body : Body) : Body do
+      run = ->(body : Body, _call : Call) : Body do
         json = body.as?(String) || raise ApiError.new("'#{name}' expects JSON, not bytes")
         handler.call(JSON.parse(json)).to_json
       end
@@ -35,11 +36,12 @@ module RadbasView
 
     # Registers *block*, which gets the payload as a *type*, parsed straight
     # from the JSON with `type.from_json` (`Bytes`: the raw bytes, as they
-    # were sent). What it returns goes back with `to_json` (`Bytes`: as
-    # they are, an `ArrayBuffer` in the page). A payload that isn't a *type*
-    # is answered with an error before it runs.
-    def register(name : String, type : T.class, mode : HandlerMode = :sync, &block : T -> U) : Nil forall T, U
-      run = ->(body : Body) : Body do
+    # were sent), and the `Call` if it takes a second parameter. What it
+    # returns goes back with `to_json` (`Bytes`: as they are, an
+    # `ArrayBuffer` in the page). A payload that isn't a *type* is answered
+    # with an error before it runs.
+    def register(name : String, type : T.class, mode : HandlerMode = :sync, &block : T, Call -> U) : Nil forall T, U
+      run = ->(body : Body, call : Call) : Body do
         argument =
           {% if T == Bytes %}
             body.as?(Bytes) || raise ApiError.new("'#{name}' expects bytes, not JSON")
@@ -50,7 +52,7 @@ module RadbasView
               raise ApiError.new("invalid payload for '#{name}': #{ex.message}")
             end
           {% end %}
-        result = block.call(argument)
+        result = block.call(argument, call)
         result.is_a?(Bytes) ? result : result.to_json
       end
       @routes[name] = Route.new(run, mode)
@@ -61,9 +63,10 @@ module RadbasView
       @routes[action]?.try(&.mode) || HandlerMode::Sync
     end
 
-    def call(action : String, body : Body) : Reply
+    # Runs the handler of *action* for *call*.
+    def call(action : String, body : Body, call : Call = Call.new(0)) : Reply
       route = @routes[action]? || return error("handler for '#{action}' not found")
-      Reply.new(route.run.call(body))
+      Reply.new(route.run.call(body, call))
     rescue ex : ApiError
       error(ex.message || "error in '#{action}'")
     rescue ex

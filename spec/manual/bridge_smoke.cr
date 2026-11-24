@@ -65,6 +65,25 @@ APP_JS = <<-JS
     large.push(await __call('publish_size', 'x'.repeat(100000)));
     out.large = large;
 
+    // a call's messages (Call#emit) come before its result, small (posted)
+    // and large (fetch in the embedded page)
+    const messages = [];
+    messages.push(await __call('count_up', 3, { onMessage: n => messages.push(n) }));
+    messages.push(await __call('count_text', 'x'.repeat(100000), { onMessage: n => messages.push(n) }));
+    out.channel = messages;
+
+    // abort: before the call, and while the handler runs (it sees it)
+    const early = new AbortController();
+    early.abort();
+    const abort = [];
+    await __call('echo', 1, { signal: early.signal }).catch(e => abort.push(e.name));
+    const later = new AbortController();
+    const waiting = __call('wait_cancel', null, { signal: later.signal });
+    setTimeout(() => later.abort(), 50);
+    await waiting.catch(e => abort.push(e.name));
+    abort.push(await __call('saw_cancel', null));
+    out.abort = abort;
+
     // bursts: parallel calls, many publishes from one handler
     let count = 0;
     window.__message = () => { count++; };
@@ -169,6 +188,8 @@ EXPECTED = JSON.parse(<<-JSON)
     "bytes": [[1, 2, 3, 250], [2, 3], [0, 1, 2]],
     "typed": ["hi you", true, true],
     "large": ["tick", 100000],
+    "channel": [0, 1, 2, "done", 100000, "done"],
+    "abort": ["AbortError", "AbortError", true],
     "burst": [true, true, 20],
     "isolated": [2, true]
   }
@@ -210,6 +231,23 @@ app.handle("fail") { |_payload| raise RadbasView::ApiError.new("nope") }
 app.handle("greet", String) { |name| "hi #{name}" }
 app.handle("bytes_echo", Bytes) { |bytes| bytes }
 app.handle("bytes_of", Int32, mode: :async) { |size| Bytes.new(size, &.to_u8) }
+app.handle("count_up", Int32, mode: :async) do |count, call|
+  count.times { |i| call.emit(i) }
+  "done"
+end
+app.handle("count_text", String) do |text, call|
+  call.emit(text.size)
+  "done"
+end
+saw_cancel = Channel(Bool).new(1)
+app.handle("wait_cancel", Nil, mode: :async) do |_nothing, call|
+  deadline = Time.instant + 5.seconds
+  until call.cancelled? || Time.instant > deadline
+    sleep 10.milliseconds
+  end
+  saw_cancel.send(call.cancelled?)
+end
+app.handle("saw_cancel", Nil, mode: :async) { saw_cancel.receive }
 
 result = nil
 app.on_start do |api|

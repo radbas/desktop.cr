@@ -33,6 +33,17 @@ describe ApiRouter do
     router.call("move", %({"x": 1, "y": 2})).body.should eq(%({"x":2,"y":2}))
   end
 
+  it "hands the call to a block that takes it" do
+    sent = [] of String
+    router.register("progress", Int32) do |count, call|
+      count.times { |i| call.emit(i) }
+      call.id
+    end
+    call = Call.new(5, ->(json : String) { sent << json; nil })
+    router.call("progress", "2", call).body.should eq("5")
+    sent.should eq(["0", "1"])
+  end
+
   it "passes bytes through as they are" do
     router.call("size", Bytes[1, 2, 3]).body.should eq("3")
     router.call("bytes", "2").body.should eq(Bytes[7, 7])
@@ -70,5 +81,16 @@ describe ApiRouter do
       logs.check(:error, "error in 'crash'")
       logs.entry.exception.try(&.message).should eq("boom")
     end
+  end
+end
+
+describe Call do
+  it "takes no messages once done" do
+    sent = [] of String
+    call = Call.new(1, ->(json : String) { sent << json; nil })
+    call.emit("a")
+    call.done
+    call.emit("b")
+    sent.should eq([%("a")])
   end
 end

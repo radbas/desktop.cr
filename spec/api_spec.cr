@@ -3,7 +3,7 @@ require "./spec_helper"
 describe Api do
   describe ".parse" do
     it "reads a call, the payload as JSON text" do
-      call = Api.parse(%({"id": 7, "action": "greet", "payload": {"name": "you"}})).as(Api::Call)
+      call = Api.parse(%({"id": 7, "action": "greet", "payload": {"name": "you"}})).as(Api::Posted)
       call.id.should eq(7)
       call.action.should eq("greet")
       call.body.should eq(%({"name":"you"}))
@@ -11,18 +11,22 @@ describe Api do
     end
 
     it "takes a missing payload as null" do
-      call = Api.parse(%({"id": 1, "action": "state"})).as(Api::Call)
+      call = Api.parse(%({"id": 1, "action": "state"})).as(Api::Posted)
       call.body.should eq("null")
     end
 
     it "decodes bytes sent as base64" do
-      call = Api.parse(%({"id": 1, "action": "save", "bytes": "AQID"})).as(Api::Call)
+      call = Api.parse(%({"id": 1, "action": "save", "bytes": "AQID"})).as(Api::Posted)
       call.body.should eq(Bytes[1, 2, 3])
       Api.parse(%({"id": 2, "action": "save", "bytes": "%%"})).should eq({2_i64, "bytes aren't base64"})
     end
 
     it "reads whether the page fetches binary results" do
-      Api.parse(%({"id": 1, "action": "a", "payload": 1, "raw": true})).as(Api::Call).raw.should be_true
+      Api.parse(%({"id": 1, "action": "a", "payload": 1, "raw": true})).as(Api::Posted).raw.should be_true
+    end
+
+    it "reads a cancel" do
+      Api.parse(%({"cancel": 9})).should eq(Api::Cancel.new(9))
     end
 
     it "rejects what isn't a call" do
@@ -50,6 +54,12 @@ describe Api do
       stash = Api::Stash.new
       Api.reply_script(5, reply, stash).should eq(%(typeof __reply === 'function' && __reply(5, 1, 2)))
       stash.take(1).should eq(Bytes[1, 2, 3])
+    end
+  end
+
+  describe ".channel_script" do
+    it "hands a message to the call's onMessage" do
+      Api.channel_script(7, %({"n":1})).should eq(%(typeof __channel === 'function' && __channel(7, {"n":1})))
     end
   end
 

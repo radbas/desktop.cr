@@ -76,13 +76,18 @@ module RadbasView
     # *type*, parsed straight from the JSON (`T.from_json`); a payload that
     # doesn't fit is answered with an `ApiError` before it runs. The result
     # goes back with `to_json`. `Bytes` in or out are binary: an
-    # `ArrayBuffer` / typed array from the page, an `ArrayBuffer` back.
+    # `ArrayBuffer` / typed array from the page, an `ArrayBuffer` back. A
+    # second block parameter gets the `Call`: messages to the page while it
+    # runs, and whether the page aborted it.
     #
     # ```
     # app.handle("greet", String) { |name| "hi #{name}" }
     # app.handle("thumbnail", Bytes, mode: :async) { |png| scale(png) }
+    # app.handle("import", String, mode: :async) do |path, call|
+    #   File.each_line(path).with_index { |line, i| call.emit(i) unless call.cancelled? }
+    # end
     # ```
-    def handle(name : String, type : T.class, mode : HandlerMode = :sync, &block : T -> U) : self forall T, U
+    def handle(name : String, type : T.class, mode : HandlerMode = :sync, &block : T, Call -> U) : self forall T, U
       @routes << ->(api : Api) { api.handle(name, type, mode, &block) }
       self
     end

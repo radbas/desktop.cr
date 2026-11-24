@@ -7,11 +7,10 @@ module RadbasView
   # WebView2), created hidden: configure it (see `NativeWindow`), then `show`.
   #
   # The page calls Crystal with `__call(action, payload)` (installed by
-  # `BRIDGE` before any page script): the embedded page with `fetch` to
-  # `ORIGIN` + `IPC_PATH` + action, which arrives in the `on_request` block
-  # and is answered with `finish`; a page from elsewhere (the dev server)
-  # posts a string, which arrives in the `on_message` block, and `eval`
-  # answers.
+  # `BRIDGE` before any page script): it posts a string, which arrives in
+  # the `on_message` block, and `eval` answers; or, from the embedded page,
+  # with `fetch` to `ORIGIN` + `IPC_PATH` + id/action, which arrives in the
+  # `on_request` block and is answered with `finish`.
   #
   # Layers: `platform/*` (C bindings) < `WebView` (window, browser, event
   # loop) < `NativeWindow` (window chrome, only through `window`) < `Api` and
@@ -55,7 +54,7 @@ module RadbasView
       private ORIGIN = "#{SCHEME}://app/"
     {% end %}
 
-    # Calls with `fetch` go to `ORIGIN` + this + the action, see `answer`.
+    # Calls with `fetch` go to `ORIGIN` + this + `<id>/<action>`, see `answer`.
     IPC_PATH = "__ipc/"
 
     # From this size on (JSON text), the embedded page calls with `fetch`.
@@ -65,12 +64,13 @@ module RadbasView
     # the payload is the number it got in the reply.
     RESULT_ACTION = "__result"
 
-    # Defines `__call`, `__reply` and `__batch`. `%{post}` is a JS function
-    # that sends a string to Crystal, `%{origin}` the app's origin as a JS
-    # string, or `null` if calls can't use `fetch`.
+    # Defines `__call`, `__reply`, `__channel` and `__batch`. `%{post}` is a
+    # JS function that sends a string to Crystal, `%{origin}` the app's
+    # origin as a JS string, or `null` if calls can't use `fetch`.
     #
-    # A call is posted as `{ id, action, payload }` (bytes as base64 in
-    # `bytes`) and answered with `__reply(id, result, kind)`. The embedded
+    # `__call(action, payload, { onMessage, signal })`. Each call has an id.
+    # It is posted as `{ id, action, payload }` (bytes as base64 in `bytes`)
+    # and answered with `__reply(id, result, kind)`. The embedded
     # page (`window.__radbasIpc`) uses `fetch` instead for bytes and for JSON
     # from `LARGE_CALL` on: the payload is the request body, the result the
     # response. It also posts `raw`, then a binary result comes back as a
@@ -78,10 +78,14 @@ module RadbasView
     # Posting is faster for small calls, `fetch` for large and binary ones
     # (numbers in NATIVE_WEBVIEW.md).
     #
-    # Replies to posted calls come in the same batches as `__message`; a
-    # `fetch` reply waits for the batch its `X-Radbas-Batch` header names
-    # (see `Api`), so either way a handler's messages arrive before its
-    # result.
+    # `Call#emit` calls `__channel(id, data)`, which goes to `onMessage`.
+    # Aborting `signal` rejects the call at once and posts `{ cancel: id }`
+    # (`Call#cancelled?`), its result is ignored.
+    #
+    # Replies to posted calls come in the same batches as `__message` and
+    # `__channel`; a `fetch` reply waits for the batch its `X-Radbas-Batch`
+    # header names (see `Api`), so either way a handler's messages arrive
+    # before its result.
     BRIDGE = <<-JS
       (() => {
         const post = %{post};
@@ -119,8 +123,14 @@ module RadbasView
         };
         const seen = n => (n <= batch ? null : new Promise(resolve => waiting.add({ n, resolve })));
 
-        const viaFetch = async (action, body, binary) => {
-          const response = await fetch(ipc + encodeURIComponent(action), {
+        const pending = new Map();
+        const channels = new Map();
+        // a reply still on its way from before a reload can't settle a call
+        // of the new page
+        let next = Math.floor(Math.random() * 2 ** 40);
+
+        const viaFetch = async (id, action, body, binary) => {
+          const response = await fetch(`${ipc}${id}/${encodeURIComponent(action)}`, {
             method: 'POST',
             headers: { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' },
             body,
@@ -132,21 +142,10 @@ module RadbasView
           return result;
         };
 
-        const pending = new Map();
-        // a reply still on its way from before a reload can't settle a call
-        // of the new page
-        let next = Math.floor(Math.random() * 2 ** 40);
         // *fields*: the rest of the message, as JSON members
-        const viaPost = (action, fields) => new Promise((resolve, reject) => {
-          const id = ++next;
+        const viaPost = (id, action, fields) => new Promise((resolve, reject) => {
           pending.set(id, { resolve, reject });
-          try {
-            post(`{"id":${id},"action":${JSON.stringify(action)},${fields}}`);
-          }
-          catch (err) {
-            pending.delete(id);
-            reject(err);
-          }
+          post(`{"id":${id},"action":${JSON.stringify(action)},${fields}}`);
         });
         window.__reply = (id, result, kind) => {
           const call = pending.get(id);
@@ -158,28 +157,52 @@ module RadbasView
             call.resolve(fromBase64(result));
           }
           else if (kind === 2) {
-            viaFetch('#{RESULT_ACTION}', String(result), false).then(call.resolve, call.reject);
+            viaFetch(++next, '#{RESULT_ACTION}', String(result), false).then(call.resolve, call.reject);
           }
           else {
             call.resolve(result);
           }
         };
+        window.__channel = (id, data) => channels.get(id)?.(data);
 
-        window.__call = (action, payload) => {
+        const send = async (id, action, payload) => {
           if (isBytes(payload)) {
             if (ipc !== null) {
-              return viaFetch(action, payload, true);
+              return viaFetch(id, action, payload, true);
             }
             const bytes = ArrayBuffer.isView(payload)
               ? new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength)
               : new Uint8Array(payload);
-            return viaPost(action, `"bytes":"${toBase64(bytes)}"`);
+            return viaPost(id, action, `"bytes":"${toBase64(bytes)}"`);
           }
           const json = JSON.stringify(payload) ?? 'null';
           if (ipc !== null && json.length >= #{LARGE_CALL}) {
-            return viaFetch(action, json, false);
+            return viaFetch(id, action, json, false);
           }
-          return viaPost(action, `"payload":${json}${ipc !== null ? ',"raw":true' : ''}`);
+          return viaPost(id, action, `"payload":${json}${ipc !== null ? ',"raw":true' : ''}`);
+        };
+
+        window.__call = (action, payload, { onMessage, signal } = {}) => {
+          if (signal?.aborted) {
+            return Promise.reject(signal.reason);
+          }
+          const id = ++next;
+          if (onMessage) {
+            channels.set(id, onMessage);
+          }
+          let abort;
+          const aborted = new Promise((_, reject) => {
+            abort = () => {
+              reject(signal.reason);
+              post(`{"cancel":${id}}`);
+            };
+            signal?.addEventListener('abort', abort, { once: true });
+          });
+          return Promise.race([send(id, action, payload), aborted]).finally(() => {
+            signal?.removeEventListener('abort', abort);
+            channels.delete(id);
+            pending.delete(id);
+          });
         };
       })();
       JS
@@ -187,6 +210,8 @@ module RadbasView
     # A call the page made with `fetch`, see `on_request`. Answer it with
     # `finish`, on the UI thread.
     class Request
+      # the page's id for the call
+      getter id : Int64
       getter action : String
       # JSON text, or the bytes as they were sent
       getter body : Body
@@ -195,7 +220,7 @@ module RadbasView
       protected property? finished = false
       @cancelled = Atomic(Bool).new(false)
 
-      def initialize(@action : String, @body : Body, @native : Void*)
+      def initialize(@id : Int64, @action : String, @body : Body, @native : Void*)
       end
 
       # True once the page gave up on it (the page is gone, or the call was
@@ -377,10 +402,18 @@ module RadbasView
       false
     end
 
-    # The action of a call to *path* (percent-encoded, may start with `/`),
-    # nil if it's a file.
-    def self.ipc_action(path : String) : String?
-      URI.decode(path).lchop('/').lchop?(IPC_PATH)
+    # Whether *path* (percent-encoded, may start with `/`) is a call
+    # (`IPC_PATH`), not a file.
+    def self.ipc?(path : String) : Bool
+      path.lchop('/').starts_with?(IPC_PATH)
+    end
+
+    # The id and action of a call to *path*, nil if it isn't
+    # `IPC_PATH` + `<id>/<action>`.
+    def self.ipc_call(path : String) : {Int64, String}?
+      id, _, action = (path.lchop('/').lchop?(IPC_PATH) || return).partition('/')
+      number = id.to_i64? || return
+      {number, URI.decode(action)} unless action.empty?
     end
 
     # Platform code calls it for a request to `ORIGIN` with the URL's *path*
@@ -391,7 +424,8 @@ module RadbasView
     # by the CSP, like for `receive`), the `Content-Type` header and the
     # body; it's only asked for calls. Nothing raises out of it.
     protected def answer(path : String, method : String, native : Void*, & : -> {String?, String?, Bytes}) : Resource?
-      action = WebView.ipc_action(path) || return serve(path)
+      return serve(path) unless WebView.ipc?(path)
+      id, action = WebView.ipc_call(path) || return Resource.text(400, "expected #{IPC_PATH}<id>/<action>")
       return Resource.text(405, "calls are POST requests") unless method == "POST"
       source, type, body = yield
       # only the loaded page may call, like `receive`
@@ -402,7 +436,7 @@ module RadbasView
       end
       handler = @on_request || return Resource.text(503, "calls aren't handled")
       binary = type.try(&.partition(';')[0].strip) == "application/octet-stream"
-      request = Request.new(action, binary ? body : String.new(body), native)
+      request = Request.new(id, action, binary ? body : String.new(body), native)
       @requests[native] = request
       handler.call(request)
       nil

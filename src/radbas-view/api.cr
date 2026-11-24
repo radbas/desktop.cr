@@ -23,7 +23,10 @@ module RadbasView
 
     # A call the page posted. *raw*: the page fetches a binary result
     # instead of getting it as base64.
-    record Call, id : Int64, action : String, body : Body, raw : Bool = false
+    record Posted, id : Int64, action : String, body : Body, raw : Bool = false
+
+    # The page aborted call *id*.
+    record Cancel, id : Int64
 
     # Binary results of posted calls, until the page fetches them. One the
     # page never fetches (it reloaded meanwhile) is dropped after `KEEP`.
@@ -120,6 +123,9 @@ module RadbasView
 
     @router = ApiRouter.new
     @stash = Stash.new
+    # the calls whose handlers haven't returned yet, by id
+    @calls = {} of Int64 => Call
+    @calls_lock = Mutex.new
     # `view.run` blocks the main thread inside C, so async work needs its own threads
     @workers : Fiber::ExecutionContext::Parallel?
     @outbox = Outbox.new
@@ -131,19 +137,23 @@ module RadbasView
     end
 
     # what a posted message has, before it's checked
-    private record Fields, id : Int64?, action : String?, payload : String?, bytes : String?, raw : Bool
+    private record Fields, id : Int64?, action : String?, payload : String?, bytes : String?, raw : Bool,
+      cancel : Int64?
 
-    # The call in *message*, or why it's malformed (with the call id, if
-    # there is one, to answer it). The payload stays JSON text, bytes (sent
-    # as base64 in `bytes`) are decoded.
-    def self.parse(message : String) : Call | {Int64?, String}
+    # The call or cancel in *message*, or why it's malformed (with the call
+    # id, if there is one, to answer it). The payload stays JSON text, bytes
+    # (sent as base64 in `bytes`) are decoded.
+    def self.parse(message : String) : Posted | Cancel | {Int64?, String}
       fields = read_fields(message)
       return {nil, fields} if fields.is_a?(String)
+      if cancel = fields.cancel
+        return Cancel.new(cancel)
+      end
       id = fields.id || return {nil, "no call id"}
       action = fields.action || return {id, "expected __call(action: string, payload)"}
-      bytes = fields.bytes || return Call.new(id, action, fields.payload || "null", fields.raw)
+      bytes = fields.bytes || return Posted.new(id, action, fields.payload || "null", fields.raw)
       begin
-        Call.new(id, action, Base64.decode(bytes), fields.raw)
+        Posted.new(id, action, Base64.decode(bytes), fields.raw)
       rescue Base64::Error
         {id, "bytes aren't base64"}
       end
@@ -153,21 +163,41 @@ module RadbasView
     private def self.read_fields(message : String) : Fields | String
       pull = JSON::PullParser.new(message)
       return "not an object" unless pull.kind.begin_object?
-      id = action = payload = bytes = nil
+      id = action = payload = bytes = cancel = nil
       raw = false
       pull.read_object do |key|
         case key
-        when "id"      then id = pull.kind.int? ? pull.read_int : pull.skip
-        when "action"  then action = pull.kind.string? ? pull.read_string : pull.skip
+        when "id"      then id = read_int?(pull)
+        when "action"  then action = read_string?(pull)
         when "payload" then payload = pull.read_raw
-        when "bytes"   then bytes = pull.kind.string? ? pull.read_string : pull.skip
-        when "raw"     then raw = pull.kind.bool? ? pull.read_bool : (pull.skip; false)
+        when "bytes"   then bytes = read_string?(pull)
+        when "raw"     then raw = read_true?(pull)
+        when "cancel"  then cancel = read_int?(pull)
         else                pull.skip
         end
       end
-      Fields.new(id, action, payload, bytes, raw)
+      Fields.new(id, action, payload, bytes, raw, cancel)
     rescue JSON::ParseException
       "not JSON"
+    end
+
+    # the next value if it's an integer, otherwise skipped
+    private def self.read_int?(pull : JSON::PullParser) : Int64?
+      return pull.read_int if pull.kind.int?
+      pull.skip
+    end
+
+    # the next value if it's a string, otherwise skipped
+    private def self.read_string?(pull : JSON::PullParser) : String?
+      return pull.read_string if pull.kind.string?
+      pull.skip
+    end
+
+    # whether the next value is `true`
+    private def self.read_true?(pull : JSON::PullParser) : Bool
+      return pull.read_bool if pull.kind.bool?
+      pull.skip
+      false
     end
 
     # The JS that settles posted call *id* with *reply*. A binary result
@@ -178,6 +208,12 @@ module RadbasView
                in Bytes  then stash ? "#{stash.put(body)}, 2" : "#{Base64.strict_encode(body).to_json}, 1"
                end
       "typeof __reply === 'function' && __reply(#{id}, #{result})"
+    end
+
+    # The JS that hands a message of call *id* (JSON text) to its
+    # `onMessage`, see `js_json`.
+    def self.channel_script(id : Int64, json : String) : String
+      "typeof __channel === 'function' && __channel(#{id}, #{js_json(json)})"
     end
 
     # The JS that hands *payload* to the page's `__message`, see `js_json`.
@@ -251,8 +287,8 @@ module RadbasView
     end
 
     # Registers *block* for `call(name, payload)`, with the payload as a
-    # *type*, see `App#handle`.
-    def handle(name : String, type : T.class, mode : HandlerMode = :sync, &block : T -> U) : Nil forall T, U
+    # *type* and optionally the `Call`, see `App#handle`.
+    def handle(name : String, type : T.class, mode : HandlerMode = :sync, &block : T, Call -> U) : Nil forall T, U
       @router.register(name, type, mode, &block)
     end
 
@@ -274,33 +310,53 @@ module RadbasView
     # nothing may raise out of it
     private def receive(message : String) : Nil
       return if @outbox.closed?
-      case call = Api.parse(message)
-      in Call
-        process(call)
+      case parsed = Api.parse(message)
+      in Posted
+        process(parsed)
+      in Cancel
+        @calls_lock.synchronize { @calls[parsed.id]? }.try &.cancel
       in Tuple
-        id, reason = call
+        id, reason = parsed
         Log.error { "malformed __call: #{reason}" }
-        reply(Call.new(id, "", "null"), @router.error(reason)) if id
+        reply(Posted.new(id, "", "null"), @router.error(reason)) if id
       end
     rescue ex
       Log.error(exception: ex) { "__call failed" } rescue nil
     end
 
-    private def process(call : Call) : Nil
-      case @router.mode(call.action)
+    private def process(posted : Posted) : Nil
+      call = start(posted.id)
+      case @router.mode(posted.action)
       in .sync?
         # outside the web view's callback: a handler may run a modal loop
         # (dialogs, moving the window), which isn't safe in there. Called on
         # the UI thread, like `close`, so the view still exists.
         @view.dispatch do
           next if @outbox.closed?
-          reply(call, @router.call(call.action, call.body))
+          reply(posted, run(posted.action, posted.body, call))
           # already on the UI thread, no need to wait for the scheduled flush
           flush
         end
       in .async?
-        workers.spawn { reply(call, @router.call(call.action, call.body)) }
+        workers.spawn { reply(posted, run(posted.action, posted.body, call)) }
       end
+    end
+
+    # A `Call` for page id *id*, its messages go to the outbox.
+    private def start(id : Int64) : Call
+      call = Call.new(id, ->(json : String) { send(Api.channel_script(id, json)) })
+      @calls_lock.synchronize { @calls[id] = call }
+      call
+    end
+
+    # Runs the handler of *action* for *call*, unless the page gave up on it
+    # already. After it returns, the call takes no messages any more.
+    private def run(action : String, body : Body, call : Call) : ApiRouter::Reply
+      return @router.error("cancelled") if call.cancelled?
+      @router.call(action, body, call)
+    ensure
+      call.done
+      @calls_lock.synchronize { @calls.delete(call.id) }
     end
 
     # UI thread, inside the web view's callback (see `WebView#on_request`):
@@ -309,19 +365,21 @@ module RadbasView
       return if @outbox.closed?
       return fetch_result(request) if request.action == WebView::RESULT_ACTION
       mark = @outbox.mark
+      call = start(request.id)
       case @router.mode(request.action)
       in .sync?
         @view.dispatch do
-          next if @outbox.closed? || request.cancelled?
-          reply = @router.call(request.action, request.body)
+          next if @outbox.closed?
+          call.cancel if request.cancelled?
+          reply = run(request.action, request.body, call)
           # what the handler published goes out first
           flush
           @view.finish(request, Api.response(reply, @outbox.since(mark)))
         end
       in .async?
         workers.spawn do
-          next if request.cancelled?
-          response = Api.response(@router.call(request.action, request.body), @outbox.since(mark))
+          call.cancel if request.cancelled?
+          response = Api.response(run(request.action, request.body, call), @outbox.since(mark))
           @view.dispatch { @view.finish(request, response) unless @outbox.closed? }
         end
       end
@@ -341,8 +399,8 @@ module RadbasView
     end
 
     # any thread
-    private def reply(call : Call, reply : ApiRouter::Reply) : Nil
-      send(Api.reply_script(call.id, reply, (@stash if call.raw)))
+    private def reply(posted : Posted, reply : ApiRouter::Reply) : Nil
+      send(Api.reply_script(posted.id, reply, (@stash if posted.raw)))
     end
 
     # any thread: queues *script*, the first one since the last flush

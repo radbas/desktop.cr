@@ -80,15 +80,22 @@ describe "WebView.bridge" do
   end
 end
 
-describe "WebView.ipc_action" do
-  it "is the decoded action of a call" do
-    WebView.ipc_action("/__ipc/greet").should eq("greet")
-    WebView.ipc_action("/__ipc/dialog%2Fopen").should eq("dialog/open")
+describe "WebView.ipc_call" do
+  it "is the id and the decoded action of a call" do
+    WebView.ipc_call("/__ipc/12/greet").should eq({12_i64, "greet"})
+    WebView.ipc_call("/__ipc/3/dialog%2Fopen").should eq({3_i64, "dialog/open"})
   end
 
-  it "is nil for files" do
-    WebView.ipc_action("/index.html").should be_nil
-    WebView.ipc_action("/assets/__ipc/x").should be_nil
+  it "is nil without an id or an action" do
+    WebView.ipc_call("/__ipc/greet").should be_nil
+    WebView.ipc_call("/__ipc/x/greet").should be_nil
+    WebView.ipc_call("/__ipc/1/").should be_nil
+  end
+
+  it "tells calls from files" do
+    WebView.ipc?("/__ipc/1/greet").should be_true
+    WebView.ipc?("/index.html").should be_false
+    WebView.ipc?("/assets/__ipc/x").should be_false
   end
 end
 
