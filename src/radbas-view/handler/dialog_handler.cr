@@ -40,6 +40,8 @@ module RadbasView
         JSON::Any.new(@window.save_dialog(title: request.title, default_path: request.default_path,
           filters: request.filters))
       end
+    rescue ex : NativeWindow::DialogOpen
+      raise ApiError.new(ex.message)
     end
 
     def self.parse(payload : JSON::Any, kind : Kind) : Request

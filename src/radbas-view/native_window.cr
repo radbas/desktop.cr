@@ -78,9 +78,16 @@ module RadbasView
 
     Log = ::Log.for("window")
 
+    # Raised by `open_dialog` / `save_dialog` while one of them is open: calls
+    # keep arriving during the dialog's event loop, a second dialog would
+    # stack on top of the first.
+    class DialogOpen < Exception
+    end
+
     getter? frameless = false
     # NSWindow* / GtkWindow* / HWND
     @handle : Void*
+    @dialog_open = false
 
     def initialize(@view : WebView)
       @handle = @view.window
@@ -101,10 +108,11 @@ module RadbasView
     #
     # Runs a nested event loop on the UI thread: call it from a sync handler
     # or a `WebView#dispatch` block, never from inside a web view callback.
+    # Raises `DialogOpen` while another dialog is open.
     def open_dialog(*, title : String? = nil, default_path : String? = nil,
                     filters : Array(FileFilter) = [] of FileFilter,
                     multiple : Bool = false, directory : Bool = false) : Array(String)?
-      show_open_dialog(DialogOptions.new(title, default_path, filters), multiple, directory)
+      modal_dialog { show_open_dialog(DialogOptions.new(title, default_path, filters), multiple, directory) }
     end
 
     # Native save dialog, modal to the window, returns the chosen path or
@@ -117,7 +125,17 @@ module RadbasView
     # Runs a nested event loop, see `open_dialog`.
     def save_dialog(*, title : String? = nil, default_path : String? = nil,
                     filters : Array(FileFilter) = [] of FileFilter) : String?
-      show_save_dialog(DialogOptions.new(title, default_path, filters))
+      modal_dialog { show_save_dialog(DialogOptions.new(title, default_path, filters)) }
+    end
+
+    private def modal_dialog(&)
+      raise DialogOpen.new("a dialog is already open") if @dialog_open
+      @dialog_open = true
+      begin
+        yield
+      ensure
+        @dialog_open = false
+      end
     end
 
     def restore_placement(path : Path) : Nil
