@@ -16,10 +16,14 @@ module RadbasView
     @@cursor_hook = Pointer(Void).null
     @@sizing_cursor = Pointer(Void).null
 
-    @subclassed = false
     @background_brush = Pointer(Void).null
     # filters of the open file dialog, it may only point into them, see `with_file_dialog`
     @dialog_filters : {Array(Slice(UInt16)), Array(LibCom::FilterSpec)}?
+
+    def initialize(@view : WebView)
+      previous_def
+      subclass
+    end
 
     def self.app_id=(id : String)
     end
@@ -39,19 +43,7 @@ module RadbasView
       Dwm.DwmSetWindowAttribute(@handle, Dwm::DWMWA_BORDER_COLOR, pointerof(colorref), sizeof(UInt32))
 
       fill_window(colorref)
-
-      # WebView2 fills the area around its last frame with this while a resize
-      # renders, and shows it until the page has painted (white by default)
-      return if @browser.null?
-      unless controller = Com.query(@browser, WebView2::IID_CONTROLLER2)
-        Log.warn { "WebView2 runtime has no ICoreWebView2Controller2, can't set the background" }
-        return
-      end
-      # COREWEBVIEW2_COLOR {A, R, G, B} as one little endian value
-      argb = 0xFF_u32 | (r.to_u32 << 8) | (g.to_u32 << 16) | (b.to_u32 << 24)
-      result = Com.call(Int32, controller, WebView2::CONTROLLER2_PUT_DEFAULT_BACKGROUND_COLOR, argb)
-      Com.release(controller)
-      Log.warn { "can't set the WebView2 background (0x%08X)" % result.to_u32! } unless result == Com::S_OK
+      @view.background = rgb
     end
 
     # Whatever WebView2 hasn't rendered yet after a resize or maximize: the
@@ -75,7 +67,6 @@ module RadbasView
     def frameless!
       return if @frameless
       @frameless = true
-      subclass
 
       before = client_size
       # force WM_NCCALCSIZE so the caption disappears right away
@@ -280,45 +271,17 @@ module RadbasView
       @view.show_maximized = maximized == 1 if hidden
     end
 
-    def hook_close
-      subclass
-    end
-
-    # WebView2 zooms on Ctrl + wheel, Ctrl +/-/0 and pinch on its own, also
-    # before the page's script runs
-    def disable_zoom
-      @view.with_settings do |settings|
-        result = Com.call(Int32, settings, WebView2::SETTINGS_PUT_IS_ZOOM_CONTROL_ENABLED, 0)
-        Log.warn { "can't disable WebView2 zoom (0x%08X)" % result.to_u32! } unless result == Com::S_OK
-
-        if settings5 = Com.query(settings, WebView2::IID_SETTINGS5)
-          result = Com.call(Int32, settings5, WebView2::SETTINGS5_PUT_IS_PINCH_ZOOM_ENABLED, 0)
-          Com.release(settings5)
-          Log.warn { "can't disable WebView2 pinch zoom (0x%08X)" % result.to_u32! } unless result == Com::S_OK
-        else
-          Log.warn { "WebView2 runtime has no ICoreWebView2Settings5, can't disable pinch zoom" }
-        end
-      end
-    end
-
     def install_menu(app_name : String)
     end
 
-    # Always installed once needed, the messages are handled per feature.
-    # *self* is passed as the subclass data, it lives as long as the window.
+    # Installed in `initialize`, the messages are handled per feature (the
+    # sizing cursor always, the frame only when frameless). *self* is passed
+    # as the subclass data, it lives as long as the window.
     private def subclass
-      return if @subclassed
-      @subclassed = true
-
       proc = @@subclass_proc ||= ->(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64, _id : UInt64, data : UInt64) : Int64 {
         NativeWindow.subclass_proc(Pointer(Void).new(data).as(NativeWindow), hwnd, msg, w, l)
       }
       Comctl32.SetWindowSubclass(@handle, proc.pointer, SUBCLASS_ID, self.as(Void*).address)
-    end
-
-    # :nodoc:
-    def close_hooked? : Bool
-      !@on_close_request.nil?
     end
 
     # hand the current mouse press over to the window manager
@@ -330,11 +293,6 @@ module RadbasView
     # :nodoc:
     def self.subclass_proc(window : NativeWindow, hwnd : Void*, msg : UInt32, w : UInt64, l : Int64) : Int64
       case msg
-      when User32::WM_CLOSE
-        if window.close_hooked?
-          window.close_requested
-          return 0_i64
-        end
       when User32::WM_NCCALCSIZE
         return nc_calc_size(hwnd, w, l) if window.frameless? && w != 0
       when User32::WM_NCHITTEST

@@ -10,19 +10,31 @@ module RadbasView
   # (installed by `BRIDGE` before any page script) posts a string, which
   # arrives in the `on_message` block; `eval` answers.
   #
+  # Layers: `platform/*` (C bindings) < `WebView` (window, browser, event
+  # loop) < `NativeWindow` (window chrome, only through `window`) < `Api` and
+  # the handlers < `App`.
+  #
   # Platform files implement:
   #   initialize(title, debug, state_dir)  raises `Error`; *state_dir* is where
   #                       the web view may keep its profile (only WebView2 does)
-  #   window, browser     the native handles, see `NativeWindow`
+  #   window              the native window (GtkWindow* / NSWindow* / HWND), for `NativeWindow`
+  #   browser             the native web view (WebKitWebView* / WKWebView* / ICoreWebView2Controller*)
   #   ORIGIN              where `load` serves the page from, ends with `/`
+  #   background=(rgb)    the web view's background until the page paints and around
+  #                       its last frame while a resize renders
+  #   disable_zoom        switch off the web view's own zoom (Ctrl + wheel, pinch)
   #   min_size=, size=, add_init_script, eval, show, run, terminate, destroy
   #   navigate(url)       private, open *url* in the web view
   #   wake                private, make the UI thread call `drain` soon, from any thread
-  # and call `drain`, `receive` (what the page posted) and `serve` (a request
-  # to `ORIGIN`) from their callbacks.
+  # and call `drain`, `receive` (what the page posted), `serve` (a request
+  # to `ORIGIN`) and `close_requested` (the OS asks the window to close) from
+  # their callbacks. Only on one platform: `on_zoom` (macOS, AppKit's zoom),
+  # `show_maximized=` (Windows, `show` maximizes).
   class WebView
     class Error < Exception
     end
+
+    alias RGB = {UInt8, UInt8, UInt8}
 
     Log = ::Log.for("webview")
 
@@ -92,6 +104,11 @@ module RadbasView
 
     # A served file: HTTP status, MIME type (no parameters), body.
     record Resource, status : Int32, type : String, body : Bytes
+
+    # Called instead of closing on the close button, Alt+F4, Cmd+W, Cmd+Q and
+    # Dock "Quit". Has to quit via `terminate`. Without it the window closes
+    # and `run` ends.
+    property on_close_request : Proc(Nil)?
 
     @queue = DispatchQueue.new
     @on_message : Proc(String, Nil)?
@@ -176,6 +193,18 @@ module RadbasView
       @on_message.try &.call(message)
     rescue ex
       Log.error(exception: ex) { "message handler failed" } rescue nil
+    end
+
+    # Platform code calls it when the OS asks the window to close: true if it
+    # may, otherwise `on_close_request` decides. Nothing raises out of it.
+    protected def close_requested : Bool
+      handler = @on_close_request || return true
+      handler.call
+      false
+    rescue ex
+      Log.error(exception: ex) { "close request failed, quitting" } rescue nil
+      terminate rescue nil
+      false
     end
 
     # Platform code calls it for a request to `ORIGIN` with the URL's

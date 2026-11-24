@@ -145,9 +145,11 @@ module RadbasView
     # *hwnd* is `window`, which isn't set yet while it's being created.
     def window_message(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64) : Int64?
       case msg
+      when User32::WM_CLOSE
+        # the default destroys the window, which ends `run`
+        close_requested ? nil : 0_i64
       when User32::WM_SIZE
-        measure_frame(hwnd) if w == User32::SIZE_RESTORED
-        fit_browser(hwnd) unless w == User32::SIZE_MINIMIZE
+        resized(hwnd, w)
         nil
       when User32::WM_MOVE, User32::WM_MOVING
         # popups (select, date pickers) are positioned in screen coordinates
@@ -155,10 +157,7 @@ module RadbasView
         nil
       when User32::WM_ACTIVATE
         result = User32.DefWindowProcW(hwnd, msg, w, l)
-        # LOWORD(wParam): keyboard focus goes back into the page
-        if (w & 0xFFFF) != User32::WA_INACTIVE && !@browser.null?
-          Com.call(Int32, @browser, WebView2::CONTROLLER_MOVE_FOCUS, WebView2::MOVE_FOCUS_REASON_PROGRAMMATIC)
-        end
+        focus_page unless (w & 0xFFFF) == User32::WA_INACTIVE # LOWORD(wParam)
         result
       when User32::WM_GETMINMAXINFO
         apply_min_size(hwnd, Pointer(User32::MINMAXINFO).new(l.to_u64!))
@@ -173,6 +172,18 @@ module RadbasView
         terminate
         nil
       end
+    end
+
+    # WM_SIZE, *kind* is its wParam
+    private def resized(hwnd : Void*, kind : UInt64) : Nil
+      measure_frame(hwnd) if kind == User32::SIZE_RESTORED
+      fit_browser(hwnd) unless kind == User32::SIZE_MINIMIZE
+    end
+
+    # keyboard focus goes back into the page when the window is activated
+    private def focus_page : Nil
+      return if @browser.null?
+      Com.call(Int32, @browser, WebView2::CONTROLLER_MOVE_FOCUS, WebView2::MOVE_FOCUS_REASON_PROGRAMMATIC)
     end
 
     # Pumps messages until the environment and controller exist (WebView2
@@ -249,8 +260,43 @@ module RadbasView
       Com.check(Com.call(Int32, @browser, WebView2::CONTROLLER_PUT_IS_VISIBLE, 1), "show the web view")
     end
 
-    # :nodoc: yields the ICoreWebView2Settings*, for `NativeWindow` too
-    def with_settings(& : Void* ->) : Nil
+    # WebView2 fills the area around its last frame with this while a resize
+    # renders, and shows it until the page has painted (white by default).
+    # The window's class brush covers what's outside the web view, see
+    # `NativeWindow#background=`.
+    def background=(rgb : RGB)
+      return if @browser.null?
+      unless controller = Com.query(@browser, WebView2::IID_CONTROLLER2)
+        Log.warn { "WebView2 runtime has no ICoreWebView2Controller2, can't set the background" }
+        return
+      end
+      r, g, b = rgb
+      # COREWEBVIEW2_COLOR {A, R, G, B} as one little endian value
+      argb = 0xFF_u32 | (r.to_u32 << 8) | (g.to_u32 << 16) | (b.to_u32 << 24)
+      result = Com.call(Int32, controller, WebView2::CONTROLLER2_PUT_DEFAULT_BACKGROUND_COLOR, argb)
+      Com.release(controller)
+      Log.warn { "can't set the WebView2 background (0x%08X)" % result.to_u32! } unless result == Com::S_OK
+    end
+
+    # WebView2 zooms on Ctrl + wheel, Ctrl +/-/0 and pinch on its own, also
+    # before the page's script runs
+    def disable_zoom : Nil
+      with_settings do |settings|
+        result = Com.call(Int32, settings, WebView2::SETTINGS_PUT_IS_ZOOM_CONTROL_ENABLED, 0)
+        Log.warn { "can't disable WebView2 zoom (0x%08X)" % result.to_u32! } unless result == Com::S_OK
+
+        if settings5 = Com.query(settings, WebView2::IID_SETTINGS5)
+          result = Com.call(Int32, settings5, WebView2::SETTINGS5_PUT_IS_PINCH_ZOOM_ENABLED, 0)
+          Com.release(settings5)
+          Log.warn { "can't disable WebView2 pinch zoom (0x%08X)" % result.to_u32! } unless result == Com::S_OK
+        else
+          Log.warn { "WebView2 runtime has no ICoreWebView2Settings5, can't disable pinch zoom" }
+        end
+      end
+    end
+
+    # yields the ICoreWebView2Settings*
+    private def with_settings(& : Void* ->) : Nil
       settings = Pointer(Void).null
       Com.check(Com.call(Int32, @core, WebView2::WEBVIEW_GET_SETTINGS, pointerof(settings)), "get the WebView2 settings")
       begin
@@ -313,7 +359,7 @@ module RadbasView
         dispatch do
           message = "The web view stopped unexpectedly (exit code 0x%08X), the app will close." % exit_code.to_u32!
           User32.MessageBoxW(@window, message.to_utf16, @title.to_utf16, User32::MB_OK | User32::MB_ICONERROR)
-          # through `NativeWindow#on_close_request` if it's hooked, so the placement is saved
+          # through `on_close_request` if it's set, so the placement is saved
           User32.PostMessageW(@window, User32::WM_CLOSE, 0, 0)
         end
       when WebView2::PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED

@@ -55,6 +55,8 @@ APP_JS = <<-JS
   out.env = { url: location.href, origin: location.origin, secure: window.isSecureContext, storage, uncaught,
     focus: document.hasFocus() };
   await __call('done', out);
+  // the same quit as the close button and `win.close()`
+  await __call('window', 'close');
   JS
 
 CSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self'"
@@ -110,14 +112,13 @@ app.handle("later", mode: :deferred) { |payload| JSON::Any.new(payload.as_i64 + 
 app.handle("fail") { |_payload| raise RadbasView::ApiError.new("nope") }
 
 result = nil
-app.on_start do |api, window|
+app.on_start do |api|
   api.handle("publish") do |_payload|
     api.publish("tick", {n: 1})
     JSON::Any.new(nil)
   end
   api.handle("done") do |payload|
     result = payload
-    window.close_requested
     JSON::Any.new(nil)
   end
 end

@@ -119,6 +119,12 @@ module RadbasView
       send(Pointer(Void), self.class("NSNumber"), "numberWithBool:", value ? YES : NO)
     end
 
+    # autoreleased NSColor, sRGB, opaque
+    def self.color(rgb : {UInt8, UInt8, UInt8}) : Void*
+      r, g, b = rgb
+      send(Pointer(Void), self.class("NSColor"), "colorWithSRGBRed:green:blue:alpha:", r / 255.0, g / 255.0, b / 255.0, 1.0)
+    end
+
     def self.app : Void*
       send(Pointer(Void), self.class("NSApplication"), "sharedApplication")
     end

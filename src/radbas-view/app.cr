@@ -123,9 +123,9 @@ module RadbasView
       begin
         view.min_size = @min_size
         view.size = @size
+        view.disable_zoom
         window = NativeWindow.new(view)
         window.background = @color
-        window.disable_zoom
         # after `size=`: Windows and macOS shrink the hidden window by the title bar, so the page keeps its size
         window.frameless! if @frameless
         @icon.try { |icon| window.icon = icon }
@@ -145,7 +145,7 @@ module RadbasView
             view.terminate
           end
         end
-        window.on_close_request(&quit)
+        view.on_close_request = quit
 
         api = Api.new(view)
         # sync: they run on the UI thread, required for anything touching the window

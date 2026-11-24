@@ -26,10 +26,6 @@ module RadbasView
     # WKWebView*
     getter browser : Void* = Pointer(Void).null
 
-    # Called instead of closing on the close button, Cmd+W, Cmd+Q and Dock
-    # "Quit", see `NativeWindow#on_close_request`. Has to quit via `terminate`.
-    property on_close_request : Proc(Nil)?
-
     # Called instead of AppKit's `zoom:` (Option + green button, a double
     # click on the native title bar), see `NativeWindow#maximize`.
     property on_zoom : Proc(Nil)?
@@ -169,18 +165,6 @@ module RadbasView
       end
     end
 
-    # :nodoc: true if the window may close, otherwise `on_close_request`
-    # decides
-    protected def close_requested : Bool
-      handler = @on_close_request || return true
-      handler.call
-      false
-    rescue ex
-      Log.error(exception: ex) { "close request failed, quitting" } rescue nil
-      terminate rescue nil
-      false
-    end
-
     # :nodoc: true if AppKit may zoom, otherwise `on_zoom` does
     protected def zoom_requested : Bool
       handler = @on_zoom || return true
@@ -231,6 +215,26 @@ module RadbasView
       ObjC.send(Nil, task, "didFinish")
     rescue ex
       Log.error(exception: ex) { "can't answer a #{SCHEME}: request" } rescue nil
+    end
+
+    # WKWebView paints opaque white until the page has painted, and around its
+    # last frame while a resize renders. Without its own background the
+    # window's shows through instead, see `NativeWindow#background=`.
+    def background=(rgb : RGB)
+      # KVC resolves the key to the private `_setDrawsBackground:`, an unknown key raises
+      if ObjC.responds?(@browser, "_setDrawsBackground:")
+        ObjC.send(Nil, @browser, "setValue:forKey:", ObjC.bool(false), ObjC.string("drawsBackground"))
+      end
+
+      # rubber band / overscroll area (macOS 12+)
+      if ObjC.responds?(@browser, "setUnderPageBackgroundColor:")
+        ObjC.send(Nil, @browser, "setUnderPageBackgroundColor:", ObjC.color(rgb))
+      end
+    end
+
+    # WKWebView has no zoom shortcuts, and pinch only zooms with
+    # `allowsMagnification`, which is off by default
+    def disable_zoom : Nil
     end
 
     def min_size=(size : {Int32, Int32})

@@ -21,14 +21,11 @@ module RadbasView
       LibGtk.gtk_widget_destroy(dialog)
     end
 
-    # On a resize WebKit keeps showing its last frame until the web process
-    # delivers one at the new size, the rest is filled with the web view's and
-    # the window's background. Both default to the theme (white).
+    # Around the web view's last frame while a resize renders, together with
+    # `WebView#background=`. Defaults to the theme (white).
     def background=(rgb : RGB)
+      @view.background = rgb
       r, g, b = rgb
-      rgba = LibGtk::GdkRGBA.new(red: r / 255.0, green: g / 255.0, blue: b / 255.0, alpha: 1.0)
-      LibWebKit.webkit_web_view_set_background_color(@browser, pointerof(rgba))
-
       provider = LibGtk.gtk_css_provider_new
       LibGtk.gtk_css_provider_load_from_data(provider, "window { background-color: rgb(#{r}, #{g}, #{b}); }", -1, nil)
       LibGtk.gtk_style_context_add_provider(LibGtk.gtk_widget_get_style_context(@handle), provider,
@@ -294,27 +291,6 @@ module RadbasView
       LibGtk.gtk_window_resize(@handle, width, height) if width > 0 && height > 0
       LibGtk.gtk_window_move(@handle, x, y)
       maximize if maximized == 1
-    end
-
-    def hook_close
-      handler = ->(_widget : Void*, _event : Void*, data : Void*) : LibGtk::Gboolean {
-        data.as(NativeWindow).close_requested
-        1 # keep the window
-      }
-      # self lives as long as the window
-      LibGtk.g_signal_connect_data(@handle, "delete-event", handler.pointer, self.as(Void*), nil, 0)
-    end
-
-    # WebKit zooms the page on a touchpad pinch on its own, the page never
-    # sees it. "event" runs before WebKit's class handler, TRUE drops the
-    # pinch. A touchscreen pinch reaches the page first, `disableZoom` in
-    # `@radbas/view` stops it.
-    def disable_zoom
-      handler = ->(_widget : Void*, event : Void*, _data : Void*) : LibGtk::Gboolean {
-        # GdkEvent starts with its GdkEventType
-        event.as(Int32*).value == LibGtk::TOUCHPAD_PINCH ? 1 : 0
-      }
-      LibGtk.g_signal_connect_data(@browser, "event", handler.pointer, nil, nil, 0)
     end
 
     def install_menu(app_name : String)

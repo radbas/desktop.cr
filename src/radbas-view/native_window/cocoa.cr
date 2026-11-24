@@ -35,24 +35,11 @@ module RadbasView
       ObjC.send(Int64, alert, "runModal")
     end
 
-    # WKWebView paints opaque white until the page has painted, and around its
-    # last frame while a resize renders. Without its own background the
-    # window's shows through instead.
+    # Shows through the web view, which doesn't draw its own background
+    # (`WebView#background=`).
     def background=(rgb : RGB)
-      r, g, b = rgb
-      color = ObjC.send(Pointer(Void), ObjC.class("NSColor"), "colorWithSRGBRed:green:blue:alpha:",
-        r / 255.0, g / 255.0, b / 255.0, 1.0)
-      ObjC.send(Nil, @handle, "setBackgroundColor:", color)
-
-      # KVC resolves the key to the private `_setDrawsBackground:`, an unknown key raises
-      if ObjC.responds?(@browser, "_setDrawsBackground:")
-        ObjC.send(Nil, @browser, "setValue:forKey:", ObjC.bool(false), ObjC.string("drawsBackground"))
-      end
-
-      # rubber band / overscroll area (macOS 12+)
-      if ObjC.responds?(@browser, "setUnderPageBackgroundColor:")
-        ObjC.send(Nil, @browser, "setUnderPageBackgroundColor:", color)
-      end
+      ObjC.send(Nil, @handle, "setBackgroundColor:", ObjC.color(rgb))
+      @view.background = rgb
     end
 
     # Keeps the traffic lights and native resizing, the content extends below
@@ -125,11 +112,6 @@ module RadbasView
     def icon=(png : Bytes)
     end
 
-    # WKWebView has no zoom shortcuts, and pinch only zooms with
-    # `allowsMagnification`, which is off by default
-    def disable_zoom
-    end
-
     # NSWindow's own frame string, restored with `setFrameFromString:`
     def placement : String?
       ObjC.to_s(ObjC.send(Pointer(Void), @handle, "stringWithSavedFrame"))
@@ -137,13 +119,6 @@ module RadbasView
 
     def placement=(value : String)
       ObjC.send(Nil, @handle, "setFrameFromString:", ObjC.string(value))
-    end
-
-    # The close button, Cmd+W, Cmd+Q and Dock "Quit" call `close_requested`
-    # instead of closing, see `WebView#on_close_request`. Quitting is
-    # cancelled, which also cancels a logout or shutdown.
-    def hook_close
-      @view.on_close_request = -> { close_requested }
     end
 
     # Without a main menu Cmd+C / Cmd+V / Cmd+Q etc. do nothing: WKWebView gets

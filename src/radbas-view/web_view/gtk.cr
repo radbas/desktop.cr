@@ -18,6 +18,7 @@ module RadbasView
     @manager : Void*
     @loop : Void*
     @destroy_handler : LibC::ULong = 0
+    @delete_handler : LibC::ULong = 0
 
     def initialize(title : String, debug : Bool, state_dir : Path)
       raise Error.new("GTK can't be initialized (no display?)") if LibGtk.gtk_init_check(nil, nil) == 0
@@ -45,6 +46,11 @@ module RadbasView
       # self lives as long as the window
       on_destroy = ->(_widget : Void*, data : Void*) { data.as(WebView).terminate }
       @destroy_handler = LibGtk.g_signal_connect_data(@window, "destroy", on_destroy.pointer, self.as(Void*), nil, 0)
+      # TRUE keeps the window, `on_close_request` quits instead
+      on_delete = ->(_widget : Void*, _event : Void*, data : Void*) : LibGtk::Gboolean {
+        data.as(WebView).close_requested ? 0 : 1
+      }
+      @delete_handler = LibGtk.g_signal_connect_data(@window, "delete-event", on_delete.pointer, self.as(Void*), nil, 0)
       on_message = ->(_manager : Void*, result : Void*, data : Void*) {
         value = LibWebKit.jsc_value_to_string(LibWebKit.webkit_javascript_result_get_js_value(result))
         message = String.new(value)
@@ -80,6 +86,27 @@ module RadbasView
       return if display.null? || String.new(LibGtk.g_type_name_from_instance(display)) != "GdkX11Display"
       Log.info { "X11 with the NVIDIA driver, disabling WebKit's DMA-BUF renderer" }
       ENV["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+    end
+
+    # On a resize WebKit keeps showing its last frame until the web process
+    # delivers one at the new size, the rest is filled with this (and the
+    # window's background, see `NativeWindow#background=`).
+    def background=(rgb : RGB)
+      r, g, b = rgb
+      rgba = LibGtk::GdkRGBA.new(red: r / 255.0, green: g / 255.0, blue: b / 255.0, alpha: 1.0)
+      LibWebKit.webkit_web_view_set_background_color(@browser, pointerof(rgba))
+    end
+
+    # WebKit zooms the page on a touchpad pinch on its own, the page never
+    # sees it. "event" runs before WebKit's class handler, TRUE drops the
+    # pinch. A touchscreen pinch reaches the page first, `disableZoom` in
+    # `@radbas/view` stops it.
+    def disable_zoom : Nil
+      handler = ->(_widget : Void*, event : Void*, _data : Void*) : LibGtk::Gboolean {
+        # GdkEvent starts with its GdkEventType
+        event.as(Int32*).value == LibGtk::TOUCHPAD_PINCH ? 1 : 0
+      }
+      LibGtk.g_signal_connect_data(@browser, "event", handler.pointer, nil, nil, 0)
     end
 
     def min_size=(size : {Int32, Int32})
@@ -146,6 +173,7 @@ module RadbasView
 
     def destroy : Nil
       LibGtk.g_signal_handler_disconnect(@window, @destroy_handler)
+      LibGtk.g_signal_handler_disconnect(@window, @delete_handler)
       LibGtk.gtk_widget_destroy(@window)
       LibGtk.g_object_unref(@manager)
       LibGtk.g_main_loop_unref(@loop)
