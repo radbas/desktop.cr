@@ -94,9 +94,13 @@ module RadbasView
 
     # Opens the window and blocks until the app quits. If startup fails, the
     # error is logged and shown in a native dialog, and the process exits with 1.
+    #
+    # Call it on the main thread (not from a fiber in another execution
+    # context): the window lives there, see `RadbasView.ui_thread`.
     def run : Nil
-      # first, the log file and window placement are opened on this thread too
-      RadbasView.ui_thread = Thread.current
+      unless Thread.current.same?(RadbasView.ui_thread)
+        raise "#{self.class}#run must be called on the main thread"
+      end
       log_file = AppLog.setup(state_dir, @debug)
       Log.info { "#{@info.name} #{@info.version} starting" }
 
