@@ -1,5 +1,7 @@
 require "uri"
-require "../native_window/win32_lib"
+require "../platform/win32"
+require "../platform/com"
+require "../platform/webview2"
 require "./win32_loader"
 
 module RadbasView

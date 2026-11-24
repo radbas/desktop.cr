@@ -1,4 +1,4 @@
-require "./cocoa_lib"
+require "../platform/cocoa"
 
 module RadbasView
   class NativeWindow

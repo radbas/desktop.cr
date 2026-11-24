@@ -2,7 +2,9 @@
 # WebView2Loader. Ported from webview/webview's built-in loader
 # (core/include/webview/detail/platform/windows/webview2/loader.hh),
 # MIT License, Copyright (c) 2017 Serge Zaitsev, (c) 2022 Steffen André Langnes.
-require "../native_window/win32_lib"
+require "../platform/win32"
+require "../platform/com"
+require "../platform/webview2"
 
 module RadbasView
   class WebView

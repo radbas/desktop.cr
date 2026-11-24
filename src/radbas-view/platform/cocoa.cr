@@ -1,6 +1,5 @@
 module RadbasView
-  # Objective-C runtime, AppKit, WebKit and libdispatch, used by `NativeWindow`
-  # and `WebView`.
+  # Objective-C runtime, AppKit, WebKit and libdispatch.
   #
   # `ObjC.send` calls objc_msgSend through a proc, which gets no C ABI lowering
   # for structs. NSPoint and NSSize (two doubles) are passed as two Float64

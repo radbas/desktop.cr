@@ -1,5 +1,5 @@
 require "uri"
-require "../native_window/cocoa_lib"
+require "../platform/cocoa"
 
 module RadbasView
   # NSWindow with a WKWebView in a container view (the inspector docks next

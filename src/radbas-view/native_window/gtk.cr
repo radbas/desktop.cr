@@ -1,4 +1,5 @@
-require "./gtk_lib"
+require "../platform/gtk"
+require "../platform/webkit_gtk"
 
 module RadbasView
   class NativeWindow

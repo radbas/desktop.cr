@@ -1,4 +1,7 @@
-require "./win32_lib"
+require "../platform/win32"
+require "../platform/com"
+require "../platform/webview2"
+require "../platform/file_dialogs"
 
 module RadbasView
   class NativeWindow

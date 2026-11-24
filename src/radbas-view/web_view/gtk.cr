@@ -1,4 +1,5 @@
-require "../native_window/gtk_lib"
+require "../platform/gtk"
+require "../platform/webkit_gtk"
 
 module RadbasView
   # GTK 3 window with a WebKitGTK web view (webkit2gtk-4.1).
