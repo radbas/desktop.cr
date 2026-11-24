@@ -27,7 +27,7 @@ module RadbasView
   #   self.app_id=      set before the window exists (Linux only)
   #   self.alert        modal error dialog, works without a window
   #
-  # All methods must be called on the UI thread (sync and deferred handlers and
+  # All methods must be called on the UI thread (sync handlers and
   # `WebView#dispatch` blocks run there).
   class NativeWindow
     alias RGB = WebView::RGB
@@ -99,8 +99,8 @@ module RadbasView
     # - *multiple*: allow choosing several
     # - *directory*: choose folders instead of files
     #
-    # Runs a nested event loop: call it from a deferred handler
-    # (`HandlerMode::Deferred`), never from a sync one.
+    # Runs a nested event loop on the UI thread: call it from a sync handler
+    # or a `WebView#dispatch` block, never from inside a web view callback.
     def open_dialog(*, title : String? = nil, default_path : String? = nil,
                     filters : Array(FileFilter) = [] of FileFilter,
                     multiple : Bool = false, directory : Bool = false) : Array(String)?

@@ -4,8 +4,8 @@ require "../native_window"
 
 module RadbasView
   # Native file dialogs, see `dialog` in `@radbas/view` (js/src/api.ts) and
-  # `NativeWindow#open_dialog`. Must be registered with `mode: :deferred`, the
-  # dialog runs a nested event loop on the UI thread.
+  # `NativeWindow#open_dialog`. Must be registered sync, the dialog runs a
+  # nested event loop on the UI thread.
   #
   # payload: `{ title?, defaultPath?, filters?: [{ name, extensions }], multiple?, directory? }` or null,
   #          `multiple` and `directory` for `Kind::Open` only

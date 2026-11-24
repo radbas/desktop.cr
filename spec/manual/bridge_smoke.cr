@@ -1,6 +1,6 @@
 # Opens a real window and loads a page the way Vite builds it (`index.html` with a
 # stylesheet, a module script in a subfolder that imports another one, a binary
-# image, a strict Content-Security-Policy), then exercises the JS bridge: sync, async and deferred handlers, errors,
+# image, a strict Content-Security-Policy), then exercises the JS bridge: sync and async handlers, errors,
 # parallel calls, the init script globals and `Api#publish`. Quits on its
 # own, prints the result and exits with 1 if it isn't the expected one.
 #
@@ -24,10 +24,9 @@ APP_JS = <<-JS
     });
     out.sync = await __call('echo', { a: 1 });
     out.async = await __call('slow', 2);
-    out.deferred = await __call('later', 3);
     out.error = await __call('fail', null);
     out.missing = await __call('nope', null);
-    out.parallel = await Promise.all([__call('slow', 10), __call('echo', 11), __call('later', 12)]);
+    out.parallel = await Promise.all([__call('slow', 10), __call('echo', 11), __call('slow', 12)]);
     out.globals = [window.__debug, typeof window.__radbasView];
     const message = new Promise((resolve) => {
       window.__message = (topic, data) => resolve([topic, data]);
@@ -81,10 +80,9 @@ EXPECTED = JSON.parse(<<-JSON)
     "image": 1,
     "sync": {"a": 1},
     "async": 4,
-    "deferred": 103,
     "error": {"error": true, "message": "nope"},
     "missing": {"error": true, "message": "handler for 'nope' not found"},
-    "parallel": [20, 11, 112],
+    "parallel": [20, 11, 24],
     "globals": [true, "string"],
     "message": ["tick", {"n": 1}]
   }
@@ -108,7 +106,6 @@ app.handle("slow", mode: :async) do |payload|
   sleep 50.milliseconds
   JSON::Any.new(payload.as_i64 * 2)
 end
-app.handle("later", mode: :deferred) { |payload| JSON::Any.new(payload.as_i64 + 100) }
 app.handle("fail") { |_payload| raise RadbasView::ApiError.new("nope") }
 
 result = nil

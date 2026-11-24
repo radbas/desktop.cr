@@ -56,8 +56,8 @@ module RadbasView
     end
 
     # Registers *handler* for `call(name, payload)` in the page. *mode* is
-    # where and when it runs, see `HandlerMode`: `:sync` (default), `:async`
-    # or `:deferred`.
+    # where it runs, see `HandlerMode`: `:sync` (default, UI thread) or
+    # `:async` (worker thread).
     #
     # Raise `ApiError` for expected failures, its message reaches JS.
     def handle(name : String, handler : ApiRouter::Handler, mode : HandlerMode = :sync) : self
@@ -152,9 +152,8 @@ module RadbasView
         api.handle("window", WindowHandler.new(window, quit))
         api.handle("shell/open_url", ShellHandler.new(window))
         api.handle("log", LogHandler.new)
-        # deferred: a modal dialog can't run inside the web view's message callback
-        api.handle("dialog/open", DialogHandler.new(window, :open), :deferred)
-        api.handle("dialog/save", DialogHandler.new(window, :save), :deferred)
+        api.handle("dialog/open", DialogHandler.new(window, :open))
+        api.handle("dialog/save", DialogHandler.new(window, :save))
         @routes.each { |route| api.handle(route.name, route.handler, route.mode) }
         @start_hooks.each(&.call(api, window))
 

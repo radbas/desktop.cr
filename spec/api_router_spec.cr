@@ -21,9 +21,6 @@ describe ApiRouter do
   end
 
   it "knows the mode of each route" do
-    deferred = ApiRouter.new
-    deferred.register("dialog", EchoHandler.new, :deferred)
-    deferred.mode("dialog").should eq(HandlerMode::Deferred)
     router.mode("proc").should eq(HandlerMode::Async)
     router.mode("echo").should eq(HandlerMode::Sync)
     router.mode("missing").should eq(HandlerMode::Sync)

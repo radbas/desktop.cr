@@ -63,22 +63,20 @@ and runs the page. If startup fails, the error is logged and shown in a native d
 ### Handlers
 
 A handler is an `ApiHandler` (`def call(payload : JSON::Any) : JSON::Any`) or a block / `Proc(JSON::Any, JSON::Any)`.
-`mode:` (a `RadbasView::HandlerMode`) sets where and when it runs:
+`mode:` (a `RadbasView::HandlerMode`) sets where it runs:
 
-- **sync** (default): runs on the UI thread and blocks it while running. Keep it short. Anything touching the
-  view or `NativeWindow` must be sync.
+- **sync** (default): runs on the UI thread, in the order the calls arrived, and blocks the UI while running. Keep it
+  short. Anything touching the view or `NativeWindow` must be sync, including dialogs: handlers never run inside the
+  web view's message callback, so a modal loop is fine.
 - **async**: runs on a worker thread (`Fiber::ExecutionContext::Parallel`), and the UI stays responsive. Must not touch
   the view or `NativeWindow`; use `api.publish` for side effects (thread safe).
-- **deferred**: runs on the UI thread like sync, but only after the call from JS returned (via `WebView#dispatch`).
-  For handlers that open modal UI: a dialog runs a nested event loop, which isn't safe inside the web view's message
-  callback (WebView2 forbids it). The built-in `dialog/*` handlers are deferred.
 
 Raise `RadbasView::ApiError` for expected failures; its message reaches JS. Any other exception is logged and passed
 on with its message. Handlers that need the window are registered in `on_start` with `api.handle`:
 
 ```crystal
 app.on_start do |api, window|
-  api.handle("import", mode: :deferred) do
+  api.handle("import") do
     csv = RadbasView::NativeWindow::FileFilter.new("CSV", ["csv"])
     paths = window.open_dialog(title: "Import", filters: [csv])
     JSON::Any.new(paths.try { |chosen| File.read(chosen.first).lines.size.to_i64 })
@@ -219,7 +217,7 @@ letters, digits, `_`, `+` and `-`.
 `open` returns the absolute paths, `save` the path (it asks before overwriting), both null when cancelled. The page
 only gets the path: reading or writing the file is up to the app's own handlers, there is no built-in file access.
 In Crystal, the same dialogs are `NativeWindow#open_dialog` and `#save_dialog` (with the same options as keyword
-arguments), called from a deferred handler, see [Handlers](#handlers).
+arguments), called from a sync handler, see [Handlers](#handlers).
 
 | Platform | Dialog                                                                                    |
 | -------- | ----------------------------------------------------------------------------------------- |

@@ -59,13 +59,14 @@ module RadbasView
     end
 
     # Stops talking to the view, call before it's destroyed. Async handlers
-    # still running finish, but their results are dropped, and deferred ones
-    # that haven't started yet don't run.
+    # still running finish, but their results are dropped, and sync ones that
+    # haven't started yet don't run.
     def close : Nil
       @lock.synchronize { @closed = true }
     end
 
-    # UI thread, inside the web view's callback: nothing may raise out of it
+    # UI thread, inside the web view's callback: only parses and queues,
+    # nothing may raise out of it
     private def receive(message : String) : Nil
       case call = Api.parse(message)
       in Call
@@ -82,15 +83,14 @@ module RadbasView
     private def process(call : Call) : Nil
       case @router.mode(call.action)
       in .sync?
-        reply(call.id, @router.call(call.action, call.payload))
+        # outside the web view's callback: a handler may run a modal loop
+        # (dialogs, moving the window), which isn't safe in there
+        dispatch { reply(call.id, @router.call(call.action, call.payload)) }
       in .async?
         workers.spawn do
           result = @router.call(call.action, call.payload)
           dispatch { reply(call.id, result) }
         end
-      in .deferred?
-        # next loop iteration on the UI thread, outside this callback
-        dispatch { reply(call.id, @router.call(call.action, call.payload)) }
       end
     end
 
