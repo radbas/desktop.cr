@@ -53,7 +53,9 @@ module RadbasView
       (() => {
         const post = %{post};
         const pending = new Map();
-        let next = 0;
+        // a reply still on its way from before a reload can't settle a call
+        // of the new page
+        let next = Math.floor(Math.random() * 2 ** 40);
         window.__call = (action, payload) => new Promise((resolve, reject) => {
           const id = ++next;
           pending.set(id, { resolve, reject });

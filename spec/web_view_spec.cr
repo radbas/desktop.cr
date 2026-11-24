@@ -70,6 +70,7 @@ describe "WebView.bridge" do
     script.should contain("const post = (message) => send(message);")
     script.should contain("window.__call = ")
     script.should contain("window.__reply = ")
+    script.should contain("let next = Math.floor(Math.random() * 2 ** 40);")
   end
 end
 
