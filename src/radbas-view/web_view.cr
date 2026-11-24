@@ -103,7 +103,7 @@ module RadbasView
     #   gets a buffer for the body, fills it and posts `SHARED_FILLED`; the
     #   result comes in a buffer of its own, which the page keeps
     # Posting is faster for small calls, the others for large and binary ones
-    # (numbers in NATIVE_WEBVIEW.md).
+    # (numbers in DESIGN.md).
     #
     # `Call#emit` calls `__channel(id, data)`, which goes to `onMessage`.
     # Aborting `signal` rejects the call at once and posts `{ cancel: id }`

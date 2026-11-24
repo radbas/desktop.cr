@@ -405,20 +405,10 @@ bin/radbas-view build       # release build
 Inside the repo, `@radbas/view` resolves to `js/src/*.ts` directly. A published package uses `js/dist/`
 (`publishConfig` in `js/package.json`, built by `prepack`).
 
-### Layers
+### Design
 
-`src/radbas-view/`, each layer only uses the ones above it:
-
-| Layer           | Files                                | What                                                                     |
-| --------------- | ------------------------------------ | ------------------------------------------------------------------------ |
-| platform        | `platform/*.cr`                      | C bindings (GTK, WebKitGTK, AppKit / ObjC, Win32, COM, WebView2), no logic |
-| web view        | `web_view.cr`, `web_view/*.cr`       | creates the window and the browser, event loop, dispatch, serves the page and takes `fetch` calls, bridge script, close requests from the OS |
-| window          | `native_window.cr`, `native_window/*.cr` | window chrome on `WebView#window`: frameless, drag / resize, placement, dialogs; never the browser |
-| bridge          | `api.cr`, `api_router.cr`, `handler/*.cr` | calls, replies, `publish` and typed handlers on `WebView`; the built-in handlers on `NativeWindow` |
-| app             | `app.cr`, `app_*.cr`, `page.cr`, `ui_thread.cr` | puts it together: `App#run`                                   |
-
-Each platform folder has one file per platform (`gtk`, `cocoa`, `win32`), the shared part and the list of what
-a platform implements are in `web_view.cr` and `native_window.cr`.
+[DESIGN.md](DESIGN.md) describes how the shard is laid out (the layers, the three web views, the platform code)
+and why things are the way they are. Read it before changing `src/`, and add to it when a decision changes.
 
 ### Releasing
 
