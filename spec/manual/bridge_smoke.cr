@@ -1,14 +1,21 @@
 # Opens a real window and loads a page the way Vite builds it (`index.html` with a
 # stylesheet, a module script in a subfolder that imports another one, a binary
 # image, a strict Content-Security-Policy), then exercises the JS bridge: sync and async handlers, errors,
-# parallel calls, the init script globals and `Api#publish`. Quits on its
-# own, prints the result and exits with 1 if it isn't the expected one.
+# parallel calls, typed handlers, bytes both ways, large calls, the init script
+# globals and `Api#publish`. Quits on its own, prints the result and exits with
+# 1 if it isn't the expected one.
 #
 #   crystal run spec/manual/bridge_smoke.cr
+#   crystal run spec/manual/bridge_smoke.cr -- --post
+#
+# `--post` serves the page over HTTP instead and loads it from there
+# (`RADBAS_VIEW_DEV_URL`, like the dev server): calls are all posted then,
+# bytes as base64.
 #
 # Not part of `crystal spec` (needs a display). Window placement and logs go
 # to the `radbas-smoke` state folder (see `AppDirs.state`).
 require "base64"
+require "http/server"
 require "../../src/radbas-view"
 
 APP_JS = <<-JS
@@ -40,6 +47,23 @@ APP_JS = <<-JS
     await __call('publish', null);
     order.push('reply');
     out.order = order;
+
+    // bytes both ways: the embedded page fetches them, a posted call's
+    // binary result is fetched from the stash; the dev server's page sends
+    // them as base64
+    const sent = new Uint8Array([1, 2, 3, 250]);
+    out.bytes = [
+      Array.from(new Uint8Array(await __call('bytes_echo', sent))),
+      Array.from(new Uint8Array(await __call('bytes_echo', sent.subarray(1, 3)))),
+      Array.from(new Uint8Array(await __call('bytes_of', 3))),
+    ];
+    out.typed = [await __call('greet', 'you'), (await __call('greet', 5)).error, (await __call('bytes_echo', 'x')).error];
+
+    // a large call (fetch in the embedded page): its publishes still arrive first
+    const large = [];
+    window.__message = topic => large.push(topic);
+    large.push(await __call('publish_size', 'x'.repeat(100000)));
+    out.large = large;
 
     // bursts: parallel calls, many publishes from one handler
     let count = 0;
@@ -108,13 +132,13 @@ APP_JS = <<-JS
   });
   // differs per platform and backend, printed but not checked
   out.env = { url: location.href, origin: location.origin, secure: window.isSecureContext, storage, uncaught,
-    focus: document.hasFocus() };
+    focus: document.hasFocus(), fetch: window.__radbasIpc };
   await __call('done', out);
   // the same quit as the close button and `win.close()`
   await __call('window', 'close');
   JS
 
-CSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self'"
+CSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self'; connect-src 'self'"
 
 INDEX_HTML = <<-HTML
   <!doctype html>
@@ -142,6 +166,9 @@ EXPECTED = JSON.parse(<<-JSON)
     "globals": [true, "string"],
     "message": ["tick", {"n": 1}],
     "order": ["tick", "reply"],
+    "bytes": [[1, 2, 3, 250], [2, 3], [0, 1, 2]],
+    "typed": ["hi you", true, true],
+    "large": ["tick", 100000],
     "burst": [true, true, 20],
     "isolated": [2, true]
   }
@@ -157,6 +184,19 @@ page = RadbasView::Page.new({
   "assets/chunk.js"  => "export default 'chunk';".to_slice,
   "img/dot.png"      => DOT_PNG,
 })
+
+if ARGV.includes?("--post")
+  server = HTTP::Server.new do |context|
+    resource = RadbasView::WebView.resource(page.files, context.request.path)
+    context.response.status_code = resource.status
+    context.response.content_type = resource.type
+    context.response.write(resource.body)
+  end
+  address = server.bind_tcp("127.0.0.1", 0)
+  # `app.run` blocks the main thread, the server needs its own
+  Fiber::ExecutionContext::Parallel.new("page server", 1).spawn { server.listen }
+  ENV[RadbasView::DEV_URL] = "http://#{address}/index.html"
+end
 info = RadbasView::AppInfo.new("Bridge Smoke", "radbas-smoke", "de.radbas.smoke", RadbasView::VERSION)
 app = RadbasView::App.new(info, page, frameless: true, color: {46_u8, 52_u8, 64_u8}, debug: true)
 
@@ -167,12 +207,19 @@ app.handle("slow", mode: :async) do |payload|
 end
 app.handle("work", mode: :async) { |payload| payload }
 app.handle("fail") { |_payload| raise RadbasView::ApiError.new("nope") }
+app.handle("greet", String) { |name| "hi #{name}" }
+app.handle("bytes_echo", Bytes) { |bytes| bytes }
+app.handle("bytes_of", Int32, mode: :async) { |size| Bytes.new(size, &.to_u8) }
 
 result = nil
 app.on_start do |api|
   api.handle("publish") do |_payload|
     api.publish("tick", {n: 1})
     JSON::Any.new(nil)
+  end
+  api.handle("publish_size", String, mode: :async) do |text|
+    api.publish("tick", nil)
+    text.size
   end
   api.handle("burst") do |payload|
     payload.as_i.times { |i| api.publish("burst", i) }

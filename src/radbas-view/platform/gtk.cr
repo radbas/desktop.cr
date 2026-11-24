@@ -140,6 +140,9 @@ module RadbasView
     fun g_slist_free(list : GSList*)
     fun g_set_prgname(name : LibC::Char*)
     fun g_object_unref(object : Void*)
+    fun g_object_ref(object : Void*) : Void*
+    fun g_input_stream_read_all(stream : Void*, buffer : Void*, count : LibC::SizeT, read : LibC::SizeT*,
+                                cancellable : Void*, error : GError**) : Gboolean
     fun g_type_name_from_instance(instance : Void*) : LibC::Char*
     fun g_signal_connect_data(instance : Void*, signal : LibC::Char*, handler : Void*, data : Void*, destroy : Void*, flags : Int32) : LibC::ULong
     fun g_signal_handler_disconnect(instance : Void*, id : LibC::ULong)

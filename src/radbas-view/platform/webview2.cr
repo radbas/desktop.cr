@@ -18,6 +18,7 @@ module RadbasView
 
     # ICoreWebView2
     WEBVIEW_GET_SETTINGS                      =  3 # (ICoreWebView2Settings**)
+    WEBVIEW_GET_SOURCE                        =  4 # (LPWSTR*)
     WEBVIEW_NAVIGATE                          =  5 # (LPCWSTR)
     WEBVIEW_ADD_PERMISSION_REQUESTED          = 23 # (handler*, EventRegistrationToken*)
     WEBVIEW_ADD_PROCESS_FAILED                = 25 # (handler*, EventRegistrationToken*)
@@ -44,8 +45,18 @@ module RadbasView
     # ICoreWebView2WebResourceRequestedEventArgs
     RESOURCE_ARGS_GET_REQUEST  = 3 # (ICoreWebView2WebResourceRequest**)
     RESOURCE_ARGS_PUT_RESPONSE = 5 # (ICoreWebView2WebResourceResponse*)
+    RESOURCE_ARGS_GET_DEFERRAL = 6 # (ICoreWebView2Deferral**)
     # ICoreWebView2WebResourceRequest
-    REQUEST_GET_URI = 3 # (LPWSTR*)
+    REQUEST_GET_URI     = 3 # (LPWSTR*)
+    REQUEST_GET_METHOD  = 5 # (LPWSTR*)
+    REQUEST_GET_CONTENT = 7 # (IStream**), null without a body
+    REQUEST_GET_HEADERS = 9 # (ICoreWebView2HttpRequestHeaders**)
+    # ICoreWebView2HttpRequestHeaders
+    HEADERS_GET_HEADER = 3 # (LPCWSTR name, LPWSTR* value)
+    # ICoreWebView2Deferral
+    DEFERRAL_COMPLETE = 3
+    # ISequentialStream (IStream's base)
+    STREAM_READ = 3 # (void*, ULONG, ULONG* read), S_FALSE at the end
 
     # ICoreWebView2ProcessFailedEventArgs
     PROCESS_FAILED_ARGS_GET_KIND = 3 # (COREWEBVIEW2_PROCESS_FAILED_KIND*)

@@ -91,7 +91,7 @@ module RadbasView
       ObjC.send(Nil, @browser, "setInspectable:", ObjC::YES) if debug && ObjC.responds?(@browser, "setInspectable:")
       ObjC.send(UInt8, @window, "makeFirstResponder:", @browser)
 
-      add_init_script(WebView.bridge(POST))
+      add_init_script(WebView.bridge(POST, ORIGIN))
     rescue ex
       pop_setup_pool
       raise ex
@@ -151,11 +151,14 @@ module RadbasView
 
       ObjC.define_class("RadbasSchemeHandler", "NSObject", {"WKURLSchemeHandler"}) do |cls|
         start = ->(_self : Void*, _cmd : Void*, _web_view : Void*, task : Void*) {
-          ObjC.autoreleasepool { WebView.instance.try &.respond(task) }
+          ObjC.autoreleasepool { WebView.instance.try &.start_task(task) }
           nil
         }
-        # `respond` answers right away, there's nothing left to stop
-        stop = ->(_self : Void*, _cmd : Void*, _web_view : Void*, _task : Void*) { nil }
+        # the page is gone or aborted a call
+        stop = ->(_self : Void*, _cmd : Void*, _web_view : Void*, task : Void*) {
+          ObjC.autoreleasepool { WebView.instance.try &.stop_task(task) }
+          nil
+        }
         ObjC.add_method(cls, "webView:startURLSchemeTask:", start, "v@:@@")
         ObjC.add_method(cls, "webView:stopURLSchemeTask:", stop, "v@:@@")
       end
@@ -185,21 +188,83 @@ module RadbasView
       Log.error(exception: ex) { "can't read a script message" } rescue nil
     end
 
-    # answers a `radbas:` request (WKURLSchemeTask)
-    protected def respond(task : Void*) : Nil
-      url = ObjC.send(Pointer(Void), ObjC.send(Pointer(Void), task, "request"), "URL")
-      # the raw path, `serve` decodes it (NSURL's `path` would already have)
+    # a `radbas:` request (WKURLSchemeTask): answered right away, or kept
+    # (retained) until `complete` if it's a call
+    protected def start_task(task : Void*) : Nil
+      ObjC.retain(task)
+      request = ObjC.send(Pointer(Void), task, "request")
+      url = ObjC.send(Pointer(Void), request, "URL")
+      # the raw path, `answer` decodes it (NSURL's `path` would already have)
       address = url.null? ? nil : ObjC.to_s(ObjC.send(Pointer(Void), url, "absoluteString"))
-      resource = serve(address.try { |value| URI.parse(value).path } || "")
+      method = ObjC.to_s(ObjC.send(Pointer(Void), request, "HTTPMethod")) || "GET"
+      resource = answer(address.try { |value| URI.parse(value).path } || "", method, task) do
+        page = ObjC.send(Pointer(Void), request, "mainDocumentURL")
+        source = page.null? ? nil : ObjC.to_s(ObjC.send(Pointer(Void), page, "absoluteString"))
+        {source, header(request, "Content-Type"), WebView.request_body(request)}
+      end
+      return unless resource
+      begin
+        send_response(task, resource)
+      ensure
+        ObjC.release(task)
+      end
+    rescue ex
+      Log.error(exception: ex) { "can't answer a #{SCHEME}: request" } rescue nil
+    end
 
+    protected def stop_task(task : Void*) : Nil
+      # a task WebKit stopped must not get a response any more
+      ObjC.release(task) if stopped(task)
+    end
+
+    private def complete(task : Void*, resource : Resource?) : Nil
+      ObjC.autoreleasepool { send_response(task, resource) if resource }
+    ensure
+      ObjC.release(task)
+    end
+
+    private def header(request : Void*, name : String) : String?
+      value = ObjC.send(Pointer(Void), request, "valueForHTTPHeaderField:", ObjC.string(name))
+      ObjC.to_s(value) unless value.null?
+    end
+
+    # NSURLRequest's body: `HTTPBody`, or read from `HTTPBodyStream`
+    protected def self.request_body(request : Void*) : Bytes
+      data = ObjC.send(Pointer(Void), request, "HTTPBody")
+      unless data.null?
+        size = ObjC.send(UInt64, data, "length")
+        return Bytes.empty if size == 0
+        return Bytes.new(ObjC.send(Pointer(UInt8), data, "bytes"), size).dup
+      end
+      stream = ObjC.send(Pointer(Void), request, "HTTPBodyStream")
+      return Bytes.empty if stream.null?
+      io = IO::Memory.new
+      buffer = Bytes.new(64 * 1024)
+      ObjC.send(Nil, stream, "open")
+      begin
+        loop do
+          count = ObjC.send(Int64, stream, "read:maxLength:", buffer.to_unsafe, buffer.size.to_u64)
+          break if count <= 0
+          io.write(buffer[0, count])
+        end
+      ensure
+        ObjC.send(Nil, stream, "close")
+      end
+      io.to_slice
+    end
+
+    private def send_response(task : Void*, resource : Resource) : Nil
+      url = ObjC.send(Pointer(Void), ObjC.send(Pointer(Void), task, "request"), "URL")
       body = resource.body
       headers = ObjC.send(Pointer(Void), ObjC.class("NSMutableDictionary"), "dictionary")
-      {
+      fields = {
         "Content-Type"   => resource.type,
         "Content-Length" => body.size.to_s,
         # a new build must not get the old files from the cache
         "Cache-Control" => "no-store",
-      }.each do |name, value|
+      }
+      resource.headers.try { |extra| fields.merge!(extra) }
+      fields.each do |name, value|
         ObjC.send(Nil, headers, "setObject:forKey:", ObjC.string(value), ObjC.string(name))
       end
       response = ObjC.send(Pointer(Void), ObjC.send(Pointer(Void), ObjC.class("NSHTTPURLResponse"), "alloc"),
@@ -209,8 +274,6 @@ module RadbasView
       data = ObjC.send(Pointer(Void), ObjC.class("NSData"), "dataWithBytes:length:", body.to_unsafe.as(Void*), body.size.to_u64)
       ObjC.send(Nil, task, "didReceiveData:", data)
       ObjC.send(Nil, task, "didFinish")
-    rescue ex
-      Log.error(exception: ex) { "can't answer a #{SCHEME}: request" } rescue nil
     end
 
     # WKWebView paints opaque white until the page has painted, and around its
@@ -302,6 +365,7 @@ module RadbasView
 
     def destroy : Nil
       pop_setup_pool
+      drop_requests
       ObjC.autoreleasepool do
         # nothing calls back into a view that's gone
         ObjC.send(Nil, @window, "setDelegate:", Pointer(Void).null)

@@ -12,6 +12,7 @@ module RadbasView
     @manager : Void*
     @loop : Void*
     @destroy_handler : LibC::ULong = 0
+    @body_getter : Proc(Void*, Void*)?
     @delete_handler : LibC::ULong = 0
 
     def initialize(title : String, debug : Bool, state_dir : Path)
@@ -66,7 +67,8 @@ module RadbasView
       LibWebKit.webkit_security_manager_register_uri_scheme_as_secure(security, SCHEME)
       LibWebKit.webkit_security_manager_register_uri_scheme_as_cors_enabled(security, SCHEME)
 
-      add_init_script(WebView.bridge(POST))
+      @body_getter = WebView.request_body_getter
+      add_init_script(WebView.bridge(POST, (ORIGIN if @body_getter)))
     end
 
     # WebKit >= 2.42 shows a blank page with its DMA-BUF renderer on X11
@@ -128,11 +130,58 @@ module RadbasView
       LibWebKit.webkit_web_view_load_uri(@browser, url)
     end
 
-    # answers a `radbas:` request, nothing may raise into C
-    protected def respond(request : Void*) : Nil
-      path = LibWebKit.webkit_uri_scheme_request_get_path(request)
-      resource = serve(path.null? ? "" : String.new(path))
+    # `webkit_uri_scheme_request_get_http_body`, WebKitGTK 2.40+; without it
+    # calls are posted
+    protected def self.request_body_getter : Proc(Void*, Void*)?
+      symbol = LibC.dlsym(LibC::RTLD_DEFAULT, "webkit_uri_scheme_request_get_http_body")
+      Proc(Void*, Void*).new(symbol, Pointer(Void).null) unless symbol.null?
+    end
 
+    # a `radbas:` request: answered right away, or kept (referenced) until
+    # `complete` if it's a call. Nothing may raise into C.
+    protected def respond(request : Void*) : Nil
+      LibGtk.g_object_ref(request)
+      path = LibWebKit.webkit_uri_scheme_request_get_path(request)
+      method = LibWebKit.webkit_uri_scheme_request_get_http_method(request)
+      resource = answer(path.null? ? "" : String.new(path), method.null? ? "GET" : String.new(method), request) do
+        headers = LibWebKit.webkit_uri_scheme_request_get_http_headers(request)
+        type = headers.null? ? Pointer(UInt8).null : LibSoup.soup_message_headers_get_one(headers, "Content-Type")
+        # the main frame's, frames are blocked by the CSP (like `receive`)
+        source = LibWebKit.webkit_web_view_get_uri(@browser)
+        {source.null? ? nil : String.new(source), type.null? ? nil : String.new(type), request_body(request)}
+      end
+      complete(request, resource) if resource
+    rescue ex
+      Log.error(exception: ex) { "can't answer a #{SCHEME}: request" } rescue nil
+    end
+
+    private def request_body(request : Void*) : Bytes
+      getter = @body_getter || return Bytes.empty
+      stream = getter.call(request)
+      return Bytes.empty if stream.null?
+      io = IO::Memory.new
+      buffer = Bytes.new(64 * 1024)
+      begin
+        loop do
+          count = LibC::SizeT.new(0)
+          error = Pointer(LibGtk::GError).null
+          ok = LibGtk.g_input_stream_read_all(stream, buffer.to_unsafe, LibC::SizeT.new(buffer.size), pointerof(count), nil, pointerof(error))
+          if ok == 0
+            message = error.null? ? "unknown error" : String.new(error.value.message)
+            LibGtk.g_error_free(error) unless error.null?
+            raise Error.new("can't read a request body: #{message}")
+          end
+          break if count == 0
+          io.write(buffer[0, count])
+        end
+      ensure
+        LibGtk.g_object_unref(stream)
+      end
+      io.to_slice
+    end
+
+    private def complete(request : Void*, resource : Resource?) : Nil
+      return unless resource
       body = resource.body
       bytes = LibGtk.g_bytes_new(body.to_unsafe, body.size)
       stream = LibGtk.g_memory_input_stream_new_from_bytes(bytes)
@@ -140,9 +189,16 @@ module RadbasView
       response = LibWebKit.webkit_uri_scheme_response_new(stream, body.size)
       LibWebKit.webkit_uri_scheme_response_set_status(response, resource.status, nil)
       LibWebKit.webkit_uri_scheme_response_set_content_type(response, resource.type)
+      if extra = resource.headers
+        headers = LibSoup.soup_message_headers_new(LibSoup::MESSAGE_HEADERS_RESPONSE)
+        extra.each { |name, value| LibSoup.soup_message_headers_append(headers, name, value) }
+        LibWebKit.webkit_uri_scheme_response_set_http_headers(response, headers)
+      end
       LibWebKit.webkit_uri_scheme_request_finish_with_response(request, response)
       LibGtk.g_object_unref(response)
       LibGtk.g_object_unref(stream)
+    ensure
+      LibGtk.g_object_unref(request)
     end
 
     # Runs *js* in the page, the result is ignored. UI thread only.
@@ -166,6 +222,7 @@ module RadbasView
     end
 
     def destroy : Nil
+      drop_requests
       LibGtk.g_signal_handler_disconnect(@window, @destroy_handler)
       LibGtk.g_signal_handler_disconnect(@window, @delete_handler)
       LibGtk.gtk_widget_destroy(@window)

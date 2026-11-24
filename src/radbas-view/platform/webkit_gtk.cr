@@ -40,9 +40,25 @@ module RadbasView
     fun webkit_security_manager_register_uri_scheme_as_secure(manager : Void*, scheme : LibC::Char*)
     fun webkit_security_manager_register_uri_scheme_as_cors_enabled(manager : Void*, scheme : LibC::Char*)
     fun webkit_uri_scheme_request_get_path(request : Void*) : LibC::Char*
+    fun webkit_uri_scheme_request_get_http_method(request : Void*) : LibC::Char*
+    fun webkit_uri_scheme_request_get_http_headers(request : Void*) : Void*
+    # `webkit_uri_scheme_request_get_http_body` (GInputStream*, transfer full)
+    # is from 2.40, `WebView` looks it up at runtime
     fun webkit_uri_scheme_request_finish_with_response(request : Void*, response : Void*)
     fun webkit_uri_scheme_response_new(stream : Void*, length : Int64) : Void*
     fun webkit_uri_scheme_response_set_status(response : Void*, status : UInt32, reason : LibC::Char*)
     fun webkit_uri_scheme_response_set_content_type(response : Void*, type : LibC::Char*)
+    # takes *headers*
+    fun webkit_uri_scheme_response_set_http_headers(response : Void*, headers : Void*)
+  end
+
+  # libsoup 3, webkit2gtk-4.1 builds on it: the headers of scheme requests and responses
+  @[Link(pkg_config: "libsoup-3.0")]
+  lib LibSoup
+    MESSAGE_HEADERS_RESPONSE = 1
+
+    fun soup_message_headers_new(type : Int32) : Void*
+    fun soup_message_headers_get_one(headers : Void*, name : LibC::Char*) : LibC::Char*
+    fun soup_message_headers_append(headers : Void*, name : LibC::Char*, value : LibC::Char*)
   end
 end

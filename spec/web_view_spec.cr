@@ -65,12 +65,30 @@ describe WebView::DispatchQueue do
 end
 
 describe "WebView.bridge" do
-  it "puts the post function into the script" do
-    script = WebView.bridge("(message) => send(message)")
+  it "puts the post function and the origin into the script" do
+    script = WebView.bridge("(message) => send(message)", "radbas://app/")
     script.should contain("const post = (message) => send(message);")
+    script.should contain(%(const origin = "radbas://app/";))
     script.should contain("window.__call = ")
     script.should contain("window.__reply = ")
+    script.should contain("window.__batch = ")
     script.should contain("let next = Math.floor(Math.random() * 2 ** 40);")
+  end
+
+  it "has no origin when calls can't use fetch" do
+    WebView.bridge("post", nil).should contain("const origin = null;")
+  end
+end
+
+describe "WebView.ipc_action" do
+  it "is the decoded action of a call" do
+    WebView.ipc_action("/__ipc/greet").should eq("greet")
+    WebView.ipc_action("/__ipc/dialog%2Fopen").should eq("dialog/open")
+  end
+
+  it "is nil for files" do
+    WebView.ipc_action("/index.html").should be_nil
+    WebView.ipc_action("/assets/__ipc/x").should be_nil
   end
 end
 

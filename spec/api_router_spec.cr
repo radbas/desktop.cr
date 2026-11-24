@@ -8,39 +8,65 @@ private class EchoHandler
   end
 end
 
+private record Point, x : Int32, y : Int32 do
+  include JSON::Serializable
+end
+
 describe ApiRouter do
   router = ApiRouter.new
   router.register("echo", EchoHandler.new)
   router.register("proc", ->(payload : JSON::Any) { JSON::Any.new(payload.as_i + 1) }, mode: :async)
   router.register("fail", ->(_payload : JSON::Any) : JSON::Any { raise ApiError.new("nope") })
   router.register("crash", ->(_payload : JSON::Any) : JSON::Any { raise "boom" })
+  router.register("greet", String) { |name| "hi #{name}" }
+  router.register("move", Point, mode: :async) { |point| Point.new(point.x + 1, point.y) }
+  router.register("size", Bytes, &.size)
+  router.register("bytes", Int32) { |size| Bytes.new(size, 7_u8) }
 
-  it "calls handlers and procs" do
-    router.call("echo", JSON::Any.new("hi")).as_s.should eq("hi")
-    router.call("proc", JSON::Any.new(1_i64)).as_i.should eq(2)
+  it "calls handlers and procs with parsed JSON" do
+    router.call("echo", %("hi")).body.should eq(%("hi"))
+    router.call("proc", "1").body.should eq("2")
+  end
+
+  it "parses the payload of a typed handler into its type and returns JSON" do
+    router.call("greet", %("you")).body.should eq(%("hi you"))
+    router.call("move", %({"x": 1, "y": 2})).body.should eq(%({"x":2,"y":2}))
+  end
+
+  it "passes bytes through as they are" do
+    router.call("size", Bytes[1, 2, 3]).body.should eq("3")
+    router.call("bytes", "2").body.should eq(Bytes[7, 7])
+  end
+
+  it "refuses a payload of the wrong kind before the handler runs" do
+    router.call("greet", "5").should eq(router.error(%(invalid payload for 'greet': Expected String but was Int at line 1, column 1)))
+    router.call("move", %({"x": 1})).error.should be_true
+    router.call("size", "1").should eq(router.error("'size' expects bytes, not JSON"))
+    router.call("greet", Bytes[1]).should eq(router.error("'greet' expects JSON, not bytes"))
+    router.call("echo", Bytes[1]).should eq(router.error("'echo' expects JSON, not bytes"))
   end
 
   it "knows the mode of each route" do
     router.mode("proc").should eq(HandlerMode::Async)
+    router.mode("move").should eq(HandlerMode::Async)
     router.mode("echo").should eq(HandlerMode::Sync)
     router.mode("missing").should eq(HandlerMode::Sync)
   end
 
   it "returns an error for unknown actions" do
-    result = router.call("missing", JSON::Any.new(nil))
-    result["error"].as_bool.should be_true
-    result["message"].as_s.should eq("handler for 'missing' not found")
+    reply = router.call("missing", "null")
+    reply.error.should be_true
+    reply.body.should eq(%({"error":true,"message":"handler for 'missing' not found"}))
   end
 
   it "passes ApiError messages through" do
-    router.call("fail", JSON::Any.new(nil))["message"].as_s.should eq("nope")
+    router.call("fail", "null").body.should eq(%({"error":true,"message":"nope"}))
   end
 
   it "turns unexpected exceptions into errors" do
     Log.capture("api") do |logs|
-      result = router.call("crash", JSON::Any.new(nil))
-      result["error"].as_bool.should be_true
-      result["message"].as_s.should eq("boom")
+      reply = router.call("crash", "null")
+      reply.should eq(router.error("boom"))
       logs.check(:error, "error in 'crash'")
       logs.entry.exception.try(&.message).should eq("boom")
     end

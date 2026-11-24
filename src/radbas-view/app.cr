@@ -31,7 +31,8 @@ module RadbasView
     alias Size = {Int32, Int32}
     alias StartHook = Proc(Api, NativeWindow, Nil)
 
-    private record Route, name : String, handler : ApiRouter::Handler, mode : HandlerMode
+    # registers one handler on the `Api`
+    private alias Route = Proc(Api, Nil)
 
     getter info : AppInfo
 
@@ -49,10 +50,11 @@ module RadbasView
     # - *icon*: PNG, the window icon on X11 (the exe resource, app bundle or
     #   .desktop file provide it elsewhere)
     # - *debug*: dev tools (F12, right click → Inspect) and debug logging
+    # - *workers*: threads for async handlers
     def initialize(@info : AppInfo, @page : Page, *,
                    @size : Size = {800, 600}, @min_size : Size = {640, 480},
                    @frameless : Bool = false, @color : NativeWindow::RGB = {255_u8, 255_u8, 255_u8},
-                   @icon : Bytes? = nil, @debug : Bool = DEBUG)
+                   @icon : Bytes? = nil, @debug : Bool = DEBUG, @workers : Int32 = 4)
     end
 
     # Registers *handler* for `call(name, payload)` in the page. *mode* is
@@ -61,13 +63,28 @@ module RadbasView
     #
     # Raise `ApiError` for expected failures, its message reaches JS.
     def handle(name : String, handler : ApiRouter::Handler, mode : HandlerMode = :sync) : self
-      @routes << Route.new(name, handler, mode)
+      @routes << ->(api : Api) { api.handle(name, handler, mode) }
       self
     end
 
     # :ditto:
     def handle(name : String, mode : HandlerMode = :sync, &block : JSON::Any -> JSON::Any) : self
       handle(name, block, mode)
+    end
+
+    # Registers *block* for `call(name, payload)` with the payload as a
+    # *type*, parsed straight from the JSON (`T.from_json`); a payload that
+    # doesn't fit is answered with an `ApiError` before it runs. The result
+    # goes back with `to_json`. `Bytes` in or out are binary: an
+    # `ArrayBuffer` / typed array from the page, an `ArrayBuffer` back.
+    #
+    # ```
+    # app.handle("greet", String) { |name| "hi #{name}" }
+    # app.handle("thumbnail", Bytes, mode: :async) { |png| scale(png) }
+    # ```
+    def handle(name : String, type : T.class, mode : HandlerMode = :sync, &block : T -> U) : self forall T, U
+      @routes << ->(api : Api) { api.handle(name, type, mode, &block) }
+      self
     end
 
     # Runs *block* on the UI thread once the window exists, before the page
@@ -151,14 +168,14 @@ module RadbasView
         end
         view.on_close_request = quit
 
-        api = Api.new(view)
+        api = Api.new(view, @workers)
         # sync: they run on the UI thread, required for anything touching the window
         api.handle("window", WindowHandler.new(window, quit))
         api.handle("shell/open_url", ShellHandler.new(window))
         api.handle("log", LogHandler.new)
         api.handle("dialog/open", DialogHandler.new(window, :open))
         api.handle("dialog/save", DialogHandler.new(window, :save))
-        @routes.each { |route| api.handle(route.name, route.handler, route.mode) }
+        @routes.each(&.call(api))
         @start_hooks.each(&.call(api, window))
 
         # `__debug` lets the page keep its dev tools shortcuts, `__radbasView`

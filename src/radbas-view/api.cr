@@ -1,45 +1,109 @@
+require "base64"
 require "json"
 require "./api_router"
 require "./web_view"
 
 module RadbasView
-  # JS bridge: the page calls `__call(action, payload)` (see `WebView::BRIDGE`),
-  # which posts `{id, action, payload}`; the result goes back once, via
-  # `__reply(id, result)`, whenever the handler is done (see `HandlerMode`).
-  # `publish` calls `__message(topic, data)`. Replies and messages are
-  # collected in an `Outbox` and sent in order, one `eval` per loop iteration.
+  # JS bridge: the page calls `__call(action, payload)` (see
+  # `WebView::BRIDGE`). Small calls are posted as `{id, action, payload}`
+  # and answered with `__reply(id, result)`; the embedded page makes large
+  # and binary ones with `fetch` (`WebView#on_request`), answered with the
+  # response. Either way the result goes back once, whenever the handler is
+  # done (see `HandlerMode`). A binary result of a posted call waits in a
+  # `Stash` until the page fetches it (`WebView::RESULT_ACTION`), or goes as
+  # base64 if the page can't.
+  #
+  # `publish` calls `__message(topic, data)`. Replies to posted calls and
+  # messages are collected in an `Outbox` and sent in order, one `eval` per
+  # loop iteration (a batch). A `fetch` reply names the batch with the
+  # messages its handler published (`X-Radbas-Batch`), the page waits for it,
+  # so they arrive before the result on both ways.
   class Api
     Log = ::Log.for("api")
 
-    # A call the page posted.
-    record Call, id : Int64, action : String, payload : JSON::Any
+    # A call the page posted. *raw*: the page fetches a binary result
+    # instead of getting it as base64.
+    record Call, id : Int64, action : String, body : Body, raw : Bool = false
+
+    # Binary results of posted calls, until the page fetches them. One the
+    # page never fetches (it reloaded meanwhile) is dropped after `KEEP`.
+    # Thread safe.
+    class Stash
+      KEEP = 1.minute
+
+      private record Entry, bytes : Bytes, since : Time::Instant
+
+      @entries = {} of Int64 => Entry
+      @next = 0_i64
+      @lock = Mutex.new
+
+      # Keeps *bytes*, the number to `take` them with.
+      def put(bytes : Bytes) : Int64
+        now = Time.instant
+        @lock.synchronize do
+          @entries.reject! { |_, entry| now - entry.since > KEEP }
+          @next += 1
+          @entries[@next] = Entry.new(bytes, now)
+          @next
+        end
+      end
+
+      def take(number : Int64) : Bytes?
+        @lock.synchronize { @entries.delete(number).try(&.bytes) }
+      end
+
+      def size : Int32
+        @lock.synchronize { @entries.size }
+      end
+    end
 
     # Scripts for the page, from any thread. They go out together, as one
-    # `eval` (see `Api.batch_script`), in the order they were pushed.
+    # `eval` (see `Api.batch_script`), in the order they were pushed. Each
+    # such batch has a number, counting from 1.
     class Outbox
       @scripts = [] of String
+      # the open batch, or the last one taken
+      @batch = 0_i64
       @closed = false
       @lock = Mutex.new
 
       # Adds *script* and yields, while still holding the lock, if it's the
-      # first one since the last `take`: the caller schedules a `take` then.
-      # Does nothing after `close`, and once `close` returned nobody is inside
-      # the block any more.
+      # first one since the last `take` (it opens a batch): the caller
+      # schedules a `take` then. Does nothing after `close`, and once `close`
+      # returned nobody is inside the block any more.
       def push(script : String, &) : Nil
         @lock.synchronize do
           next if @closed
           @scripts << script
-          yield if @scripts.size == 1
+          if @scripts.size == 1
+            @batch += 1
+            yield
+          end
         end
       end
 
-      # Everything pushed so far, in order; empty after `close`.
-      def take : Array(String)
+      # The batch number and everything pushed since the last `take`, in
+      # order; nothing after `close`.
+      def take : {Int64, Array(String)}
         @lock.synchronize do
           taken = @scripts
           @scripts = [] of String
-          taken
+          {@batch, taken}
         end
+      end
+
+      # The first batch that is sure to go out after now: the open one, or
+      # the next.
+      def mark : Int64
+        @lock.synchronize { @scripts.empty? ? @batch + 1 : @batch }
+      end
+
+      # The batch a reply has to wait for, given the `mark` from when its
+      # call came in: the newest one if it opened after that, otherwise 0
+      # (wait for nothing). An older batch may have gone to the page before
+      # a reload, the new page would never see it.
+      def since(mark : Int64) : Int64
+        @lock.synchronize { @batch >= mark ? @batch : 0_i64 }
       end
 
       def close : Nil
@@ -55,46 +119,124 @@ module RadbasView
     end
 
     @router = ApiRouter.new
+    @stash = Stash.new
     # `view.run` blocks the main thread inside C, so async work needs its own threads
     @workers : Fiber::ExecutionContext::Parallel?
     @outbox = Outbox.new
 
-    def initialize(@view : WebView)
+    # *workers*: threads for async handlers
+    def initialize(@view : WebView, @worker_count : Int32 = 4)
       view.on_message { |message| receive(message) }
+      view.on_request { |request| take(request) }
     end
+
+    # what a posted message has, before it's checked
+    private record Fields, id : Int64?, action : String?, payload : String?, bytes : String?, raw : Bool
 
     # The call in *message*, or why it's malformed (with the call id, if
-    # there is one, to answer it).
+    # there is one, to answer it). The payload stays JSON text, bytes (sent
+    # as base64 in `bytes`) are decoded.
     def self.parse(message : String) : Call | {Int64?, String}
-      json = begin
-        JSON.parse(message)
-      rescue JSON::ParseException
-        return {nil, "not JSON"}
+      fields = read_fields(message)
+      return {nil, fields} if fields.is_a?(String)
+      id = fields.id || return {nil, "no call id"}
+      action = fields.action || return {id, "expected __call(action: string, payload)"}
+      bytes = fields.bytes || return Call.new(id, action, fields.payload || "null", fields.raw)
+      begin
+        Call.new(id, action, Base64.decode(bytes), fields.raw)
+      rescue Base64::Error
+        {id, "bytes aren't base64"}
       end
-      fields = json.as_h? || return {nil, "not an object"}
-      id = fields["id"]?.try(&.as_i64?) || return {nil, "no call id"}
-      action = fields["action"]?.try(&.as_s?) || return {id, "expected __call(action: string, payload)"}
-      Call.new(id, action, fields["payload"]? || JSON::Any.new(nil))
     end
 
-    # The JS that settles call *id* with *result* (JSON as a JS literal).
-    def self.reply_script(id : Int64, result : JSON::Any) : String
-      "typeof __reply === 'function' && __reply(#{id}, #{result.to_json})"
+    # the members of the object in *message*, or why it isn't one
+    private def self.read_fields(message : String) : Fields | String
+      pull = JSON::PullParser.new(message)
+      return "not an object" unless pull.kind.begin_object?
+      id = action = payload = bytes = nil
+      raw = false
+      pull.read_object do |key|
+        case key
+        when "id"      then id = pull.kind.int? ? pull.read_int : pull.skip
+        when "action"  then action = pull.kind.string? ? pull.read_string : pull.skip
+        when "payload" then payload = pull.read_raw
+        when "bytes"   then bytes = pull.kind.string? ? pull.read_string : pull.skip
+        when "raw"     then raw = pull.kind.bool? ? pull.read_bool : (pull.skip; false)
+        else                pull.skip
+        end
+      end
+      Fields.new(id, action, payload, bytes, raw)
+    rescue JSON::ParseException
+      "not JSON"
     end
 
-    # The JS that hands *payload* to the page's `__message`.
+    # The JS that settles posted call *id* with *reply*. A binary result
+    # goes as base64, or with *stash* as the number to fetch it with.
+    def self.reply_script(id : Int64, reply : ApiRouter::Reply, stash : Stash? = nil) : String
+      result = case body = reply.body
+               in String then js_json(body)
+               in Bytes  then stash ? "#{stash.put(body)}, 2" : "#{Base64.strict_encode(body).to_json}, 1"
+               end
+      "typeof __reply === 'function' && __reply(#{id}, #{result})"
+    end
+
+    # The JS that hands *payload* to the page's `__message`, see `js_json`.
     def self.message_script(topic : String, payload) : String
-      "typeof __message === 'function' && __message(#{topic.to_json}, #{payload.to_json})"
+      "typeof __message === 'function' && __message(#{topic.to_json}, #{js_json(payload.to_json)})"
     end
 
-    # *scripts* as one script. Each runs on its own: one that throws doesn't
-    # stop the others, its error is rethrown afterwards (so it still reaches
-    # `window.onerror`).
-    def self.batch_script(scripts : Enumerable(String)) : String
+    # The response to a call made with `fetch`. *batch*: the outbox batch
+    # the page waits for before it settles the call, 0 for none.
+    def self.response(reply : ApiRouter::Reply, batch : Int64) : WebView::Resource
+      headers = {"X-Radbas-Batch" => batch.to_s} if batch > 0
+      case body = reply.body
+      in String
+        WebView::Resource.new(reply.error ? 500 : 200, "application/json", body.to_slice, headers)
+      in Bytes
+        WebView::Resource.new(200, "application/octet-stream", body, headers)
+      end
+    end
+
+    # From this size on `js_json` uses `JSON.parse`.
+    JSON_PARSE_MIN = 1024
+
+    # The JSON text *json* as JS: as a JS literal, or `JSON.parse('<json>')`
+    # from `JSON_PARSE_MIN` bytes on. The web view parses a large object
+    # literal as source code, which is much slower: a 6.5 MB reply took
+    # 830 ms as a literal and 42 ms through `JSON.parse` (macOS). For
+    # small values the literal is a bit faster (10,000 publishes: 21 / 25 ms).
+    def self.js_json(json : String) : String
+      return json if json.bytesize < JSON_PARSE_MIN
+      String.build(json.bytesize + 14) do |io|
+        io << "JSON.parse('"
+        # JSON escapes control characters and `"`, a single-quoted string
+        # additionally needs `\` and `'` escaped (U+2028 / U+2029 are fine
+        # in string literals since ES2019). Both are ASCII, so they never
+        # occur inside a UTF-8 sequence: the runs between them are copied
+        # as they are.
+        bytes = json.to_slice
+        start = 0
+        bytes.each_with_index do |byte, index|
+          next unless byte === '\\' || byte === '\''
+          io.write(bytes[start, index - start])
+          io << '\\'
+          start = index
+        end
+        io.write(bytes[start..])
+        io << "')"
+      end
+    end
+
+    # *scripts* as one script, batch *number*. Each runs on its own: one that
+    # throws doesn't stop the others, its error is rethrown afterwards (so it
+    # still reaches `window.onerror`). Ends by telling the page the batch is
+    # done (`__batch`).
+    def self.batch_script(number : Int64, scripts : Enumerable(String)) : String
       String.build do |io|
         scripts.each do |script|
           io << "try { " << script << "; } catch (e) { setTimeout(() => { throw e; }); }\n"
         end
+        io << "typeof __batch === 'function' && __batch(" << number << ");\n"
       end
     end
 
@@ -106,6 +248,12 @@ module RadbasView
     # :ditto:
     def handle(name : String, mode : HandlerMode = :sync, &block : JSON::Any -> JSON::Any) : Nil
       handle(name, block, mode)
+    end
+
+    # Registers *block* for `call(name, payload)`, with the payload as a
+    # *type*, see `App#handle`.
+    def handle(name : String, type : T.class, mode : HandlerMode = :sync, &block : T -> U) : Nil forall T, U
+      @router.register(name, type, mode, &block)
     end
 
     # Calls `__message(topic, payload)` in the page, after the replies and
@@ -132,7 +280,7 @@ module RadbasView
       in Tuple
         id, reason = call
         Log.error { "malformed __call: #{reason}" }
-        reply(id, @router.error(reason)) if id
+        reply(Call.new(id, "", "null"), @router.error(reason)) if id
       end
     rescue ex
       Log.error(exception: ex) { "__call failed" } rescue nil
@@ -146,22 +294,55 @@ module RadbasView
         # the UI thread, like `close`, so the view still exists.
         @view.dispatch do
           next if @outbox.closed?
-          reply(call.id, @router.call(call.action, call.payload))
+          reply(call, @router.call(call.action, call.body))
           # already on the UI thread, no need to wait for the scheduled flush
           flush
         end
       in .async?
-        workers.spawn { reply(call.id, @router.call(call.action, call.payload)) }
+        workers.spawn { reply(call, @router.call(call.action, call.body)) }
       end
     end
 
+    # UI thread, inside the web view's callback (see `WebView#on_request`):
+    # only queues, nothing may raise out of it
+    private def take(request : WebView::Request) : Nil
+      return if @outbox.closed?
+      return fetch_result(request) if request.action == WebView::RESULT_ACTION
+      mark = @outbox.mark
+      case @router.mode(request.action)
+      in .sync?
+        @view.dispatch do
+          next if @outbox.closed? || request.cancelled?
+          reply = @router.call(request.action, request.body)
+          # what the handler published goes out first
+          flush
+          @view.finish(request, Api.response(reply, @outbox.since(mark)))
+        end
+      in .async?
+        workers.spawn do
+          next if request.cancelled?
+          response = Api.response(@router.call(request.action, request.body), @outbox.since(mark))
+          @view.dispatch { @view.finish(request, response) unless @outbox.closed? }
+        end
+      end
+    rescue ex
+      Log.error(exception: ex) { "__call failed" } rescue nil
+    end
+
+    # answers `WebView::RESULT_ACTION` with the stashed bytes
+    private def fetch_result(request : WebView::Request) : Nil
+      bytes = request.body.as?(String).try(&.to_i64?).try { |number| @stash.take(number) }
+      reply = bytes ? ApiRouter::Reply.new(bytes) : @router.error("result not found")
+      @view.dispatch { @view.finish(request, Api.response(reply, 0)) unless @outbox.closed? }
+    end
+
     private def workers : Fiber::ExecutionContext::Parallel
-      @workers ||= Fiber::ExecutionContext::Parallel.new("api", 4)
+      @workers ||= Fiber::ExecutionContext::Parallel.new("api", @worker_count)
     end
 
     # any thread
-    private def reply(id : Int64, result : JSON::Any) : Nil
-      send(Api.reply_script(id, result))
+    private def reply(call : Call, reply : ApiRouter::Reply) : Nil
+      send(Api.reply_script(call.id, reply, (@stash if call.raw)))
     end
 
     # any thread: queues *script*, the first one since the last flush
@@ -172,8 +353,8 @@ module RadbasView
 
     # UI thread: everything queued so far, as one `eval`
     private def flush : Nil
-      scripts = @outbox.take
-      @view.eval(Api.batch_script(scripts)) unless scripts.empty?
+      number, scripts = @outbox.take
+      @view.eval(Api.batch_script(number, scripts)) unless scripts.empty?
     end
   end
 end

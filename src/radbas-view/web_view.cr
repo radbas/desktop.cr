@@ -6,9 +6,12 @@ module RadbasView
   # The native window with the web view in it (WebKitGTK, WKWebView,
   # WebView2), created hidden: configure it (see `NativeWindow`), then `show`.
   #
-  # The page talks to Crystal through one channel: `__call(action, payload)`
-  # (installed by `BRIDGE` before any page script) posts a string, which
-  # arrives in the `on_message` block; `eval` answers.
+  # The page calls Crystal with `__call(action, payload)` (installed by
+  # `BRIDGE` before any page script): the embedded page with `fetch` to
+  # `ORIGIN` + `IPC_PATH` + action, which arrives in the `on_request` block
+  # and is answered with `finish`; a page from elsewhere (the dev server)
+  # posts a string, which arrives in the `on_message` block, and `eval`
+  # answers.
   #
   # Layers: `platform/*` (C bindings) < `WebView` (window, browser, event
   # loop) < `NativeWindow` (window chrome, only through `window`) < `Api` and
@@ -16,7 +19,9 @@ module RadbasView
   #
   # Platform files implement:
   #   initialize(title, debug, state_dir)  raises `Error`; *state_dir* is where
-  #                       the web view may keep its profile (only WebView2 does)
+  #                       the web view may keep its profile (only WebView2 does);
+  #                       adds `WebView.bridge` with `ORIGIN`, or nil if the
+  #                       web view can't pass the bodies of calls to `answer`
   #   window              the native window (GtkWindow* / NSWindow* / HWND), for `NativeWindow`
   #   browser             the native web view (WebKitWebView* / WKWebView* / ICoreWebView2Controller*)
   #   ORIGIN              where `load` serves the page from, ends with `/`
@@ -26,9 +31,12 @@ module RadbasView
   #   min_size=, size=, add_init_script, eval, show, run, terminate, destroy
   #   navigate(url)       private, open *url* in the web view
   #   wake                private, make the UI thread call `drain` soon, from any thread
-  # and call `drain`, `receive` (what the page posted), `serve` (a request
-  # to `ORIGIN`) and `close_requested` (the OS asks the window to close) from
-  # their callbacks. Only on one platform: `on_zoom` (macOS, AppKit's zoom),
+  #   complete(native, resource)  private, answer a call `answer` deferred, or
+  #                       with nil only let go of it (UI thread)
+  # and call `drain`, `receive` (what the page posted), `answer` (a request
+  # to `ORIGIN`), `stopped` (the page gave up on a call) and `close_requested`
+  # (the OS asks the window to close) from their callbacks; `destroy` calls
+  # `drop_requests` first. Only on one platform: `on_zoom` (macOS, AppKit's zoom),
   # `show_maximized=` (Windows, `show` maximizes).
   class WebView
     class Error < Exception
@@ -47,35 +55,159 @@ module RadbasView
       private ORIGIN = "#{SCHEME}://app/"
     {% end %}
 
-    # Defines `__call` / `__reply`. `%{post}` is a JS function that sends a
-    # string to Crystal.
+    # Calls with `fetch` go to `ORIGIN` + this + the action, see `answer`.
+    IPC_PATH = "__ipc/"
+
+    # From this size on (JSON text), the embedded page calls with `fetch`.
+    LARGE_CALL = 64 * 1024
+
+    # The page fetches a binary result of a posted call with this action,
+    # the payload is the number it got in the reply.
+    RESULT_ACTION = "__result"
+
+    # Defines `__call`, `__reply` and `__batch`. `%{post}` is a JS function
+    # that sends a string to Crystal, `%{origin}` the app's origin as a JS
+    # string, or `null` if calls can't use `fetch`.
+    #
+    # A call is posted as `{ id, action, payload }` (bytes as base64 in
+    # `bytes`) and answered with `__reply(id, result, kind)`. The embedded
+    # page (`window.__radbasIpc`) uses `fetch` instead for bytes and for JSON
+    # from `LARGE_CALL` on: the payload is the request body, the result the
+    # response. It also posts `raw`, then a binary result comes back as a
+    # number (kind 2) to fetch it with, instead of as base64 (kind 1).
+    # Posting is faster for small calls, `fetch` for large and binary ones
+    # (numbers in NATIVE_WEBVIEW.md).
+    #
+    # Replies to posted calls come in the same batches as `__message`; a
+    # `fetch` reply waits for the batch its `X-Radbas-Batch` header names
+    # (see `Api`), so either way a handler's messages arrive before its
+    # result.
     BRIDGE = <<-JS
       (() => {
         const post = %{post};
+        const origin = %{origin};
+        const ipc = origin !== null && location.href.startsWith(origin) ? `${origin}#{IPC_PATH}` : null;
+        window.__radbasIpc = ipc !== null;
+
+        const isBytes = value => value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+        const toBase64 = (bytes) => {
+          let text = '';
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          }
+          return btoa(text);
+        };
+        const fromBase64 = (text) => {
+          const raw = atob(text);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) {
+            bytes[i] = raw.charCodeAt(i);
+          }
+          return bytes.buffer;
+        };
+
+        let batch = 0;
+        const waiting = new Set();
+        window.__batch = (n) => {
+          batch = n;
+          for (const wait of waiting) {
+            if (wait.n <= n) {
+              waiting.delete(wait);
+              wait.resolve();
+            }
+          }
+        };
+        const seen = n => (n <= batch ? null : new Promise(resolve => waiting.add({ n, resolve })));
+
+        const viaFetch = async (action, body, binary) => {
+          const response = await fetch(ipc + encodeURIComponent(action), {
+            method: 'POST',
+            headers: { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' },
+            body,
+          });
+          const result = response.headers.get('Content-Type') === 'application/octet-stream'
+            ? await response.arrayBuffer()
+            : await response.json();
+          await seen(Number(response.headers.get('X-Radbas-Batch')));
+          return result;
+        };
+
         const pending = new Map();
         // a reply still on its way from before a reload can't settle a call
         // of the new page
         let next = Math.floor(Math.random() * 2 ** 40);
-        window.__call = (action, payload) => new Promise((resolve, reject) => {
+        // *fields*: the rest of the message, as JSON members
+        const viaPost = (action, fields) => new Promise((resolve, reject) => {
           const id = ++next;
           pending.set(id, { resolve, reject });
           try {
-            post(JSON.stringify({ id, action, payload }));
+            post(`{"id":${id},"action":${JSON.stringify(action)},${fields}}`);
           }
           catch (err) {
             pending.delete(id);
             reject(err);
           }
         });
-        window.__reply = (id, result) => {
+        window.__reply = (id, result, kind) => {
           const call = pending.get(id);
-          if (call) {
-            pending.delete(id);
+          if (!call) {
+            return;
+          }
+          pending.delete(id);
+          if (kind === 1) {
+            call.resolve(fromBase64(result));
+          }
+          else if (kind === 2) {
+            viaFetch('#{RESULT_ACTION}', String(result), false).then(call.resolve, call.reject);
+          }
+          else {
             call.resolve(result);
           }
         };
+
+        window.__call = (action, payload) => {
+          if (isBytes(payload)) {
+            if (ipc !== null) {
+              return viaFetch(action, payload, true);
+            }
+            const bytes = ArrayBuffer.isView(payload)
+              ? new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength)
+              : new Uint8Array(payload);
+            return viaPost(action, `"bytes":"${toBase64(bytes)}"`);
+          }
+          const json = JSON.stringify(payload) ?? 'null';
+          if (ipc !== null && json.length >= #{LARGE_CALL}) {
+            return viaFetch(action, json, false);
+          }
+          return viaPost(action, `"payload":${json}${ipc !== null ? ',"raw":true' : ''}`);
+        };
       })();
       JS
+
+    # A call the page made with `fetch`, see `on_request`. Answer it with
+    # `finish`, on the UI thread.
+    class Request
+      getter action : String
+      # JSON text, or the bytes as they were sent
+      getter body : Body
+      # the platform's handle, see `complete`
+      protected getter native : Void*
+      protected property? finished = false
+      @cancelled = Atomic(Bool).new(false)
+
+      def initialize(@action : String, @body : Body, @native : Void*)
+      end
+
+      # True once the page gave up on it (the page is gone, or the call was
+      # aborted). `finish` does nothing then. Safe from any thread.
+      def cancelled? : Bool
+        @cancelled.get
+      end
+
+      protected def cancel : Nil
+        @cancelled.set(true)
+      end
+    end
 
     # Procs to run on the UI thread. Only the first push after a `drain`
     # needs to wake the UI thread, later ones run in the same `drain`.
@@ -113,8 +245,13 @@ module RadbasView
     MIME.register(".mjs", "application/javascript")
     MIME.register(".css", "text/css")
 
-    # A served file: HTTP status, MIME type (no parameters), body.
-    record Resource, status : Int32, type : String, body : Bytes
+    # A response: HTTP status, MIME type (no parameters), body, and more
+    # headers if there are any.
+    record Resource, status : Int32, type : String, body : Bytes, headers : Hash(String, String)? = nil do
+      def self.text(status : Int32, message : String) : Resource
+        new(status, "text/plain", message.to_slice)
+      end
+    end
 
     # Called instead of closing on the close button, Alt+F4, Cmd+W, Cmd+Q and
     # Dock "Quit". Has to quit via `terminate`. Without it the window closes
@@ -123,13 +260,17 @@ module RadbasView
 
     @queue = DispatchQueue.new
     @on_message : Proc(String, Nil)?
+    @on_request : Proc(Request, Nil)?
+    # calls `answer` handed to `on_request`, by `Request#native`, until `finish`
+    @requests = {} of Void* => Request
     @files = {} of String => Bytes
     # pages from here may post messages, nil until `load` / `load_url`
     @origin : String? = nil
 
-    # The script that defines `__call` for the page, see `BRIDGE`.
-    def self.bridge(post : String) : String
-      BRIDGE % {post: post}
+    # The script that defines `__call` for the page, see `BRIDGE`. *origin*:
+    # where the page may `fetch` calls to, nil if it can't.
+    def self.bridge(post : String, origin : String?) : String
+      BRIDGE % {post: post, origin: origin.to_json}
     end
 
     # `scheme://host[:port]/` of *url*
@@ -156,6 +297,24 @@ module RadbasView
     # before `load`.
     def on_message(&block : String ->) : Nil
       @on_message = block
+    end
+
+    # *block* gets every call the page makes with `fetch`, on the UI thread,
+    # inside the web view's callback: it must not raise or run a modal loop.
+    # Answer each with `finish`. Set it before `load`.
+    def on_request(&block : Request ->) : Nil
+      @on_request = block
+    end
+
+    # Answers *request* with *resource*. UI thread only. Does nothing if it
+    # is answered already or the page gave up on it.
+    def finish(request : Request, resource : Resource) : Nil
+      return if request.finished?
+      request.finished = true
+      @requests.delete(request.native)
+      complete(request.native, resource) unless request.cancelled?
+    rescue ex
+      Log.error(exception: ex) { "can't answer '#{request.action}'" } rescue nil
     end
 
     # Shows `index.html` from *files* (see `Page`), served with the other
@@ -218,15 +377,67 @@ module RadbasView
       false
     end
 
-    # Platform code calls it for a request to `ORIGIN` with the URL's
-    # *path*, nothing raises out of it.
-    protected def serve(path : String) : Resource
+    # The action of a call to *path* (percent-encoded, may start with `/`),
+    # nil if it's a file.
+    def self.ipc_action(path : String) : String?
+      URI.decode(path).lchop('/').lchop?(IPC_PATH)
+    end
+
+    # Platform code calls it for a request to `ORIGIN` with the URL's *path*
+    # and the HTTP *method*. Files are answered right away. A call goes to
+    # `on_request` and nil comes back: the platform keeps *native* (its
+    # handle for the request) and answers it in `complete`, which always
+    # comes later. The block gives the main frame's URL (frames are blocked
+    # by the CSP, like for `receive`), the `Content-Type` header and the
+    # body; it's only asked for calls. Nothing raises out of it.
+    protected def answer(path : String, method : String, native : Void*, & : -> {String?, String?, Bytes}) : Resource?
+      action = WebView.ipc_action(path) || return serve(path)
+      return Resource.text(405, "calls are POST requests") unless method == "POST"
+      source, type, body = yield
+      # only the loaded page may call, like `receive`
+      origin = @origin
+      unless origin && source && source.starts_with?(origin)
+        Log.warn { "ignoring a call from #{source}" }
+        return Resource.text(403, "not allowed from #{source}")
+      end
+      handler = @on_request || return Resource.text(503, "calls aren't handled")
+      binary = type.try(&.partition(';')[0].strip) == "application/octet-stream"
+      request = Request.new(action, binary ? body : String.new(body), native)
+      @requests[native] = request
+      handler.call(request)
+      nil
+    rescue ex
+      Log.error(exception: ex) { "can't take a call to #{path}" } rescue nil
+      Resource.text(500, "internal error")
+    end
+
+    # Platform code calls it when the page gave up on the call with
+    # *native* (it navigated away, or aborted the `fetch`). True if it wasn't
+    # answered yet: `complete` won't be called for it any more.
+    protected def stopped(native : Void*) : Bool
+      request = @requests.delete(native) || return false
+      request.cancel
+      true
+    end
+
+    # Platform code calls it in `destroy`: lets go of every call not
+    # answered yet.
+    protected def drop_requests : Nil
+      @requests.each do |native, request|
+        request.cancel
+        complete(native, nil) rescue nil
+      end
+      @requests.clear
+    end
+
+    # The file at *path*, see `WebView.resource`.
+    private def serve(path : String) : Resource
       resource = WebView.resource(@files, path)
       Log.warn { String.new(resource.body) } if resource.status == 404
       resource
     rescue ex
       Log.error(exception: ex) { "can't serve #{path}" } rescue nil
-      Resource.new(500, "text/plain", "internal error".to_slice)
+      Resource.text(500, "internal error")
     end
   end
 end

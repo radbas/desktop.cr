@@ -35,6 +35,9 @@ module RadbasView
     # ICoreWebView2Environment*, ICoreWebView2*
     @environment = Pointer(Void).null
     @core = Pointer(Void).null
+    # ICoreWebView2Deferral* of the calls `answer` deferred, by their event
+    # args (referenced until `complete`)
+    @deferrals = {} of Void* => Void*
     @min_size = {0, 0}
     # window size minus client size, see `measure_frame`
     @frame_extra = {0, 0}
@@ -62,7 +65,7 @@ module RadbasView
 
       create_browser(state_dir / "WebView2")
       configure(debug)
-      add_init_script(WebView.bridge(POST))
+      add_init_script(WebView.bridge(POST, ORIGIN))
     end
 
     # Per monitor v2: the window gets WM_DPICHANGED and scales itself,
@@ -376,18 +379,79 @@ module RadbasView
       end
     end
 
-    # answers a request to `ORIGIN`
+    # a request to `ORIGIN`: answered right away, or deferred until
+    # `complete` if it's a call
     private def respond(args : Void*) : Nil
       request = Pointer(Void).null
       return unless Com.call(Int32, args, WebView2::RESOURCE_ARGS_GET_REQUEST, pointerof(request)) == Com::S_OK
-      uri = begin
-        com_string(request, WebView2::REQUEST_GET_URI)
+      resource = begin
+        uri = com_string(request, WebView2::REQUEST_GET_URI)
+        method = com_string(request, WebView2::REQUEST_GET_METHOD) || "GET"
+        answer(uri.try { |value| URI.parse(value).path } || "", method, args) do
+          {com_string(@core, WebView2::WEBVIEW_GET_SOURCE), request_header(request, "Content-Type"), request_body(request)}
+        end
       ensure
         Com.release(request)
       end
+      if resource
+        put_response(args, resource)
+      else
+        deferral = Pointer(Void).null
+        Com.check(Com.call(Int32, args, WebView2::RESOURCE_ARGS_GET_DEFERRAL, pointerof(deferral)), "defer a call")
+        Com.add_ref(args)
+        @deferrals[args] = deferral
+      end
+    end
 
-      resource = serve(uri.try { |value| URI.parse(value).path } || "")
+    private def request_header(request : Void*, name : String) : String?
+      headers = Pointer(Void).null
+      return unless Com.call(Int32, request, WebView2::REQUEST_GET_HEADERS, pointerof(headers)) == Com::S_OK
+      begin
+        value = Pointer(UInt16).null
+        result = Com.call(Int32, headers, WebView2::HEADERS_GET_HEADER, name.to_utf16.to_unsafe, pointerof(value))
+        return if value.null?
+        text = String.from_utf16(value)[0]
+        Ole32.CoTaskMemFree(value.as(Void*))
+        text if result == Com::S_OK
+      ensure
+        Com.release(headers)
+      end
+    end
 
+    private def request_body(request : Void*) : Bytes
+      stream = Pointer(Void).null
+      Com.call(Int32, request, WebView2::REQUEST_GET_CONTENT, pointerof(stream))
+      return Bytes.empty if stream.null?
+      io = IO::Memory.new
+      buffer = Bytes.new(64 * 1024)
+      begin
+        loop do
+          count = 0_u32
+          result = Com.call(Int32, stream, WebView2::STREAM_READ, buffer.to_unsafe.as(Void*), buffer.size.to_u32, pointerof(count))
+          Com.check(result, "read a request body")
+          break if count == 0
+          io.write(buffer[0, count])
+        end
+      ensure
+        Com.release(stream)
+      end
+      io.to_slice
+    end
+
+    # Answers a call `answer` deferred; without a *resource* it only lets go
+    # of it.
+    private def complete(args : Void*, resource : Resource?) : Nil
+      deferral = @deferrals.delete(args) || return
+      begin
+        put_response(args, resource) if resource
+      ensure
+        Com.call(Int32, deferral, WebView2::DEFERRAL_COMPLETE)
+        Com.release(deferral)
+        Com.release(args)
+      end
+    end
+
+    private def put_response(args : Void*, resource : Resource) : Nil
       body = resource.body
       # copies the body
       stream = Shlwapi.SHCreateMemStream(body.to_unsafe, body.size.to_u32)
@@ -395,7 +459,9 @@ module RadbasView
       begin
         reason = (REASONS[resource.status]? || "Error").to_utf16
         # no-store: a new build must not get the old files from the cache
-        headers = "Content-Type: #{resource.type}\r\nCache-Control: no-store".to_utf16
+        fields = "Content-Type: #{resource.type}\r\nCache-Control: no-store"
+        resource.headers.try &.each { |name, value| fields += "\r\n#{name}: #{value}" }
+        headers = fields.to_utf16
         response = Pointer(Void).null
         Com.check(Com.call(Int32, @environment, WebView2::ENVIRONMENT_CREATE_WEB_RESOURCE_RESPONSE,
           stream, resource.status, reason.to_unsafe, headers.to_unsafe, pointerof(response)), "create a response")
@@ -526,6 +592,7 @@ module RadbasView
     end
 
     def destroy : Nil
+      drop_requests
       Com.call(Int32, @browser, WebView2::CONTROLLER_CLOSE) unless @browser.null?
       {@core, @browser, @environment}.each { |object| Com.release(object) unless object.null? }
       @core = @browser = @environment = Pointer(Void).null
