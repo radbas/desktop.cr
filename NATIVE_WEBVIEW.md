@@ -13,7 +13,8 @@ Upstream [webview/webview](https://github.com/webview/webview) (commit `f244320`
 - `crystal run spec/manual/bridge_smoke.cr` prints `OK` and exits 0 (opens a window briefly, quits on its own
   through the `window` handler's `close`, the same quit as the close button)
 - run `template/`:
-  - no white flash, opens at the restored placement, frameless from the first frame
+  - no flash: the window appears with the page already rendered (no empty frame in the app color first), opens at
+    the restored placement, frameless from the first frame
   - page from the app's origin: the smoke test prints `url`, `origin`, `secure`, `storage` (localStorage) and
     `uncaught` (should be `Error: boom`, not `Script error.`), and checks a stylesheet and a module in
     `assets/`, a dynamic import and a binary image
@@ -243,3 +244,10 @@ log). macOS was checked again after that; Linux and Windows only compile.
   Typed handlers take the `Call` as an optional second block parameter (a captured block may declare fewer
   parameters than its restriction, so there's one `handle` for both). The `fetch` itself isn't aborted: the
   response is ignored, the same on every backend. Benchmark unchanged (10k sequential sync calls 644 ms).
+- 2026-11-24, all: the window is shown when the page has loaded, not right after `load`: the bridge posts
+  `WebView::READY` on the `load` event once `document.fonts.ready` resolves, `WebView#receive` takes it and shows the
+  window (`show_when_ready`), with a 3 s fallback (`App::SHOW_TIMEOUT`, an isolated execution context) for a page that
+  never loads. Shown right after `load`, the window showed the empty background until the page's scripts had run.
+  Not first paint: a hidden web view doesn't paint on any platform (`requestAnimationFrame` doesn't run), so `load`
+  is the latest point that doesn't wait forever. Debug logs give the startup times (web view created, page loading,
+  window shown) since `App#run`.

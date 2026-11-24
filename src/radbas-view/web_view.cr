@@ -4,7 +4,8 @@ require "uri"
 
 module RadbasView
   # The native window with the web view in it (WebKitGTK, WKWebView,
-  # WebView2), created hidden: configure it (see `NativeWindow`), then `show`.
+  # WebView2), created hidden: configure it (see `NativeWindow`), then `show`,
+  # or `show_when_ready` after `load`.
   #
   # The page calls Crystal with `__call(action, payload)` (installed by
   # `BRIDGE` before any page script): it posts a string, which arrives in
@@ -63,6 +64,10 @@ module RadbasView
     # The page fetches a binary result of a posted call with this action,
     # the payload is the number it got in the reply.
     RESULT_ACTION = "__result"
+
+    # What the page posts once it has loaded (`load`, then the fonts it uses),
+    # see `show_when_ready`. Not JSON, so it's never taken for a call.
+    READY = "__ready"
 
     # Defines `__call`, `__reply`, `__channel` and `__batch`. `%{post}` is a
     # JS function that sends a string to Crystal, `%{origin}` the app's
@@ -204,6 +209,11 @@ module RadbasView
             pending.delete(id);
           });
         };
+
+        // see `show_when_ready`: loaded, module scripts run, fonts in use loaded
+        addEventListener('load', () => {
+          (document.fonts?.ready ?? Promise.resolve()).then(() => post('#{READY}'));
+        }, { once: true });
       })();
       JS
 
@@ -291,6 +301,9 @@ module RadbasView
     @files = {} of String => Bytes
     # pages from here may post messages, nil until `load` / `load_url`
     @origin : String? = nil
+    # `show_when_ready` waits for the page
+    @show_pending = false
+    @on_shown : Proc(Bool, Nil)?
 
     # The script that defines `__call` for the page, see `BRIDGE`. *origin*:
     # where the page may `fetch` calls to, nil if it can't.
@@ -365,6 +378,30 @@ module RadbasView
       !@origin.nil?
     end
 
+    # Shows the window once the page has loaded (it posts `READY`), or after
+    # *timeout* if it doesn't, e.g. the page can't be loaded. A hidden web
+    # view doesn't paint, so this is as close to its first frame as it gets:
+    # shown right after `load`, the window would show an empty page until the
+    # page's scripts have run. *block* runs once the window is shown, with
+    # whether the page was ready. Call it after `load`, on the UI thread.
+    def show_when_ready(timeout : Time::Span, &block : Bool ->) : Nil
+      @on_shown = block
+      @show_pending = true
+      # the UI thread is blocked inside C, plain `spawn` wouldn't run
+      Fiber::ExecutionContext::Isolated.new("show") do
+        sleep timeout
+        dispatch { show_once(false) }
+      end
+    end
+
+    # The first call shows the window, see `show_when_ready`. UI thread.
+    private def show_once(ready : Bool) : Nil
+      return unless @show_pending
+      @show_pending = false
+      show
+      @on_shown.try &.call(ready)
+    end
+
     # Runs *block* on the UI thread, soon. Safe to call from any thread,
     # nothing may raise out of *block* (it's logged).
     def dispatch(&block : ->) : Nil
@@ -383,6 +420,10 @@ module RadbasView
       origin = @origin
       unless origin && source.starts_with?(origin)
         Log.warn { "ignoring a message from #{source}" }
+        return
+      end
+      if message == READY
+        show_once(true)
         return
       end
       @on_message.try &.call(message)

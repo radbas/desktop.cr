@@ -15,6 +15,10 @@ module RadbasView
   # dev tools and debug logging only in non-release builds
   DEBUG = {{ !flag?(:release) }}
 
+  # the window shows once the page has loaded, or after this if it doesn't
+  # (see `WebView#show_when_ready`)
+  SHOW_TIMEOUT = 3.seconds
+
   # environment variable with a URL to show instead of the embedded page,
   # debug builds only (see `App#run`)
   DEV_URL = "RADBAS_VIEW_DEV_URL"
@@ -44,9 +48,10 @@ module RadbasView
     # - *frameless*: hide the native title bar, the page draws its own
     #   (see the `win` API in `@radbas/view`)
     # - *color*: window and web view background. Keep it in sync with the page
-    #   background: it shows until the page first paints, and on a resize or
-    #   maximize every web view briefly shows its last frame at the old size and
-    #   fills the rest with this color.
+    #   background: on a resize or maximize every web view briefly shows its
+    #   last frame at the old size and fills the rest with this color. The
+    #   window appears once the page has loaded (`SHOW_TIMEOUT` at the latest),
+    #   the color fills it until the first frame is there.
     # - *icon*: PNG, the window icon on X11 (the exe resource, app bundle or
     #   .desktop file provide it elsewhere)
     # - *debug*: dev tools (F12, right click → Inspect) and debug logging
@@ -127,7 +132,7 @@ module RadbasView
       Log.info { "#{@info.name} #{@info.version} starting" }
 
       begin
-        open_window
+        open_window(Time.instant)
         Log.info { "quit" }
       rescue ex
         fail(ex, log_file)
@@ -139,12 +144,14 @@ module RadbasView
       AppDirs.state(@info.id)
     end
 
-    private def open_window : Nil
+    # *started*: when `run` was called, for the startup times in the debug log
+    private def open_window(started : Time::Instant) : Nil
       NativeWindow.app_id = @info.id
 
       # everything up to `show` configures the hidden window, so its first
       # frame is already right
       view = WebView.new(@info.name, @debug, state_dir)
+      Log.debug { "web view created after #{elapsed_ms(started)} ms" }
       api = nil
       begin
         view.min_size = @min_size
@@ -192,12 +199,23 @@ module RadbasView
         else
           view.load(@page.files)
         end
-        view.show
+        Log.debug { "page loading after #{elapsed_ms(started)} ms" }
+        view.show_when_ready(SHOW_TIMEOUT) do |ready|
+          if ready
+            Log.debug { "window shown after #{elapsed_ms(started)} ms, the page has loaded" }
+          else
+            Log.warn { "the page hasn't loaded after #{SHOW_TIMEOUT.total_seconds} s, showing the window anyway" }
+          end
+        end
         view.run
       ensure
         api.try &.close
         view.destroy
       end
+    end
+
+    private def elapsed_ms(started : Time::Instant) : Int64
+      (Time.instant - started).total_milliseconds.to_i64
     end
 
     # Debug builds load the page from `$RADBAS_VIEW_DEV_URL` if it's set,

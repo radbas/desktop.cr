@@ -75,6 +75,12 @@ describe "WebView.bridge" do
     script.should contain("let next = Math.floor(Math.random() * 2 ** 40);")
   end
 
+  it "posts READY once the page has loaded" do
+    script = WebView.bridge("post", nil)
+    script.should contain("addEventListener('load', ")
+    script.should contain("post('#{WebView::READY}')")
+  end
+
   it "has no origin when calls can't use fetch" do
     WebView.bridge("post", nil).should contain("const origin = null;")
   end

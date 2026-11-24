@@ -58,7 +58,8 @@ missing or unknown, or the id isn't usable as a file name. The file has one `KEY
 `BUNDLE_ID`): no quotes, no spaces around `=`, everything after the first `=` is the value, `#` starts a comment line.
 
 `App#run` sets up logging, creates the window, restores its placement, registers the built-in handlers and yours,
-and runs the page. If startup fails, the error is logged and shown in a native dialog, and the process exits with 1.
+and runs the page. The window appears once the page has loaded (its `load` event and the fonts it uses), so its first
+frame shows the rendered page; if the page doesn't load within 3 seconds, the window appears anyway. If startup fails, the error is logged and shown in a native dialog, and the process exits with 1.
 `debug:` (default: on unless built with `--release`) enables the dev tools and debug logging. `workers:` (default 4)
 is the number of threads for async handlers.
 
@@ -372,8 +373,8 @@ Opt-in via `frameless: true`. The page then has to draw its own title bar (the t
 | macOS    | transparent, traffic lights kept | native                                              |
 
 `color:` sets the window and web view background, and the caption/border color on Windows 11. Keep it in sync with
-the page background: it shows until the page first paints, and on a resize or maximize every web view (WebKitGTK,
-WKWebView, WebView2) briefly shows its last frame at the old size and fills the rest with this color.
+the page background: on a resize or maximize every web view (WebKitGTK, WKWebView, WebView2) briefly shows its last
+frame at the old size and fills the rest with this color, and it fills the window until the first frame is there.
 
 ## Working on the framework
 
