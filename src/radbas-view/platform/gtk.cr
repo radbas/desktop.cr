@@ -28,6 +28,10 @@ module RadbasView
     # GdkEventType
     TOUCHPAD_PINCH = 42
 
+    # GdkWindowState: the window manager sized the window, not the user
+    # (maximized, fullscreen, tiled / snapped to any edge)
+    WINDOW_STATE_MANAGED = (1 << 2) | (1 << 4) | (1 << 8) | (1 << 9) | (1 << 11) | (1 << 13) | (1 << 15)
+
     DIALOG_MODAL  = 1
     MESSAGE_ERROR = 3
     BUTTONS_OK    = 1
@@ -70,6 +74,8 @@ module RadbasView
     fun gtk_widget_grab_focus(widget : Void*)
     fun gtk_widget_set_size_request(widget : Void*, width : Int32, height : Int32)
     fun gtk_widget_get_display(widget : Void*) : Void*
+    fun gtk_widget_get_window(widget : Void*) : Void*
+    fun gdk_window_get_state(window : Void*) : UInt32
     fun gtk_widget_get_style_context(widget : Void*) : Void*
     fun gtk_widget_get_toplevel(widget : Void*) : Void*
     fun gtk_widget_get_allocated_width(widget : Void*) : Int32

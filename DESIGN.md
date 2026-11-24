@@ -196,6 +196,12 @@ Crystal's own parse / generate of the 6.5 MB `Array(Row)` is about 90 / 55 ms of
   checks only the GDK display type (`GdkX11Display`) and `/sys/module/nvidia`, not upstream's environment
   heuristics (`WAYLAND_DISPLAY`, `XDG_SESSION_TYPE`, ...). What matters is the backend GDK actually uses, which also
   covers `GDK_BACKEND=x11` inside a Wayland session.
+- GTK only reports the current geometry, so `NativeWindow` tracks the last one the window had on its own
+  (`size-allocate`, and `configure-event` for moves on X11, while it isn't maximized, fullscreen or tiled).
+  `placement` saves that one, so quitting while maximized doesn't make the maximized size the normal one.
+  Wayland ignores the position, and Mutter places the window. On X11, a window started maximized unmaximizes to
+  the work area's top left: Mutter ignores the position of a window mapped maximized, and showing it unmaximized
+  first would be the flash `show_when_ready` avoids.
 - `NativeWindow#frameless!` only does the hide / unrealize dance on a window that's already shown. `App` calls it
   before `show`, so normally it doesn't.
 

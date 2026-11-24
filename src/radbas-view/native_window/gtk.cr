@@ -3,8 +3,36 @@ require "../platform/webkit_gtk"
 
 module RadbasView
   class NativeWindow
-    # size before maximizing, GTK only reports the maximized one
+    # position and size the window last had on its own (not maximized,
+    # tiled or fullscreen), see `track_normal`
     @normal : {Int32, Int32, Int32, Int32}?
+
+    def initialize(@view : WebView)
+      previous_def
+      track_normal
+    end
+
+    # GTK only reports the current geometry, so `placement` remembers the
+    # last one the window had on its own: a resize (`size-allocate`) or a
+    # move (`configure-event`, X11) while the window manager doesn't size it.
+    # Otherwise quitting while maximized would save the maximized size, and
+    # unmaximizing after the next start would keep it.
+    private def track_normal : Nil
+      # self lives as long as the window
+      on_allocate = ->(_widget : Void*, _allocation : Void*, data : Void*) { data.as(NativeWindow).remember_normal }
+      LibGtk.g_signal_connect_data(@handle, "size-allocate", on_allocate.pointer, self.as(Void*), nil, 0)
+      on_configure = ->(_widget : Void*, _event : Void*, data : Void*) : LibGtk::Gboolean {
+        data.as(NativeWindow).remember_normal
+        0
+      }
+      LibGtk.g_signal_connect_data(@handle, "configure-event", on_configure.pointer, self.as(Void*), nil, 0)
+    end
+
+    protected def remember_normal : Nil
+      gdk_window = LibGtk.gtk_widget_get_window(@handle)
+      return if gdk_window.null? || LibGtk.gdk_window_get_state(gdk_window) & LibGtk::WINDOW_STATE_MANAGED != 0
+      @normal = current_geometry
+    end
 
     # Wayland matches the window to `<id>.desktop` for its icon and name.
     def self.app_id=(id : String)
