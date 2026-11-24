@@ -1,7 +1,7 @@
 require "json"
 require "log"
 require "./api"
-require "./api_handler"
+require "./api_error"
 require "./app_dirs"
 require "./app_info"
 require "./app_log"
@@ -28,7 +28,7 @@ module RadbasView
   #
   # ```
   # app = RadbasView::App.new(RadbasView.app_info, RadbasView.embed_page)
-  # app.handle("greet") { |payload| JSON::Any.new("hi #{payload}") }
+  # app.handle("greet", String) { |name| "hi #{name}" }
   # app.run
   # ```
   class App
@@ -62,28 +62,18 @@ module RadbasView
                    @icon : Bytes? = nil, @debug : Bool = DEBUG, @workers : Int32 = 4)
     end
 
-    # Registers *handler* for `call(name, payload)` in the page. *mode* is
-    # where it runs, see `HandlerMode`: `:sync` (default, UI thread) or
-    # `:async` (worker thread).
+    # Registers *block* for `call(name, payload)` in the page, with the
+    # payload as a *type*, parsed straight from the JSON (`T.from_json`:
+    # `String`, a `JSON::Serializable` record, `JSON::Any` for any JSON,
+    # `Nil` for none); a payload that doesn't fit is answered with an
+    # `ApiError` before it runs. The result goes back with `to_json`. `Bytes`
+    # in or out are binary: an `ArrayBuffer` / typed array from the page, an
+    # `ArrayBuffer` back. A second block parameter gets the `Call`: messages
+    # to the page while it runs, and whether the page aborted it.
     #
-    # Raise `ApiError` for expected failures, its message reaches JS.
-    def handle(name : String, handler : ApiRouter::Handler, mode : HandlerMode = :sync) : self
-      @routes << ->(api : Api) { api.handle(name, handler, mode) }
-      self
-    end
-
-    # :ditto:
-    def handle(name : String, mode : HandlerMode = :sync, &block : JSON::Any -> JSON::Any) : self
-      handle(name, block, mode)
-    end
-
-    # Registers *block* for `call(name, payload)` with the payload as a
-    # *type*, parsed straight from the JSON (`T.from_json`); a payload that
-    # doesn't fit is answered with an `ApiError` before it runs. The result
-    # goes back with `to_json`. `Bytes` in or out are binary: an
-    # `ArrayBuffer` / typed array from the page, an `ArrayBuffer` back. A
-    # second block parameter gets the `Call`: messages to the page while it
-    # runs, and whether the page aborted it.
+    # *mode* is where it runs, see `HandlerMode`: `:sync` (default, UI
+    # thread) or `:async` (worker thread). Raise `ApiError` for expected
+    # failures, its message reaches JS.
     #
     # ```
     # app.handle("greet", String) { |name| "hi #{name}" }
@@ -182,11 +172,10 @@ module RadbasView
 
         api = Api.new(view, @workers)
         # sync: they run on the UI thread, required for anything touching the window
-        api.handle("window", WindowHandler.new(window, quit))
-        api.handle("shell/open_url", ShellHandler.new(window))
-        api.handle("log", LogHandler.new)
-        api.handle("dialog/open", DialogHandler.new(window, :open))
-        api.handle("dialog/save", DialogHandler.new(window, :save))
+        WindowHandler.new(window, quit).register(api)
+        ShellHandler.new(window).register(api)
+        LogHandler.new.register(api)
+        DialogHandler.new(window).register(api)
         @routes.each(&.call(api))
         @start_hooks.each(&.call(api, window))
 

@@ -19,47 +19,43 @@ app = RadbasView::App.new(
   icon: {{ read_file("#{__DIR__}/assets/app.png") }}.to_slice,
 )
 
-# Handlers for `call(name, payload)` in the page (see view/src/lib/fs.ts). Sync
-# ones run on the UI thread, async ones on a worker thread (they must not touch
-# the window). File IO can take a while, so these are async. An `ApiError`
-# message reaches the page as is, other exceptions are logged as well.
+# Handlers for `call(name, payload)` in the page (see view/src/lib/fs.ts). The
+# payload is parsed into the given type, the result goes back as JSON. Sync
+# handlers run on the UI thread, async ones on a worker thread (they must not
+# touch the window). File IO can take a while, so these are async. An
+# `ApiError` message reaches the page as is, other exceptions are logged as well.
 
-# path -> { path, name, text }
-app.handle("fs/read", mode: :async) do |payload|
-  path = payload.as_s? || raise RadbasView::ApiError.new("expected a path")
+record NoteFile, path : String, name : String, text : String do
+  include JSON::Serializable
+end
+
+record WriteRequest, path : String, text : String do
+  include JSON::Serializable
+end
+
+record DirEntry, name : String, path : String do
+  include JSON::Serializable
+end
+
+app.handle("fs/read", String, mode: :async) do |path|
   size = File.size(path)
   raise RadbasView::ApiError.new("#{File.basename(path)} is too large (#{size.humanize_bytes})") if size > MAX_NOTE_SIZE
   text = File.read(path)
   raise RadbasView::ApiError.new("#{File.basename(path)} is not a UTF-8 text file") unless text.valid_encoding?
-
-  JSON::Any.new({
-    "path" => JSON::Any.new(path),
-    "name" => JSON::Any.new(File.basename(path)),
-    "text" => JSON::Any.new(text),
-  })
+  NoteFile.new(path, File.basename(path), text)
 end
 
-# { path, text } -> null
-app.handle("fs/write", mode: :async) do |payload|
-  hash = payload.as_h? || raise RadbasView::ApiError.new("expected { path, text }")
-  path = hash["path"]?.try(&.as_s?) || raise RadbasView::ApiError.new("expected a path")
-  text = hash["text"]?.try(&.as_s?) || raise RadbasView::ApiError.new("expected a text")
-  File.write(path, text)
-  JSON::Any.new(nil)
+app.handle("fs/write", WriteRequest, mode: :async) do |request|
+  File.write(request.path, request.text)
+  nil
 end
 
-# directory -> [{ name, path }] of the notes in it
-app.handle("fs/list", mode: :async) do |payload|
-  dir = payload.as_s? || raise RadbasView::ApiError.new("expected a directory")
+# the notes in a directory, sorted by name
+app.handle("fs/list", String, mode: :async) do |dir|
   names = Dir.children(dir).select do |name|
     NOTE_EXTENSIONS.includes?(File.extname(name).downcase) && File.file?(File.join(dir, name))
   end
-  JSON::Any.new(names.sort_by(&.downcase).map do |name|
-    JSON::Any.new({
-      "name" => JSON::Any.new(name),
-      "path" => JSON::Any.new(File.join(dir, name)),
-    })
-  end)
+  names.sort_by(&.downcase).map { |name| DirEntry.new(name, File.join(dir, name)) }
 end
 
 # Background work needs its own execution context, `publish` is thread safe:

@@ -1,6 +1,6 @@
 require "json"
 require "log"
-require "./api_handler"
+require "./api_error"
 require "./call"
 
 module RadbasView
@@ -11,9 +11,6 @@ module RadbasView
   # Maps action names to handlers and turns every failure into
   # `{ error: true, message }`. Knows nothing about the web view.
   class ApiRouter
-    # handlers working on parsed JSON, see `#register`
-    alias Handler = ApiHandler | Proc(JSON::Any, JSON::Any)
-
     # A handler's answer: its result, or `{ error: true, message }`
     # (*error* set).
     record Reply, body : Body, error : Bool = false
@@ -24,22 +21,12 @@ module RadbasView
 
     @routes = {} of String => Route
 
-    # Registers *handler*, which gets the payload as `JSON::Any` and returns
-    # JSON. A binary payload is refused before it runs.
-    def register(name : String, handler : Handler, mode : HandlerMode = :sync) : Nil
-      run = ->(body : Body, _call : Call) : Body do
-        json = body.as?(String) || raise ApiError.new("'#{name}' expects JSON, not bytes")
-        handler.call(JSON.parse(json)).to_json
-      end
-      @routes[name] = Route.new(run, mode)
-    end
-
     # Registers *block*, which gets the payload as a *type*, parsed straight
-    # from the JSON with `type.from_json` (`Bytes`: the raw bytes, as they
-    # were sent), and the `Call` if it takes a second parameter. What it
-    # returns goes back with `to_json` (`Bytes`: as they are, an
-    # `ArrayBuffer` in the page). A payload that isn't a *type* is answered
-    # with an error before it runs.
+    # from the JSON with `type.from_json` (`JSON::Any` for any JSON, `Bytes`:
+    # the raw bytes, as they were sent), and the `Call` if it takes a second
+    # parameter. What it returns goes back with `to_json` (`Bytes`: as they
+    # are, an `ArrayBuffer` in the page). A payload that isn't a *type* is
+    # answered with an error before it runs.
     def register(name : String, type : T.class, mode : HandlerMode = :sync, &block : T, Call -> U) : Nil forall T, U
       run = ->(body : Body, call : Call) : Body do
         argument =
@@ -52,7 +39,9 @@ module RadbasView
               raise ApiError.new("invalid payload for '#{name}': #{ex.message}")
             end
           {% end %}
-        result = block.call(argument, call)
+        # `U | Nil`: a block that only raises is `NoReturn`, and Crystal
+        # would compile this proc to "can't execute" instead of running it
+        result = block.call(argument, call).as(U | Nil)
         result.is_a?(Bytes) ? result : result.to_json
       end
       @routes[name] = Route.new(run, mode)

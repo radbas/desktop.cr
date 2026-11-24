@@ -1,26 +1,24 @@
-require "json"
 require "uri"
-require "../api_handler"
+require "../api"
 require "../native_window"
 
 module RadbasView
-  # Opens links in the system browser / mail client, see `interceptLinks` in
-  # `@radbas/view` (js/src/window.ts). Must be registered sync, `NativeWindow` only works
-  # on the UI thread.
+  # Opens links in the system browser / mail client, `openUrl` and
+  # `interceptLinks` in `@radbas/view`. Sync, `NativeWindow` only works on
+  # the UI thread.
   #
   # payload: an http(s) or mailto URL
   class ShellHandler
-    include ApiHandler
-
     def initialize(@window : NativeWindow)
     end
 
-    def call(payload : JSON::Any) : JSON::Any
-      url = payload.as_s? || raise ApiError.new("expected a URL")
-      raise ApiError.new("refusing to open '#{url}'") unless self.class.allowed?(url)
+    def register(api : Api) : Nil
+      api.handle("shell/open_url", String) { |url| call(url) }
+    end
 
+    def call(url : String) : Nil
+      raise ApiError.new("refusing to open '#{url}'") unless self.class.allowed?(url)
       @window.open_url(url)
-      JSON::Any.new(nil)
     end
 
     # Anything else (file:, custom schemes) could start programs.

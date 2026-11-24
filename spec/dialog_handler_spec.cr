@@ -1,58 +1,48 @@
 require "./spec_helper"
 
-private def parse(json : String, kind = DialogHandler::Kind::Open)
-  DialogHandler.parse(JSON.parse(json), kind)
+private def parse(json : String) : DialogHandler::Options?
+  DialogHandler::Options?.from_json(json)
 end
 
-describe DialogHandler do
+describe DialogHandler::Options do
   it "uses the defaults for null and an empty object" do
-    {"null", "{}"}.each do |json|
-      parse(json).should eq(DialogHandler::Request.new)
-    end
+    parse("null").should be_nil
+    options = parse("{}").not_nil!
+    {options.title, options.default_path, options.filters, options.multiple}.should eq({nil, nil, nil, nil})
+    options.file_filters.should be_empty
   end
 
   it "reads every option" do
-    request = parse <<-JSON
+    options = parse(<<-JSON).not_nil!
       {
         "title": "Open", "defaultPath": "/tmp/a.txt", "multiple": true, "directory": false,
         "filters": [{"name": "Images", "extensions": ["png", ".JPG"]}]
       }
       JSON
-    request.title.should eq("Open")
-    request.default_path.should eq("/tmp/a.txt")
-    request.multiple.should be_true
-    request.directory.should be_false
-    request.filters.should eq([NativeWindow::FileFilter.new("Images", ["png", "JPG"])])
+    options.title.should eq("Open")
+    options.default_path.should eq("/tmp/a.txt")
+    options.multiple.should be_true
+    options.directory.should be_false
+    options.file_filters.should eq([NativeWindow::FileFilter.new("Images", ["png", "JPG"])])
   end
 
   it "treats null fields as missing" do
-    parse(%({"title": null, "filters": null, "multiple": null})).should eq(DialogHandler::Request.new)
+    options = parse(%({"title": null, "filters": null, "multiple": null})).not_nil!
+    {options.title, options.filters, options.multiple}.should eq({nil, nil, nil})
   end
 
-  it "rejects wrong types" do
-    expect_raises(ApiError, "expected an options object") { parse(%("x")) }
-    expect_raises(ApiError, "'title' must be a string") { parse(%({"title": 1})) }
-    expect_raises(ApiError, "'multiple' must be a boolean") { parse(%({"multiple": "yes"})) }
-    expect_raises(ApiError, "'filters' must be an array") { parse(%({"filters": {}})) }
-    expect_raises(ApiError, "a filter needs a name") { parse(%({"filters": [{"extensions": ["png"]}]})) }
-    expect_raises(ApiError, "filter 'A' needs extensions") { parse(%({"filters": [{"name": "A"}]})) }
-    expect_raises(ApiError, "filter 'A': extensions must be strings") { parse(%({"filters": [{"name": "A", "extensions": [1]}]})) }
+  it "rejects wrong types and unknown fields" do
+    [
+      %("x"), %({"title": 1}), %({"multiple": "yes"}), %({"filters": {}}), %({"filters": [{"extensions": ["png"]}]}),
+      %({"filters": [{"name": "A"}]}), %({"filters": [{"name": "A", "extensions": [1]}]}), %({"titel": "x"}),
+    ].each do |json|
+      expect_raises(JSON::SerializableError | JSON::ParseException) { parse(json) }
+    end
   end
 
   it "passes invalid filters on as ApiError" do
-    expect_raises(ApiError, "filter 'A': invalid extension '*'") do
-      parse(%({"filters": [{"name": "A", "extensions": ["*"]}]}))
-    end
-  end
-
-  it "rejects open-only options for the save dialog" do
-    expect_raises(ApiError, "'multiple' is only for the open dialog") do
-      parse(%({"multiple": true}), DialogHandler::Kind::Save)
-    end
-    expect_raises(ApiError, "'directory' is only for the open dialog") do
-      parse(%({"directory": false}), DialogHandler::Kind::Save)
-    end
-    parse(%({"title": "Save"}), DialogHandler::Kind::Save).title.should eq("Save")
+    options = parse(%({"filters": [{"name": "A", "extensions": ["*"]}]})).not_nil!
+    expect_raises(ApiError, "filter 'A': invalid extension '*'") { options.file_filters }
   end
 end
 

@@ -1,22 +1,27 @@
 require "json"
-require "../api_handler"
+require "../api"
 require "../native_window"
 
 module RadbasView
-  # Window controls for a custom (web) title bar.
-  # Must be registered sync, `NativeWindow` only works on the UI thread.
+  # Window controls for a custom (web) title bar, `win` in `@radbas/view`.
+  # Sync, `NativeWindow` only works on the UI thread.
   #
   # payload: "drag" | "minmax" | "minimize" | "maximize" | "restore" | "close"
   #        | "state" | "resize:<n|s|e|w|ne|nw|se|sw>"
+  # result:  a `State` for "state", otherwise null
   class WindowHandler
-    include ApiHandler
+    record State, frameless : Bool, maximized : Bool, platform : String do
+      include JSON::Serializable
+    end
 
     def initialize(@window : NativeWindow, @quit : Proc(Nil))
     end
 
-    def call(payload : JSON::Any) : JSON::Any
-      action = payload.as_s? || raise ApiError.new("expected a string action")
+    def register(api : Api) : Nil
+      api.handle("window", String) { |action| call(action) }
+    end
 
+    def call(action : String) : State?
       case action
       when "drag"     then @window.drag
       when "minmax"   then @window.toggle_maximize
@@ -24,23 +29,14 @@ module RadbasView
       when "maximize" then @window.maximize
       when "restore"  then @window.restore
       when "close"    then @quit.call
-      when "state"    then return state
+      when "state"    then return State.new(@window.frameless?, @window.maximized?, NativeWindow::PLATFORM)
       when .starts_with?("resize:")
         edge = NativeWindow::Edge.parse?(action.lchop("resize:")) || raise ApiError.new("unknown edge in '#{action}'")
         @window.resize(edge)
       else
         raise ApiError.new("unknown window action '#{action}'")
       end
-
-      JSON::Any.new(nil)
-    end
-
-    private def state : JSON::Any
-      JSON::Any.new({
-        "frameless" => JSON::Any.new(@window.frameless?),
-        "maximized" => JSON::Any.new(@window.maximized?),
-        "platform"  => JSON::Any.new(NativeWindow::PLATFORM),
-      })
+      nil
     end
   end
 end

@@ -1,31 +1,23 @@
 require "./spec_helper"
 
-private class EchoHandler
-  include ApiHandler
-
-  def call(payload : JSON::Any) : JSON::Any
-    payload
-  end
-end
-
 private record Point, x : Int32, y : Int32 do
   include JSON::Serializable
 end
 
 describe ApiRouter do
   router = ApiRouter.new
-  router.register("echo", EchoHandler.new)
-  router.register("proc", ->(payload : JSON::Any) { JSON::Any.new(payload.as_i + 1) }, mode: :async)
-  router.register("fail", ->(_payload : JSON::Any) : JSON::Any { raise ApiError.new("nope") })
-  router.register("crash", ->(_payload : JSON::Any) : JSON::Any { raise "boom" })
+  router.register("echo", JSON::Any) { |payload| payload }
+  router.register("inc", JSON::Any, mode: :async) { |payload| payload.as_i + 1 }
+  router.register("fail", Nil) { raise ApiError.new("nope") }
+  router.register("crash", Nil) { raise "boom" }
   router.register("greet", String) { |name| "hi #{name}" }
   router.register("move", Point, mode: :async) { |point| Point.new(point.x + 1, point.y) }
   router.register("size", Bytes, &.size)
   router.register("bytes", Int32) { |size| Bytes.new(size, 7_u8) }
 
-  it "calls handlers and procs with parsed JSON" do
-    router.call("echo", %("hi")).body.should eq(%("hi"))
-    router.call("proc", "1").body.should eq("2")
+  it "hands any JSON to a JSON::Any handler" do
+    router.call("echo", %({"a":[1,"b"]})).body.should eq(%({"a":[1,"b"]}))
+    router.call("inc", "1").body.should eq("2")
   end
 
   it "parses the payload of a typed handler into its type and returns JSON" do
@@ -58,7 +50,7 @@ describe ApiRouter do
   end
 
   it "knows the mode of each route" do
-    router.mode("proc").should eq(HandlerMode::Async)
+    router.mode("inc").should eq(HandlerMode::Async)
     router.mode("move").should eq(HandlerMode::Async)
     router.mode("echo").should eq(HandlerMode::Sync)
     router.mode("missing").should eq(HandlerMode::Sync)

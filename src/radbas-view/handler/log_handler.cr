@@ -1,33 +1,42 @@
 require "json"
 require "log"
-require "../api_handler"
+require "../api"
 
 module RadbasView
-  # Writes page errors and messages to the app log, see `forwardErrors` in
-  # `@radbas/view` (js/src/window.ts).
+  # Writes page errors and messages to the app log, `log` and
+  # `forwardErrors` in `@radbas/view`.
   #
-  # payload: `{ level: "debug" | "info" | "warn" | "error", message: string }`
+  # payload: `{ level?: "debug" | "info" | "warn" | "error", message: string }`
   class LogHandler
-    include ApiHandler
-
     Log = ::Log.for("view")
 
     # longer messages are cut, so the page can't fill the log in one call
     MAX_MESSAGE = 8_000
 
-    def call(payload : JSON::Any) : JSON::Any
-      entry = payload.as_h?
-      message = entry.try(&.["message"]?).try(&.as_s?) || raise ApiError.new("expected { level, message }")
-      message = "#{message[0, MAX_MESSAGE]}… (truncated)" if message.size > MAX_MESSAGE
+    struct Entry
+      include JSON::Serializable
 
-      case entry.try(&.["level"]?).try(&.as_s?)
+      # anything but debug, info and warn is an error
+      getter level : String?
+      getter message : String
+
+      def initialize(@message : String, @level : String? = nil)
+      end
+    end
+
+    def register(api : Api) : Nil
+      api.handle("log", Entry) { |entry| call(entry) }
+    end
+
+    def call(entry : Entry) : Nil
+      message = entry.message
+      message = "#{message[0, MAX_MESSAGE]}… (truncated)" if message.size > MAX_MESSAGE
+      case entry.level
       when "debug" then Log.debug { message }
       when "info"  then Log.info { message }
       when "warn"  then Log.warn { message }
       else              Log.error { message }
       end
-
-      JSON::Any.new(nil)
     end
   end
 end

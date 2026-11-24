@@ -1,12 +1,6 @@
-require "json"
-
 module RadbasView
-  module ApiHandler
-    abstract def call(payload : JSON::Any) : JSON::Any
-  end
-
   # Where and when a handler runs, `mode:` of `App#handle` / `Api#handle`.
-  # Symbols work: `app.handle("slow", mode: :async) { ... }`
+  # Symbols work: `app.handle("slow", Nil, mode: :async) { ... }`
   enum HandlerMode
     # On the UI thread, in the order the calls arrived, blocking the UI while
     # it runs: keep it short. Anything touching the view or `NativeWindow` must

@@ -132,12 +132,9 @@ info = RadbasView::AppInfo.new("Bridge Bench", "radbas-bench", "de.radbas.bench"
 app = RadbasView::App.new(info, page, color: {46_u8, 52_u8, 64_u8}, debug: false)
 
 first_call = nil
-app.handle("ready") do |_payload|
-  first_call = STARTED.elapsed
-  JSON::Any.new(nil)
-end
-app.handle("echo") { |payload| payload }
-app.handle("work", mode: :async) { |payload| payload }
+app.handle("ready", Nil) { first_call = STARTED.elapsed; nil }
+app.handle("echo", JSON::Any) { |payload| payload }
+app.handle("work", JSON::Any, mode: :async) { |payload| payload }
 record Row, id : Int32, name : String, value : Float64, tags : Array(String) do
   include JSON::Serializable
 end
@@ -153,14 +150,8 @@ app.handle("give_bytes", Int32, mode: :async) { |size| Bytes.new(size, &.to_u8!)
 
 result = nil
 app.on_start do |api|
-  api.handle("burst") do |payload|
-    payload.as_i.times { |i| api.publish("burst", i) }
-    JSON::Any.new(nil)
-  end
-  api.handle("done") do |payload|
-    result = payload
-    JSON::Any.new(nil)
-  end
+  api.handle("burst", Int32) { |count| count.times { |i| api.publish("burst", i) } }
+  api.handle("done", JSON::Any) { |payload| result = payload; nil }
 end
 
 Fiber::ExecutionContext::Isolated.new("watchdog") do

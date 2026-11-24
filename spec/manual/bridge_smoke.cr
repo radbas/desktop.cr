@@ -234,13 +234,13 @@ end
 info = RadbasView::AppInfo.new("Bridge Smoke", "radbas-smoke", "de.radbas.smoke", RadbasView::VERSION)
 app = RadbasView::App.new(info, page, frameless: true, color: {46_u8, 52_u8, 64_u8}, debug: true)
 
-app.handle("echo") { |payload| payload }
-app.handle("slow", mode: :async) do |payload|
+app.handle("echo", JSON::Any) { |payload| payload }
+app.handle("slow", Int64, mode: :async) do |number|
   sleep 50.milliseconds
-  JSON::Any.new(payload.as_i64 * 2)
+  number * 2
 end
-app.handle("work", mode: :async) { |payload| payload }
-app.handle("fail") { |_payload| raise RadbasView::ApiError.new("nope") }
+app.handle("work", JSON::Any, mode: :async) { |payload| payload }
+app.handle("fail", JSON::Any) { raise RadbasView::ApiError.new("nope") }
 app.handle("greet", String) { |name| "hi #{name}" }
 app.handle("bytes_echo", Bytes) { |bytes| bytes }
 app.handle("bytes_of", Int32, mode: :async) { |size| Bytes.new(size, &.to_u8) }
@@ -264,26 +264,14 @@ app.handle("saw_cancel", Nil, mode: :async) { saw_cancel.receive }
 
 result = nil
 app.on_start do |api|
-  api.handle("publish") do |_payload|
-    api.publish("tick", {n: 1})
-    JSON::Any.new(nil)
-  end
+  api.handle("publish", Nil) { api.publish("tick", {n: 1}) }
   api.handle("publish_size", String, mode: :async) do |text|
     api.publish("tick", nil)
     text.size
   end
-  api.handle("burst") do |payload|
-    payload.as_i.times { |i| api.publish("burst", i) }
-    JSON::Any.new(nil)
-  end
-  api.handle("bad_publish") do |_payload|
-    {"ok", "bad", "ok"}.each { |topic| api.publish(topic, nil) }
-    JSON::Any.new(nil)
-  end
-  api.handle("done") do |payload|
-    result = payload
-    JSON::Any.new(nil)
-  end
+  api.handle("burst", Int32) { |count| count.times { |i| api.publish("burst", i) } }
+  api.handle("bad_publish", Nil) { {"ok", "bad", "ok"}.each { |topic| api.publish(topic, nil) } }
+  api.handle("done", JSON::Any) { |payload| result = payload; nil }
 end
 
 # in case the page never gets to call `done`

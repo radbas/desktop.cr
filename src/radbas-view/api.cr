@@ -285,16 +285,6 @@ module RadbasView
       end
     end
 
-    # Registers *handler* for `call(name, payload)` in the page, see `App#handle`.
-    def handle(name : String, handler : ApiRouter::Handler, mode : HandlerMode = :sync) : Nil
-      @router.register(name, handler, mode)
-    end
-
-    # :ditto:
-    def handle(name : String, mode : HandlerMode = :sync, &block : JSON::Any -> JSON::Any) : Nil
-      handle(name, block, mode)
-    end
-
     # Registers *block* for `call(name, payload)`, with the payload as a
     # *type* and optionally the `Call`, see `App#handle`.
     def handle(name : String, type : T.class, mode : HandlerMode = :sync, &block : T, Call -> U) : Nil forall T, U

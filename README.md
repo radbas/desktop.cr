@@ -47,7 +47,7 @@ app = RadbasView::App.new(
 
 app.handle("greet", String) { |name| "hello #{name}" }      # sync, payload parsed as a String
 app.handle("thumbnail", Bytes, mode: :async) { |png| ... }  # async, raw bytes in (and out)
-app.handle("slow", SlowHandler.new, mode: :async)           # JSON::Any in and out
+app.handle("inspect", JSON::Any) { |payload| ... }          # any JSON
 app.on_start { |api, window| ... }  # UI thread, once the window exists
 app.run                             # blocks until the app quits
 ```
@@ -65,14 +65,12 @@ is the number of threads for async handlers.
 
 ### Handlers
 
-A handler is a block for a payload type, an `ApiHandler` (`def call(payload : JSON::Any) : JSON::Any`) or a block /
-`Proc(JSON::Any, JSON::Any)`.
-
-With a type, `handle(name, type) { |value| ... }`, the payload is parsed straight into it (`type.from_json`: `String`,
-`Int32`, `Array(Float64)`, a `JSON::Serializable` record, ...) and the result goes back with `to_json`. A payload that
-doesn't fit is answered with an `ApiError` before the block runs. `Bytes` is binary both ways: the block gets the
-bytes the page sent (an `ArrayBuffer` or typed array), and returning `Bytes` resolves the page's call to an
-`ArrayBuffer`. Neither is converted to base64 or JSON, see [Wire format](#wire-format).
+A handler is a block for a payload type, `handle(name, type) { |value| ... }`. The payload is parsed straight into
+the type (`type.from_json`: `String`, `Int32`, `Array(Float64)`, a `JSON::Serializable` record, `JSON::Any` for any
+JSON, `Nil` for none) and the result goes back with `to_json`. A payload that doesn't fit is answered with an
+`ApiError` before the block runs. `Bytes` is binary both ways: the block gets the bytes the page sent (an
+`ArrayBuffer` or typed array), and returning `Bytes` resolves the page's call to an `ArrayBuffer`. Neither is
+converted to base64 or JSON, see [Wire format](#wire-format).
 
 ```crystal
 record Point, x : Float64, y : Float64 do
@@ -113,10 +111,10 @@ on with its message. Handlers that need the window are registered in `on_start` 
 
 ```crystal
 app.on_start do |api, window|
-  api.handle("import") do
+  api.handle("import", Nil) do
     csv = RadbasView::NativeWindow::FileFilter.new("CSV", ["csv"])
     paths = window.open_dialog(title: "Import", filters: [csv])
-    JSON::Any.new(paths.try { |chosen| File.read(chosen.first).lines.size.to_i64 })
+    paths.try { |chosen| File.read_lines(chosen.first).size }
   end
 end
 ```
