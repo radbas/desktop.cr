@@ -17,7 +17,9 @@ Upstream [webview/webview](https://github.com/webview/webview) (commit `f244320`
   - page from the app's origin: the smoke test prints `url`, `origin`, `secure`, `storage` (localStorage) and
     `uncaught` (should be `Error: boom`, not `Script error.`), and checks a stylesheet and a module in
     `assets/`, a dynamic import and a binary image
-  - bridge: sync, async and deferred calls, a handler that raises → `ApiError` in JS, `api.publish` → `topic$`
+  - bridge: sync and async calls, a handler that raises → `ApiError` in JS, `api.publish` → `topic$`
+  - with a dialog open, calls and `publish` still arrive (e.g. an `on_start` clock); a second `dialog.open()` from
+    the console while one is open → `ApiError` "a dialog is already open"
   - `window.__debug` / `window.__radbasView` set before page scripts
   - drag, edge resize, minimize / maximize / restore, `windowState$` follows OS snapping
   - open / save dialogs
@@ -30,7 +32,8 @@ Upstream [webview/webview](https://github.com/webview/webview) (commit `f244320`
 
 ## Not verified yet
 Since the last run on each platform, close requests, the web view background and zoom moved from `NativeWindow`
-into `WebView` (2026-11-24, see the log). macOS was checked again after that; Linux and Windows only compile.
+into `WebView`, and every bridge call now runs from the UI queue instead of the message callback (2026-11-24, see the
+log). macOS was checked again after that; Linux and Windows only compile.
 
 - **Windows** (last run on Windows 11 before the `Bytes` page loading, the shared `load` / `serve` and the dev URL;
   everything since only cross-compiled):
@@ -42,7 +45,8 @@ into `WebView` (2026-11-24, see the log). macOS was checked again after that; Li
   - [ ] browser / renderer process killed (see above)
   - [ ] missing runtime (VM or renamed registry key): error dialog
   - [ ] a second monitor with another DPI
-  - [ ] dialogs and keyboard by hand
+  - [ ] dialogs and keyboard by hand, calls and `publish` during a dialog, a second dialog refused
+  - [ ] title bar drag and edge resize (they now start from `WM_APP` → `drain`, not inside `WebMessageReceived`)
   - [ ] arm64
 - **macOS** (arm64 checked by script: specs, smoke test, dev URL, bundle and plain binary, quit Apple Event saves
   the placement):
@@ -53,6 +57,7 @@ into `WebView` (2026-11-24, see the log). macOS was checked again after that; Li
 - **Linux** (last run before the close request / background / zoom move):
   - [ ] smoke test, template: close button and Alt+F4 (`delete-event` is now connected by `WebView`),
     background color, touchpad pinch doesn't zoom
+  - [ ] title bar drag and edge resize from a dispatched call, dialogs, calls and `publish` during a dialog
   - [ ] X11 (`GDK_BACKEND=x11`) and Wayland
 
 ## Decisions log
@@ -169,3 +174,26 @@ into `WebView` (2026-11-24, see the log). macOS was checked again after that; Li
   handler's `close`. Checked on macOS (specs, smoke test, quit Apple Event on the bundle), the others cross-compile.
 - 2026-11-24, Linux: `NativeWindow`'s rounded corners (frameless) still override WebKitWebView's class `draw`
   handler to clip it. That's window chrome that needs the web view's class, not the instance, so it stays there.
+- 2026-11-24, all: every call is dispatched, also sync ones; the message callback only parses and queues. Reverts
+  the 2026-11-23 "sync handlers run directly in the message callback": `win.drag` / `win.resize` ran a modal move
+  loop inside WebView2's `WebMessageReceived` (the reentrancy WebView2 warns about), and every handler author had to
+  know which calls may run modal loops. The shard dispatched every call too, and drag, resize and dialogs worked
+  that way on every platform. `HandlerMode::Deferred` was the same as sync then and is gone (`:deferred` no longer
+  compiles). Costs one loop iteration per call; 1000 sequential calls take ~70 ms either way on macOS (arm64).
+- 2026-11-24, all: replies and `publish` go through one outbox in `Api` and out as one `eval` per loop iteration, in
+  order, each in its own `try` (a throwing `__message` subscriber doesn't drop the rest, its error is rethrown from
+  a `setTimeout`). Before, a sync handler's own `publish` arrived after its reply. 10,000 publishes from one handler:
+  61 → 28 ms on macOS. A sync handler's reply is flushed right after it, not one loop iteration later.
+- 2026-11-24, all: the page's call ids start at a random offset below 2^40, so a reply still on its way from
+  before a reload (F5, Vite full reload, WebView2 renderer reload) can't settle a call of the new page.
+- 2026-11-24, all: `NativeWindow` refuses a second file dialog while one is open (`DialogOpen` → `ApiError`): calls
+  keep arriving during a dialog's event loop, a second one would stack on top.
+- 2026-11-24, macOS: wake is a `CFRunLoopSource` in the common modes on the main run loop, no longer
+  `dispatch_async_f` (supersedes the entry above). Main queue blocks don't nest, so with every call dispatched,
+  everything would have waited for an open dialog. Checked with a script: a sync handler spinning the run loop in
+  `NSModalPanelRunLoopMode` gets a `publish` out and the page's next call in (`dispatch_async_f`: neither), and
+  `abortModal` from a call handled inside an open `NSOpenPanel` closes it. The source is invalidated in `destroy`
+  but not released, a late `wake` from a worker may still signal it.
+- 2026-11-24, all: `RadbasView.ui_thread` is set when `ui_thread.cr` loads (the main thread, before the app's code),
+  not in `App#run`, which now raises when called elsewhere. The `Fiber.syscall` override stays: it's about Crystal's
+  execution contexts, not the web view (the UI fiber has native frames on its stack and must not move threads).

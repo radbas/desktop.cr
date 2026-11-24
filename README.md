@@ -176,8 +176,10 @@ and uncaught errors arrive with their details. Options:
 
 - `__call(action, payload)` resolves to the result or `{ error: true, message }`, for every handler mode. The shard
   defines it before any page script: it posts `{ id, action, payload }` as a string, and the Crystal side answers
-  with `__reply(id, result)` once the handler is done.
-- `__message(topic, data)` is called for `Api#publish`.
+  with `__reply(id, result)` once the handler is done. Ids start at a random offset per page load, so a late reply
+  from before a reload is ignored.
+- `__message(topic, data)` is called for `Api#publish`. Replies and messages go out in the order they were sent,
+  batched into one script per event loop iteration.
 - `window.__debug` is true in debug builds, `window.__radbasView` is the shard's version. `@radbas/view` warns
   (console and app log) when its own version differs.
 
