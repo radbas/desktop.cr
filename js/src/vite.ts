@@ -4,6 +4,7 @@ export type RadbasViewOptions = {
   /**
    * Content-Security-Policy directives to add or replace, e.g.
    * `{ 'img-src': "'self' data: blob: https:" }`. Replaces the default of that directive.
+   * `connect-src` always keeps `'self'`: calls to Crystal use `fetch`.
    */
   csp?: Record<string, string>;
 };
@@ -25,10 +26,19 @@ const DEFAULT_CSP: Record<string, string> = {
   'base-uri': `'none'`,
 };
 
-const cspHeader = (overrides: Record<string, string>) =>
-  Object.entries({ ...DEFAULT_CSP, ...overrides })
+// large and binary calls are `fetch` requests to the app's own origin
+const withSelf = (sources: string) => {
+  const list = sources.split(/\s+/).filter(source => source !== '' && source !== `'none'`);
+  return (list.includes(`'self'`) ? list : [`'self'`, ...list]).join(' ');
+};
+
+const cspHeader = (overrides: Record<string, string>) => {
+  const directives = { ...DEFAULT_CSP, ...overrides };
+  directives['connect-src'] = withSelf(directives['connect-src'] ?? '');
+  return Object.entries(directives)
     .map(([name, value]) => `${name} ${value}`.trim())
     .join('; ');
+};
 
 const escapeAttr = (value: string) => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
 

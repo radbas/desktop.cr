@@ -5,6 +5,11 @@ declare global {
   // (a `var` so the dev bridge can stand in for it in the browser)
   var __call: (action: string, payload?: unknown) => Promise<unknown>;
 
+  // set by the Crystal side (`WebView`): true if large and binary calls go
+  // over `fetch` (the embedded page), false if every call is posted (a page
+  // from the dev server); undefined on the dev server without the app
+  var __radbasIpc: boolean | undefined;
+
   // set by the Crystal side (`App#run`): true in non-release builds, which
   // have the dev tools; undefined on the dev server
   var __debug: boolean | undefined;

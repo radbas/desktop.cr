@@ -8,9 +8,17 @@ export class ApiError extends Error {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
+/** what `call()` sends as raw bytes: a `Bytes` payload in Crystal (for a `Blob`, pass `await blob.arrayBuffer()`) */
+export type Binary = ArrayBuffer | ArrayBufferView;
+
 /**
  * Calls a handler registered with `App#handle` (or `Api#handle`).
  * Rejects with `ApiError` when the handler fails.
+ *
+ * The payload goes as JSON; an `ArrayBuffer` or typed array goes as
+ * raw bytes (a `Bytes` handler). A handler that returns `Bytes` resolves to
+ * an `ArrayBuffer`. Large and binary calls go over `fetch`, without base64,
+ * except on the dev server.
  */
 export const call = async <R = unknown>(action: string, payload?: unknown): Promise<R> => {
   let result: unknown;
