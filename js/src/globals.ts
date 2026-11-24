@@ -7,8 +7,9 @@ declare global {
   var __call: (action: string, payload?: unknown, options?: CallOptions) => Promise<unknown>;
 
   // set by the Crystal side (`WebView`): true if large and binary calls go
-  // over `fetch` (the embedded page), false if every call is posted (a page
-  // from the dev server); undefined on the dev server without the app
+  // over `fetch` (the embedded page) or shared buffers (WebView2), false if
+  // every call is posted (a page from the dev server, except on Windows);
+  // undefined on the dev server without the app
   var __radbasIpc: boolean | undefined;
 
   // set by the Crystal side (`App#run`): true in non-release builds, which

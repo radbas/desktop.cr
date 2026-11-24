@@ -31,13 +31,14 @@ module RadbasView
   #   min_size=, size=, add_init_script, eval, show, run, terminate, destroy
   #   navigate(url)       private, open *url* in the web view
   #   wake                private, make the UI thread call `drain` soon, from any thread
-  #   complete(native, resource)  private, answer a call `answer` deferred, or
-  #                       with nil only let go of it (UI thread)
+  #   complete(native, resource)  private, answer a call `answer` or `take_call`
+  #                       deferred, or with nil only let go of it (UI thread)
   # and call `drain`, `receive` (what the page posted), `answer` (a request
   # to `ORIGIN`), `stopped` (the page gave up on a call) and `close_requested`
   # (the OS asks the window to close) from their callbacks; `destroy` calls
   # `drop_requests` first. Only on one platform: `on_zoom` (macOS, AppKit's zoom),
-  # `show_maximized=` (Windows, `show` maximizes).
+  # `show_maximized=` (Windows, `show` maximizes), calls through shared
+  # buffers (Windows, `take_call`).
   class WebView
     class Error < Exception
     end
@@ -69,18 +70,39 @@ module RadbasView
     # see `show_when_ready`. Not JSON, so it's never taken for a call.
     READY = "__ready"
 
+    # How the page makes a call through shared buffers (see `BRIDGE`):
+    # `"__send <id> <binary 0|1> <size> <action>"`. With a body (*size* > 0)
+    # it gets a buffer to put it in, and posts `"__filled <id>"` once it has.
+    # Not JSON either.
+    SHARED_SEND   = "__send"
+    SHARED_FILLED = "__filled"
+
+    # A call the page sends through shared buffers, see `SHARED_SEND`.
+    record SharedSend, id : Int64, binary : Bool, size : Int64, action : String
+
+    # The page has put the body of call *id* into its buffer.
+    record SharedFilled, id : Int64
+
     # Defines `__call`, `__reply`, `__channel` and `__batch`. `%{post}` is a
     # JS function that sends a string to Crystal, `%{origin}` the app's
     # origin as a JS string, or `null` if calls can't use `fetch`.
+    # `%{shared}`: whether calls go through shared buffers instead of
+    # `fetch` (WebView2).
     #
     # `__call(action, payload, { onMessage, signal })`. Each call has an id.
     # It is posted as `{ id, action, payload }` (bytes as base64 in `bytes`)
-    # and answered with `__reply(id, result, kind)`. The embedded
-    # page (`window.__radbasIpc`) uses `fetch` instead for bytes and for JSON
-    # from `LARGE_CALL` on: the payload is the request body, the result the
-    # response. It also posts `raw`, then a binary result comes back as a
-    # number (kind 2) to fetch it with, instead of as base64 (kind 1).
-    # Posting is faster for small calls, `fetch` for large and binary ones
+    # and answered with `__reply(id, result, kind)`. Bytes and JSON from
+    # `LARGE_CALL` on go another way if the page has one
+    # (`window.__radbasIpc`), then it also posts `raw` and a binary or large
+    # result comes back as a number (kind 2) to get it with that way
+    # (`RESULT_ACTION`), instead of in the reply (bytes as base64, kind 1):
+    # - `fetch` from the embedded page: the payload is the request body, the
+    #   result the response
+    # - shared buffers (WebView2, where `fetch` takes ~100 ms per 10 MB):
+    #   memory the page and Crystal both see. The page posts `SHARED_SEND`,
+    #   gets a buffer for the body, fills it and posts `SHARED_FILLED`; the
+    #   result comes in a buffer of its own, which the page keeps
+    # Posting is faster for small calls, the others for large and binary ones
     # (numbers in NATIVE_WEBVIEW.md).
     #
     # `Call#emit` calls `__channel(id, data)`, which goes to `onMessage`.
@@ -88,17 +110,20 @@ module RadbasView
     # (`Call#cancelled?`), its result is ignored.
     #
     # Replies to posted calls come in the same batches as `__message` and
-    # `__channel`; a `fetch` reply waits for the batch its `X-Radbas-Batch`
+    # `__channel`; any other reply waits for the batch its `X-Radbas-Batch`
     # header names (see `Api`), so either way a handler's messages arrive
     # before its result.
     BRIDGE = <<-JS
       (() => {
         const post = %{post};
         const origin = %{origin};
+        const shared = %{shared};
         const ipc = origin !== null && location.href.startsWith(origin) ? `${origin}#{IPC_PATH}` : null;
-        window.__radbasIpc = ipc !== null;
 
         const isBytes = value => value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+        const asBytes = value => (ArrayBuffer.isView(value)
+          ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+          : new Uint8Array(value));
         const toBase64 = (bytes) => {
           let text = '';
           for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -147,6 +172,71 @@ module RadbasView
           return result;
         };
 
+        // shared buffers: the bodies waiting for their buffer and the calls
+        // waiting for their result, by id
+        const uploads = new Map();
+        const results = new Map();
+        if (shared) {
+          chrome.webview.addEventListener('sharedbufferreceived', (event) => {
+            const data = event.additionalData;
+            const buffer = event.getBuffer();
+            if (data.upload !== undefined) {
+              const body = uploads.get(data.upload);
+              if (body) {
+                uploads.delete(data.upload);
+                new Uint8Array(buffer).set(body);
+                post(`#{SHARED_FILLED} ${data.upload}`);
+              }
+              chrome.webview.releaseBuffer(buffer);
+              return;
+            }
+            const resolve = results.get(data.result);
+            results.delete(data.result);
+            if (resolve) {
+              resolve({ buffer, data });
+            }
+            else {
+              chrome.webview.releaseBuffer(buffer);
+            }
+          });
+        }
+        const decoder = new TextDecoder();
+        const encoder = new TextEncoder();
+
+        const viaShared = async (id, action, body, binary) => {
+          const bytes = binary ? asBytes(body) : encoder.encode(body);
+          if (bytes.length > 0) {
+            uploads.set(id, bytes);
+          }
+          const received = new Promise(resolve => results.set(id, resolve));
+          post(`#{SHARED_SEND} ${id} ${binary ? 1 : 0} ${bytes.length} ${action}`);
+          const { buffer, data } = await received;
+          let result;
+          if (data.type !== 'application/octet-stream') {
+            try {
+              result = JSON.parse(decoder.decode(new Uint8Array(buffer, 0, data.size)));
+            }
+            finally {
+              chrome.webview.releaseBuffer(buffer);
+            }
+          }
+          else if (data.size === 0) {
+            // a buffer has at least one byte
+            chrome.webview.releaseBuffer(buffer);
+            result = new ArrayBuffer(0);
+          }
+          else {
+            // the page keeps it
+            result = buffer;
+          }
+          await seen(Number(data.headers?.['X-Radbas-Batch'] ?? 0));
+          return result;
+        };
+
+        // how bytes and large JSON go, null if they can't (they're posted)
+        const exchange = shared ? viaShared : ipc !== null ? viaFetch : null;
+        window.__radbasIpc = exchange !== null;
+
         // *fields*: the rest of the message, as JSON members
         const viaPost = (id, action, fields) => new Promise((resolve, reject) => {
           pending.set(id, { resolve, reject });
@@ -162,7 +252,7 @@ module RadbasView
             call.resolve(fromBase64(result));
           }
           else if (kind === 2) {
-            viaFetch(++next, '#{RESULT_ACTION}', String(result), false).then(call.resolve, call.reject);
+            exchange(++next, '#{RESULT_ACTION}', String(result), false).then(call.resolve, call.reject);
           }
           else {
             call.resolve(result);
@@ -172,19 +262,16 @@ module RadbasView
 
         const send = async (id, action, payload) => {
           if (isBytes(payload)) {
-            if (ipc !== null) {
-              return viaFetch(id, action, payload, true);
+            if (exchange !== null) {
+              return exchange(id, action, payload, true);
             }
-            const bytes = ArrayBuffer.isView(payload)
-              ? new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength)
-              : new Uint8Array(payload);
-            return viaPost(id, action, `"bytes":"${toBase64(bytes)}"`);
+            return viaPost(id, action, `"bytes":"${toBase64(asBytes(payload))}"`);
           }
           const json = JSON.stringify(payload) ?? 'null';
-          if (ipc !== null && json.length >= #{LARGE_CALL}) {
-            return viaFetch(id, action, json, false);
+          if (exchange !== null && json.length >= #{LARGE_CALL}) {
+            return exchange(id, action, json, false);
           }
-          return viaPost(id, action, `"payload":${json}${ipc !== null ? ',"raw":true' : ''}`);
+          return viaPost(id, action, `"payload":${json}${exchange !== null ? ',"raw":true' : ''}`);
         };
 
         window.__call = (action, payload, { onMessage, signal } = {}) => {
@@ -217,8 +304,8 @@ module RadbasView
       })();
       JS
 
-    # A call the page made with `fetch`, see `on_request`. Answer it with
-    # `finish`, on the UI thread.
+    # A call the page made with `fetch` or through shared buffers, see
+    # `on_request`. Answer it with `finish`, on the UI thread.
     class Request
       # the page's id for the call
       getter id : Int64
@@ -306,9 +393,10 @@ module RadbasView
     @on_shown : Proc(Bool, Nil)?
 
     # The script that defines `__call` for the page, see `BRIDGE`. *origin*:
-    # where the page may `fetch` calls to, nil if it can't.
-    def self.bridge(post : String, origin : String?) : String
-      BRIDGE % {post: post, origin: origin.to_json}
+    # where the page may `fetch` calls to, nil if it can't. *shared*: calls
+    # go through shared buffers instead.
+    def self.bridge(post : String, origin : String?, shared : Bool = false) : String
+      BRIDGE % {post: post, origin: origin.to_json, shared: shared}
     end
 
     # `scheme://host[:port]/` of *url*
@@ -417,8 +505,7 @@ module RadbasView
     # posted. Only the loaded page may talk to Crystal: anything the web view
     # navigates to can post too.
     protected def receive(message : String, source : String) : Nil
-      origin = @origin
-      unless origin && source.starts_with?(origin)
+      unless trusted?(source)
         Log.warn { "ignoring a message from #{source}" }
         return
       end
@@ -457,6 +544,23 @@ module RadbasView
       {number, URI.decode(action)} unless action.empty?
     end
 
+    # The shared buffer message in *message* (see `SHARED_SEND`), nil if it
+    # isn't a well-formed one.
+    def self.parse_shared(message : String) : (SharedSend | SharedFilled)?
+      kind, _, rest = message.partition(' ')
+      case kind
+      when SHARED_SEND
+        fields = rest.split(' ', 4)
+        return unless fields.size == 4
+        id, binary, size, action = fields
+        number = id.to_i64? || return
+        length = size.to_i64? || return
+        SharedSend.new(number, binary == "1", length, action) if length >= 0 && !action.empty?
+      when SHARED_FILLED
+        rest.to_i64?.try { |number| SharedFilled.new(number) }
+      end
+    end
+
     # Platform code calls it for a request to `ORIGIN` with the URL's *path*
     # and the HTTP *method*. Files are answered right away. A call goes to
     # `on_request` and nil comes back: the platform keeps *native* (its
@@ -469,21 +573,33 @@ module RadbasView
       id, action = WebView.ipc_call(path) || return Resource.text(400, "expected #{IPC_PATH}<id>/<action>")
       return Resource.text(405, "calls are POST requests") unless method == "POST"
       source, type, body = yield
-      # only the loaded page may call, like `receive`
-      origin = @origin
-      unless origin && source && source.starts_with?(origin)
+      binary = type.try(&.partition(';')[0].strip) == "application/octet-stream"
+      take_call(id, action, binary ? body : String.new(body), source, native)
+    rescue ex
+      Log.error(exception: ex) { "can't take a call to #{path}" } rescue nil
+      Resource.text(500, "internal error")
+    end
+
+    # Hands call *id* from the page at *source* (its URL) to `on_request`,
+    # like `answer`: nil, then the platform answers it in `complete` with
+    # its handle *native*; or the response if it can't be taken.
+    protected def take_call(id : Int64, action : String, body : Body, source : String?, native : Void*) : Resource?
+      unless trusted?(source)
         Log.warn { "ignoring a call from #{source}" }
         return Resource.text(403, "not allowed from #{source}")
       end
       handler = @on_request || return Resource.text(503, "calls aren't handled")
-      binary = type.try(&.partition(';')[0].strip) == "application/octet-stream"
-      request = Request.new(id, action, binary ? body : String.new(body), native)
+      request = Request.new(id, action, body, native)
       @requests[native] = request
       handler.call(request)
       nil
-    rescue ex
-      Log.error(exception: ex) { "can't take a call to #{path}" } rescue nil
-      Resource.text(500, "internal error")
+    end
+
+    # Whether the page at *source* (its URL) may talk to Crystal: only the
+    # loaded page, anything the web view navigates to can post too.
+    protected def trusted?(source : String?) : Bool
+      origin = @origin
+      !origin.nil? && !source.nil? && source.starts_with?(origin)
     end
 
     # Platform code calls it when the page gave up on the call with

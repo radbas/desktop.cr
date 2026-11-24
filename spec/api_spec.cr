@@ -55,6 +55,17 @@ describe Api do
       Api.reply_script(5, reply, stash).should eq(%(typeof __reply === 'function' && __reply(5, 1, 2)))
       stash.take(1).should eq(Bytes[1, 2, 3])
     end
+
+    it "stashes a large JSON result, if the page can get it from there" do
+      json = %("#{"x" * WebView::LARGE_CALL}")
+      reply = ApiRouter::Reply.new(json)
+      Api.reply_script(4, reply).should contain("__reply(4, JSON.parse(")
+      stash = Api::Stash.new
+      Api.reply_script(5, reply, stash).should eq(%(typeof __reply === 'function' && __reply(5, 1, 2)))
+      stash.take(1).should eq(json)
+      small = ApiRouter::Reply.new(%({"a":1}))
+      Api.reply_script(6, small, stash).should eq(%(typeof __reply === 'function' && __reply(6, {"a":1})))
+    end
   end
 
   describe ".channel_script" do

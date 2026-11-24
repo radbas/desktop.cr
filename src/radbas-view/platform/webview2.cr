@@ -91,5 +91,20 @@ module RadbasView
     IID_CONTROLLER2 = Com.guid("C979903E-D4CA-4228-92EB-47EE3FA96EAB")
     # put_DefaultBackgroundColor(COREWEBVIEW2_COLOR)
     CONTROLLER2_PUT_DEFAULT_BACKGROUND_COLOR = 27
+
+    # ICoreWebView2Environment12, extends ICoreWebView2Environment11 (slots 3-23)
+    IID_ENVIRONMENT12 = Com.guid("F503DB9B-739F-48DD-B151-FDFCF253F54E")
+    # CreateSharedBuffer(UINT64 size, ICoreWebView2SharedBuffer**)
+    ENVIRONMENT12_CREATE_SHARED_BUFFER = 24
+    # ICoreWebView2_17, extends ICoreWebView2_16 (slots 3-115)
+    IID_WEBVIEW17 = Com.guid("702E75D4-FD44-434D-9D70-1A68A6B1192A")
+    # PostSharedBufferToScript(buffer*, COREWEBVIEW2_SHARED_BUFFER_ACCESS, LPCWSTR additionalDataAsJson)
+    WEBVIEW17_POST_SHARED_BUFFER_TO_SCRIPT = 116
+    # ICoreWebView2SharedBuffer
+    SHARED_BUFFER_GET_BUFFER = 4 # (BYTE**)
+    SHARED_BUFFER_CLOSE      = 7
+    # COREWEBVIEW2_SHARED_BUFFER_ACCESS: the page may write to it. Writing to
+    # a read only one crashes the renderer, so the page always gets this.
+    SHARED_BUFFER_ACCESS_READ_WRITE = 1
   end
 end

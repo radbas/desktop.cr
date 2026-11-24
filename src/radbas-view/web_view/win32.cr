@@ -3,6 +3,7 @@ require "../platform/win32"
 require "../platform/com"
 require "../platform/webview2"
 require "./win32_loader"
+require "./win32_shared_buffers"
 
 module RadbasView
   # Win32 window with a WebView2 controller in its client area, plus a
@@ -65,7 +66,7 @@ module RadbasView
 
       create_browser(state_dir / "WebView2")
       configure(debug)
-      add_init_script(WebView.bridge(POST, ORIGIN))
+      add_init_script(WebView.bridge(POST, ORIGIN, enable_shared_buffers))
     end
 
     # Per monitor v2: the window gets WM_DPICHANGED and scales itself,
@@ -329,7 +330,9 @@ module RadbasView
       source = com_string(args, WebView2::MESSAGE_ARGS_GET_SOURCE) || return
       # nil if the page posted something other than a string
       message = com_string(args, WebView2::MESSAGE_ARGS_TRY_GET_WEB_MESSAGE_AS_STRING) || return
-      receive(message, source)
+      receive(message, source) unless receive_shared(message, source)
+    rescue ex
+      Log.error(exception: ex) { "message handler failed" } rescue nil
     end
 
     # the page may read the clipboard (like webview did), WebView2 would ask the user
@@ -438,9 +441,10 @@ module RadbasView
       io.to_slice
     end
 
-    # Answers a call `answer` deferred; without a *resource* it only lets go
-    # of it.
+    # Answers a call `answer` or `take_call` deferred; without a *resource*
+    # it only lets go of it.
     private def complete(args : Void*, resource : Resource?) : Nil
+      return if complete_shared(args, resource)
       deferral = @deferrals.delete(args) || return
       begin
         put_response(args, resource) if resource
@@ -593,6 +597,7 @@ module RadbasView
 
     def destroy : Nil
       drop_requests
+      drop_shared_buffers
       Com.call(Int32, @browser, WebView2::CONTROLLER_CLOSE) unless @browser.null?
       {@core, @browser, @environment}.each { |object| Com.release(object) unless object.null? }
       @core = @browser = @environment = Pointer(Void).null

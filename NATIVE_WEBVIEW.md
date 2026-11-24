@@ -55,13 +55,17 @@ log). macOS was checked again after that; Linux and Windows only compile.
   - [x] drag, maximize / restore (button, Option + green button, double click on the title bar)
   - [x] dialogs, inspector docking, no white flash
   - [ ] x86_64 (only cross-compiled, uses the `objc_msgSend_stret` alias)
-- **Fetch calls** (2026-11-24, checked on macOS only, see the log): on Windows and Linux
+- **Fetch calls** (2026-11-24, checked on macOS, see the log; Windows uses shared buffers instead): on Linux
   - [ ] `crystal run spec/manual/bridge_smoke.cr` and `-- --post` print `OK`
   - [ ] `crystal run --release spec/manual/bridge_bench.cr`: numbers into the log, bytes cases in single-digit ms
-  - [ ] Windows: a large call gets its `X-Radbas-Batch` header
-  - [ ] Linux: WebKitGTK < 2.40 (no `webkit_uri_scheme_request_get_http_body`) falls back to posting,
+  - [ ] WebKitGTK < 2.40 (no `webkit_uri_scheme_request_get_http_body`) falls back to posting,
     `window.__radbasIpc` is false
   - [ ] a reload (F5) while a large async call runs: no crash, the new page's calls work
+- **Shared buffer calls** (2026-11-24, Windows 11, runtime 158, see the log):
+  - [x] smoke test (debug and release) and `-- --post` print `OK`
+  - [x] benchmark: numbers in the log, bytes cases in single-digit ms
+  - [ ] a reload (F5) while a large async call runs, and during an upload: no crash, the new page's calls work
+  - [ ] a runtime without ICoreWebView2_17 falls back to `fetch` (fake it by skipping `enable_shared_buffers`)
 - **Linux** (last run before the close request / background / zoom move):
   - [ ] smoke test, template: close button and Alt+F4 (`delete-event` is now connected by `WebView`),
     background color, touchpad pinch doesn't zoom
@@ -251,3 +255,16 @@ log). macOS was checked again after that; Linux and Windows only compile.
   Not first paint: a hidden web view doesn't paint on any platform (`requestAnimationFrame` doesn't run), so `load`
   is the latest point that doesn't wait forever. Debug logs give the startup times (web view created, page loading,
   window shown) since `App#run`.
+- 2026-11-24, Windows: calls go through WebView2 shared buffers instead of `fetch` (`web_view/win32_shared_buffers.cr`).
+  `WebResourceRequested` took 170 ms for 10 MB of bytes to Crystal and 110 ms back (Windows 11, runtime 158), almost
+  all of it inside WebView2: reading the request body was 3-15 ms and building the response 2 ms. With
+  `CreateSharedBuffer` + `PostSharedBufferToScript` the page posts `__send <id> <binary> <size> <action>`, gets a
+  buffer for the body, fills it and posts `__filled <id>`; the result comes in a buffer of its own. The call becomes
+  the same `WebView::Request` as a fetched one (`take_call`), so `Api` and the batch ordering are unchanged; the
+  reply's headers go along in the buffer's `additionalData`. The page keeps a binary result's buffer as its
+  `ArrayBuffer` (no copy); it's posted read-write, a page writing to a read-only one crashes the renderer. Large JSON
+  results of posted calls now go through `Api::Stash` like binary ones (all platforms): on Windows the
+  `ExecuteScript` with 6.5 MB of JSON took 320 ms. Benchmark (best of 5): 10k sequential sync calls 2,405 ms, 10k
+  concurrent async 327 ms, 6.5 MB JSON to / from Crystal 146 / 110 ms (was 240-400 / 321; Crystal's own
+  `Array(Row)` parse / generate is 90 / 55 ms of that, the same on Linux), 10 MB bytes to / from Crystal 9 / 6 ms
+  (was 310-530 / 107), 10k publishes 76 ms.

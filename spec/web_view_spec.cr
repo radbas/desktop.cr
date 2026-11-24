@@ -84,6 +84,33 @@ describe "WebView.bridge" do
   it "has no origin when calls can't use fetch" do
     WebView.bridge("post", nil).should contain("const origin = null;")
   end
+
+  it "uses shared buffers only when asked to" do
+    WebView.bridge("post", "https://radbas.localhost/").should contain("const shared = false;")
+    WebView.bridge("post", "https://radbas.localhost/", shared: true).should contain("const shared = true;")
+  end
+end
+
+describe "WebView.parse_shared" do
+  it "is a call to send, with its body size and the rest as the action" do
+    WebView.parse_shared("__send 12 1 4096 files/save as").should eq(
+      WebView::SharedSend.new(12, true, 4096, "files/save as"))
+    WebView.parse_shared("__send 3 0 0 greet").should eq(WebView::SharedSend.new(3, false, 0, "greet"))
+  end
+
+  it "is a filled body" do
+    WebView.parse_shared("__filled 12").should eq(WebView::SharedFilled.new(12))
+  end
+
+  it "is nil for anything else" do
+    WebView.parse_shared(%({"id":1,"action":"greet","payload":null})).should be_nil
+    WebView.parse_shared(WebView::READY).should be_nil
+    WebView.parse_shared("__send 12 1 4096").should be_nil
+    WebView.parse_shared("__send x 1 4096 greet").should be_nil
+    WebView.parse_shared("__send 12 1 -1 greet").should be_nil
+    WebView.parse_shared("__filled").should be_nil
+    WebView.parse_shared("__filled 1 2").should be_nil
+  end
 end
 
 describe "WebView.ipc_call" do

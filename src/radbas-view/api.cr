@@ -7,11 +7,12 @@ module RadbasView
   # JS bridge: the page calls `__call(action, payload)` (see
   # `WebView::BRIDGE`). Small calls are posted as `{id, action, payload}`
   # and answered with `__reply(id, result)`; the embedded page makes large
-  # and binary ones with `fetch` (`WebView#on_request`), answered with the
-  # response. Either way the result goes back once, whenever the handler is
-  # done (see `HandlerMode`). A binary result of a posted call waits in a
-  # `Stash` until the page fetches it (`WebView::RESULT_ACTION`), or goes as
-  # base64 if the page can't.
+  # and binary ones with `fetch` or through shared buffers
+  # (`WebView#on_request`), answered with the response. Either way the result
+  # goes back once, whenever the handler is done (see `HandlerMode`). A
+  # binary or large result of a posted call waits in a `Stash` until the
+  # page gets it that way (`WebView::RESULT_ACTION`); if the page can't,
+  # it goes in the reply (bytes as base64).
   #
   # `publish` calls `__message(topic, data)`. Replies to posted calls and
   # messages are collected in an `Outbox` and sent in order, one `eval` per
@@ -21,38 +22,38 @@ module RadbasView
   class Api
     Log = ::Log.for("api")
 
-    # A call the page posted. *raw*: the page fetches a binary result
-    # instead of getting it as base64.
+    # A call the page posted. *raw*: the page gets a binary or large result
+    # from the `Stash` instead of in the reply.
     record Posted, id : Int64, action : String, body : Body, raw : Bool = false
 
     # The page aborted call *id*.
     record Cancel, id : Int64
 
-    # Binary results of posted calls, until the page fetches them. One the
-    # page never fetches (it reloaded meanwhile) is dropped after `KEEP`.
-    # Thread safe.
+    # Binary and large results of posted calls, until the page gets them.
+    # One the page never gets (it reloaded meanwhile) is dropped after
+    # `KEEP`. Thread safe.
     class Stash
       KEEP = 1.minute
 
-      private record Entry, bytes : Bytes, since : Time::Instant
+      private record Entry, body : Body, since : Time::Instant
 
       @entries = {} of Int64 => Entry
       @next = 0_i64
       @lock = Mutex.new
 
-      # Keeps *bytes*, the number to `take` them with.
-      def put(bytes : Bytes) : Int64
+      # Keeps *body*, the number to `take` it with.
+      def put(body : Body) : Int64
         now = Time.instant
         @lock.synchronize do
           @entries.reject! { |_, entry| now - entry.since > KEEP }
           @next += 1
-          @entries[@next] = Entry.new(bytes, now)
+          @entries[@next] = Entry.new(body, now)
           @next
         end
       end
 
-      def take(number : Int64) : Bytes?
-        @lock.synchronize { @entries.delete(number).try(&.bytes) }
+      def take(number : Int64) : Body?
+        @lock.synchronize { @entries.delete(number).try(&.body) }
       end
 
       def size : Int32
@@ -200,12 +201,17 @@ module RadbasView
       false
     end
 
-    # The JS that settles posted call *id* with *reply*. A binary result
-    # goes as base64, or with *stash* as the number to fetch it with.
+    # The JS that settles posted call *id* with *reply*. With *stash*, a
+    # binary result and JSON from `WebView::LARGE_CALL` on go there and the
+    # reply has the number to get them with; otherwise bytes go as base64.
     def self.reply_script(id : Int64, reply : ApiRouter::Reply, stash : Stash? = nil) : String
-      result = case body = reply.body
-               in String then js_json(body)
-               in Bytes  then stash ? "#{stash.put(body)}, 2" : "#{Base64.strict_encode(body).to_json}, 1"
+      body = reply.body
+      result = if stash && (body.is_a?(Bytes) || body.bytesize >= WebView::LARGE_CALL)
+                 "#{stash.put(body)}, 2"
+               elsif body.is_a?(Bytes)
+                 "#{Base64.strict_encode(body).to_json}, 1"
+               else
+                 js_json(body)
                end
       "typeof __reply === 'function' && __reply(#{id}, #{result})"
     end
@@ -387,10 +393,10 @@ module RadbasView
       Log.error(exception: ex) { "__call failed" } rescue nil
     end
 
-    # answers `WebView::RESULT_ACTION` with the stashed bytes
+    # answers `WebView::RESULT_ACTION` with the stashed result
     private def fetch_result(request : WebView::Request) : Nil
-      bytes = request.body.as?(String).try(&.to_i64?).try { |number| @stash.take(number) }
-      reply = bytes ? ApiRouter::Reply.new(bytes) : @router.error("result not found")
+      body = request.body.as?(String).try(&.to_i64?).try { |number| @stash.take(number) }
+      reply = body ? ApiRouter::Reply.new(body) : @router.error("result not found")
       @view.dispatch { @view.finish(request, Api.response(reply, 0)) unless @outbox.closed? }
     end
 

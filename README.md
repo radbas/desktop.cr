@@ -217,19 +217,24 @@ and uncaught errors arrive with their details. Options:
 
 - `__call(action, payload, { onMessage, signal })` resolves to the result or `{ error: true, message }`, for every
   handler mode. The shard defines it before any page script. Each call has an id; ids start at a random offset per
-  page load, so a late reply from before a reload is ignored. A call goes one of two ways, chosen per call:
+  page load, so a late reply from before a reload is ignored. A call goes one of three ways, chosen per call:
   - posted: `{ id, action, payload }` as a string (a web view message), answered with `__reply(id, result)` once the
     handler is done.
-  - `fetch`: `POST <origin>/__ipc/<id>/<action>` with the payload as the body (`application/json`, or
-    `application/octet-stream` for bytes), answered with the response (status 500 for an error).
+  - `fetch` (Linux, macOS): `POST <origin>/__ipc/<id>/<action>` with the payload as the body (`application/json`,
+    or `application/octet-stream` for bytes), answered with the response (status 500 for an error).
+  - shared buffers (Windows, where `fetch` is slow for large bodies): the page posts `__send <id> <binary> <size>
+    <action>`, gets a WebView2 shared buffer for the body, fills it and posts `__filled <id>`; the result comes in a
+    buffer of its own (`sharedbufferreceived`), and a binary result keeps it as its `ArrayBuffer`.
 
-  The embedded page posts small JSON payloads and uses `fetch` for bytes and for JSON from 64 KB on: a post is
-  faster for small calls, `fetch` for large ones and much faster for bytes, which it sends without base64. A posted
-  call whose handler returns bytes gets a number back and fetches them (`__result`). A page from elsewhere
-  (`RADBAS_VIEW_DEV_URL`) posts every call, bytes as base64. `window.__radbasIpc` tells which one it is.
+  Small JSON payloads are posted; bytes and JSON from 64 KB on go the third way the page has, `fetch` or shared
+  buffers, which are faster for large calls and much faster for bytes (no base64). A posted call whose handler
+  returns bytes or JSON from 64 KB on gets a number back and gets the result that way (`__result`). A page from
+  elsewhere (`RADBAS_VIEW_DEV_URL`) posts every call, bytes as base64, except on Windows, where shared buffers work
+  for it too. `window.__radbasIpc` tells whether the page has that third way.
 - `__message(topic, data)` is called for `Api#publish`. Replies to posted calls and messages go out in the order
-  they were sent, batched into one script per event loop iteration, which ends with `__batch(n)`. A `fetch` reply
-  names the batch with the handler's messages (`X-Radbas-Batch`), and the call settles once the page has seen it:
+  they were sent, batched into one script per event loop iteration, which ends with `__batch(n)`. A `fetch` or
+  shared buffer reply names the batch with the handler's messages (`X-Radbas-Batch`), and the call settles once
+  the page has seen it:
   either way, what a handler published arrives before its result. Values from 1 KB on go as `JSON.parse('...')`,
   the web view parses that much faster than a large JS literal.
 - `call.emit` calls `__channel(id, data)` in the same batches, so a call's messages also arrive before its result.

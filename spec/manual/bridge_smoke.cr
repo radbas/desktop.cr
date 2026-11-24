@@ -48,14 +48,16 @@ APP_JS = <<-JS
     order.push('reply');
     out.order = order;
 
-    // bytes both ways: the embedded page fetches them, a posted call's
-    // binary result is fetched from the stash; the dev server's page sends
-    // them as base64
+    // bytes both ways, empty ones too: the embedded page fetches them (on
+    // Windows: shared buffers), a posted call's binary result is fetched from
+    // the stash; the dev server's page sends them as base64
     const sent = new Uint8Array([1, 2, 3, 250]);
     out.bytes = [
       Array.from(new Uint8Array(await __call('bytes_echo', sent))),
       Array.from(new Uint8Array(await __call('bytes_echo', sent.subarray(1, 3)))),
       Array.from(new Uint8Array(await __call('bytes_of', 3))),
+      Array.from(new Uint8Array(await __call('bytes_echo', new Uint8Array(0)))),
+      Array.from(new Uint8Array(await __call('bytes_of', 0))),
     ];
     out.typed = [await __call('greet', 'you'), (await __call('greet', 5)).error, (await __call('bytes_echo', 'x')).error];
 
@@ -185,7 +187,7 @@ EXPECTED = JSON.parse(<<-JSON)
     "globals": [true, "string"],
     "message": ["tick", {"n": 1}],
     "order": ["tick", "reply"],
-    "bytes": [[1, 2, 3, 250], [2, 3], [0, 1, 2]],
+    "bytes": [[1, 2, 3, 250], [2, 3], [0, 1, 2], [], []],
     "typed": ["hi you", true, true],
     "large": ["tick", 100000],
     "channel": [0, 1, 2, "done", 100000, "done"],

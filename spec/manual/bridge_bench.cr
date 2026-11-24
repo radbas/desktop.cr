@@ -5,8 +5,9 @@
 #
 #   crystal run --release spec/manual/bridge_bench.cr
 #
-# The embedded page calls with `fetch` (`window.__radbasIpc`), bytes as they
-# are; without it they go as base64 strings, the way they have to be posted.
+# The embedded page calls with `fetch` or, on Windows, through shared
+# buffers (`window.__radbasIpc`), bytes as they are; without it they go as
+# base64 strings, the way they have to be posted.
 #
 # Not part of `crystal spec` (needs a display). Window placement and logs go
 # to the `radbas-bench` state folder (see `AppDirs.state`).
