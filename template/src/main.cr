@@ -67,7 +67,7 @@ end
 #   Fiber::ExecutionContext::Isolated.new("clock") do
 #     loop do
 #       sleep 1.second
-#       api.publish("time", Time.utc.to_s("%H:%M:%S")) # topic$('time') in the page
+#       api.publish("time", Time.utc.to_s("%H:%M:%S")) # onTopic('time', ...) in the page
 #     end
 #   end
 # end

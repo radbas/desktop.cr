@@ -17,11 +17,11 @@ Upstream [webview/webview](https://github.com/webview/webview) (commit `f244320`
   - page from the app's origin: the smoke test prints `url`, `origin`, `secure`, `storage` (localStorage) and
     `uncaught` (should be `Error: boom`, not `Script error.`), and checks a stylesheet and a module in
     `assets/`, a dynamic import and a binary image
-  - bridge: sync and async calls, a handler that raises → `ApiError` in JS, `api.publish` → `topic$`
+  - bridge: sync and async calls, a handler that raises → `ApiError` in JS, `api.publish` → `onTopic`
   - with a dialog open, calls and `publish` still arrive (e.g. an `on_start` clock); a second `dialog.open()` from
     the console while one is open → `ApiError` "a dialog is already open"
   - `window.__debug` / `window.__radbasView` set before page scripts
-  - drag, edge resize, minimize / maximize / restore, `windowState$` follows OS snapping
+  - drag, edge resize, minimize / maximize / restore, `onWindowState` follows OS snapping
   - open / save dialogs
   - close button, Alt+F4 / Cmd+Q: placement saved, exit code 0
   - zoom (Ctrl + wheel, Ctrl +/-, pinch) disabled

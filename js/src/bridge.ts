@@ -1,18 +1,15 @@
-import type { Observable } from 'rxjs';
-import { filter, map, Subject } from 'rxjs';
 import './globals.ts';
 
-const messages = new Subject<[string, unknown]>();
+const listeners = new Set<(topic: string, data: unknown) => void>();
 
-// installed once at import, shared by all subscribers
-window.__message = (topic, data) => messages.next([topic, data]);
+window.__message = (topic, data) => listeners.forEach(listener => listener(topic, data));
 
-/** all messages sent with `Api#publish` */
-export const message$: Observable<[string, unknown]> = messages.asObservable();
+/** calls `listener` with every message sent with `Api#publish` */
+export const onMessage = (listener: (topic: string, data: unknown) => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
 
-/** payloads of one `Api#publish` topic */
-export const topic$ = <T>(name: string): Observable<T> =>
-  message$.pipe(
-    filter(([topic]) => topic === name),
-    map(([, data]) => data as T),
-  );
+/** calls `listener` with the payloads of one `Api#publish` topic */
+export const onTopic = <T>(name: string, listener: (data: T) => void) =>
+  onMessage((topic, data) => topic === name && listener(data as T));

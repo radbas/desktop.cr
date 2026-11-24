@@ -92,7 +92,7 @@ app.on_start do |api|
   Fiber::ExecutionContext::Isolated.new("clock") do
     loop do
       sleep 1.second
-      api.publish("time", Time.utc.to_s("%H:%M:%S")) # topic$('time') in the page
+      api.publish("time", Time.utc.to_s("%H:%M:%S")) # onTopic('time', ...) in the page
     end
   end
 end
@@ -103,13 +103,13 @@ After the window closes, `publish` and async results are dropped.
 ## JS API
 
 ```ts
-import { call, dialog, installDefaults, log, openUrl, topic$, win, windowState$ } from '@radbas/view';
+import { call, dialog, installDefaults, log, onTopic, onWindowState, openUrl, win } from '@radbas/view';
 
 installDefaults(); // once at startup, see below
 await win.minmax();
-windowState$.subscribe(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
+const stop = onWindowState(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
 const name = await call<string>('greet', 'you'); // rejects with ApiError
-topic$<string>('time').subscribe(t => console.log(t)); // api.publish("time", ...)
+onTopic<string>('time', t => console.log(t)); // api.publish("time", ...), returns the unsubscribe function too
 await openUrl('https://example.com'); // system browser
 const files = await dialog.open({ multiple: true, filters: [{ name: 'Images', extensions: ['png', 'jpg'] }] });
 const target = await dialog.save({ defaultPath: '~/Documents/report.pdf' }); // null when cancelled
@@ -119,8 +119,8 @@ log('info', 'hello'); // app.log
 `installDefaults()` calls `forwardErrors()`, `disableZoom()`, `disableDrop()` and `interceptLinks()`, and in release
 builds also `disableHotkeys()` and `disableContextMenu()`. Each is exported on its own too:
 
-- `forwardErrors()` writes uncaught errors, unhandled rejections, unhandled RxJS errors and `console.error` to
-  the app log. Stops after 100 messages.
+- `forwardErrors()` writes uncaught errors, unhandled rejections and `console.error` to the app log. Stops after
+  100 messages.
 - Following a link would replace the app with that page, which then still has `__call`. `interceptLinks()` opens
   web and mail links in the system browser and drops every other navigation, and `disableDrop()` stops dropped
   files and links from navigating.
@@ -129,7 +129,8 @@ builds also `disableHotkeys()` and `disableContextMenu()`. Each is exported on i
 - `disableHotkeys()` blocks history navigation (Alt+Left / Right, the mouse back and forward buttons), reload,
   find and print. `disableContextMenu()` removes the right click menu. Debug builds keep both for the dev tools.
 
-`rxjs` is a peer dependency.
+There are no dependencies. With RxJS, wrap the subscriptions (`new Observable(s => onTopic('time', v => s.next(v)))`)
+and set `config.onUnhandledError = console.error`, so `forwardErrors()` logs RxJS errors with their details.
 
 ### Dev server
 
@@ -200,7 +201,7 @@ Payload is one of:
 | `close`              | quit the app                                                |
 | `state`              | `{ frameless, maximized, platform }`                        |
 
-The window doesn't push state changes. `windowState$` asks for `state` again after every page `resize`,
+The window doesn't push state changes. `onWindowState` asks for `state` again after every page `resize`,
 which every maximize / restore causes, including ones done by the OS.
 
 ### `log`
@@ -363,6 +364,6 @@ a platform implements are in `web_view.cr` and `native_window.cr`.
 
 ### Releasing
 
-The shard and `@radbas/view` share one version: bump `shard.yml`, `js/package.json` and `js/src/version.ts` together
+The shard and `@radbas/view` share one version: bump `shard.yml` and `js/package.json` together
 (`crystal spec` checks they match), tag the commit for shards, and `pnpm publish` in `js/` (to npm or a private
 registry).

@@ -1,4 +1,3 @@
-import { config } from 'rxjs';
 import { log, openUrl } from './api.ts';
 
 // with Ctrl / Cmd: find, find next, reload, print
@@ -129,8 +128,8 @@ const format = (value: unknown): string => {
 
 /**
  * Release builds have no dev tools: writes uncaught errors, unhandled
- * rejections, unhandled RxJS errors and `console.error` to the app log. Stops
- * after 100 messages so an error in a loop can't fill the disk.
+ * rejections and `console.error` to the app log. Stops after 100 messages so
+ * an error in a loop can't fill the disk.
  *
  * WebKit (Linux, macOS) hides the details of uncaught errors in a page loaded
  * with `view.html` (opaque origin), they arrive as "Script error.".
@@ -152,12 +151,6 @@ export const forwardErrors = () => {
   console.error = (...args: unknown[]) => {
     consoleError(...args);
     send(args.map(format).join(' '));
-  };
-
-  // RxJS rethrows these from a timeout, as uncaught errors without details
-  config.onUnhandledError = (err) => {
-    consoleError(err);
-    send(`unhandled rxjs error: ${format(err)}`);
   };
 };
 

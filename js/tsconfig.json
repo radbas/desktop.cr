@@ -14,7 +14,8 @@
     "moduleResolution": "bundler",
     "target": "es2023",
     "module": "esnext",
-    "types": []
+    "types": [],
+    "resolveJsonModule": true
   },
   "include": ["src"]
 }

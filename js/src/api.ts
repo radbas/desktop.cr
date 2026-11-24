@@ -1,5 +1,4 @@
-import { debounceTime, distinctUntilChanged, fromEvent, shareReplay, startWith, switchMap } from 'rxjs';
-import { VERSION } from './version.ts';
+import { version } from '../package.json';
 import './globals.ts';
 
 export class ApiError extends Error {
@@ -89,22 +88,42 @@ export const dialog = {
 export const log = (level: 'debug' | 'info' | 'warn' | 'error', message: string) =>
   call<null>('log', { level, message }).catch(() => {});
 
+const stateListeners = new Set<(state: WindowState) => void>();
+let lastState: WindowState | undefined;
+let resizeTimer: ReturnType<typeof setTimeout>;
+
+const updateState = async () => {
+  const state = await win.state();
+  if (state.maximized === lastState?.maximized && state.frameless === lastState.frameless) {
+    return;
+  }
+  lastState = state;
+  stateListeners.forEach(listener => listener(state));
+};
+
 /**
- * Current window state, also after the OS maximized or restored the window
- * (snapping, shortcuts). Both resize the page, so the state is fetched again
- * on every `resize`.
+ * Calls `listener` with the window state and again when it changes, also
+ * after the OS maximized or restored the window (snapping, shortcuts). Both
+ * resize the page, so the state is fetched again on every `resize`.
  */
-export const windowState$ = fromEvent(window, 'resize').pipe(
-  debounceTime(50),
-  startWith(null),
-  switchMap(() => win.state()),
-  distinctUntilChanged((a, b) => a.maximized === b.maximized && a.frameless === b.frameless),
-  shareReplay({ bufferSize: 1, refCount: true }),
-);
+export const onWindowState = (listener: (state: WindowState) => void) => {
+  if (stateListeners.size === 0) {
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(updateState, 50);
+    });
+    updateState();
+  }
+  else if (lastState) {
+    listener(lastState);
+  }
+  stateListeners.add(listener);
+  return () => stateListeners.delete(listener);
+};
 
 // the wire format (`__call`, `__message`) has to match the shard
-if (typeof window.__radbasView === 'string' && window.__radbasView !== VERSION) {
-  const message = `@radbas/view ${VERSION} runs against the radbas-view shard ${window.__radbasView}, use the same version for both`;
+if (typeof window.__radbasView === 'string' && window.__radbasView !== version) {
+  const message = `@radbas/view ${version} runs against the radbas-view shard ${window.__radbasView}, use the same version for both`;
   console.warn(message);
   log('warn', message);
 }

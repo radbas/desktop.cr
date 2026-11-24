@@ -1,8 +1,8 @@
 import type { Edge } from '@radbas/view';
-import { win, windowState$ } from '@radbas/view';
+import { onWindowState, win } from '@radbas/view';
 import { Copy, Minus, NotebookPen, Square, X } from 'lucide';
 import { component, h } from '../../lib/component';
-import { fromObservable } from '../../lib/interop';
+import { fromSubscription } from '../../lib/interop';
 import { dirty, guard, name } from '../../state/notes';
 import { Button } from '../button.component';
 import { Icon } from '../icon.component';
@@ -12,7 +12,7 @@ import styles from './titlebar.module.css';
 const APP_NAME = document.title;
 
 export const Titlebar = component(() => {
-  const state = fromObservable(windowState$);
+  const state = fromSubscription(onWindowState);
   let windowDragged = false;
 
   // Mouse, not pointer events: on Linux WebKit never sees the button release

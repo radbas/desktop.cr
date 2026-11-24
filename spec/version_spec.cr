@@ -9,8 +9,4 @@ describe "version" do
     package = JSON.parse(File.read(root / "js" / "package.json"))
     package["version"].as_s.should eq(RadbasView::VERSION)
   end
-
-  it "is the same in js/src/version.ts" do
-    File.read(root / "js" / "src" / "version.ts").should contain("VERSION = '#{RadbasView::VERSION}'")
-  end
 end
