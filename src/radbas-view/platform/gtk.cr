@@ -28,9 +28,14 @@ module RadbasView
     # GdkEventType
     TOUCHPAD_PINCH = 42
 
-    # GdkWindowState: the window manager sized the window, not the user
-    # (maximized, fullscreen, tiled / snapped to any edge)
-    WINDOW_STATE_MANAGED = (1 << 2) | (1 << 4) | (1 << 8) | (1 << 9) | (1 << 11) | (1 << 13) | (1 << 15)
+    # GdkWindowState
+    WINDOW_STATE_MAXIMIZED    = 1 << 2
+    WINDOW_STATE_FULLSCREEN   = 1 << 4
+    WINDOW_STATE_TILED        = 1 << 8
+    WINDOW_STATE_TOP_TILED    = 1 << 9
+    WINDOW_STATE_RIGHT_TILED  = 1 << 11
+    WINDOW_STATE_BOTTOM_TILED = 1 << 13
+    WINDOW_STATE_LEFT_TILED   = 1 << 15
 
     DIALOG_MODAL  = 1
     MESSAGE_ERROR = 3

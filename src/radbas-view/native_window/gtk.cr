@@ -3,6 +3,13 @@ require "../platform/webkit_gtk"
 
 module RadbasView
   class NativeWindow
+    # The window manager sized the window, not the user: maximized,
+    # fullscreen, tiled / snapped to any edge.
+    private MANAGED_STATES = LibGtk::WINDOW_STATE_MAXIMIZED | LibGtk::WINDOW_STATE_FULLSCREEN |
+                             LibGtk::WINDOW_STATE_TILED | LibGtk::WINDOW_STATE_TOP_TILED |
+                             LibGtk::WINDOW_STATE_RIGHT_TILED | LibGtk::WINDOW_STATE_BOTTOM_TILED |
+                             LibGtk::WINDOW_STATE_LEFT_TILED
+
     # position and size the window last had on its own (not maximized,
     # tiled or fullscreen), see `track_normal`
     @normal : {Int32, Int32, Int32, Int32}?
@@ -30,8 +37,14 @@ module RadbasView
 
     protected def remember_normal : Nil
       gdk_window = LibGtk.gtk_widget_get_window(@handle)
-      return if gdk_window.null? || LibGtk.gdk_window_get_state(gdk_window) & LibGtk::WINDOW_STATE_MANAGED != 0
+      return if gdk_window.null? || managed?
       @normal = current_geometry
+    end
+
+    # whether the window manager sizes the window, see `MANAGED_STATES`
+    private def managed? : Bool
+      gdk_window = LibGtk.gtk_widget_get_window(@handle)
+      !gdk_window.null? && LibGtk.gdk_window_get_state(gdk_window) & MANAGED_STATES != 0
     end
 
     # Wayland matches the window to `<id>.desktop` for its icon and name.
@@ -222,8 +235,8 @@ module RadbasView
     def open_url(url : String)
       return if LibGtk.gtk_show_uri_on_window(@handle, url, LibGtk.gtk_get_current_event_time, out error) != 0
 
-      message = String.new(error.value.message)
-      LibGtk.g_error_free(error)
+      message = error.null? ? "unknown error" : String.new(error.value.message)
+      LibGtk.g_error_free(error) unless error.null?
       raise "could not open '#{url}': #{message}"
     end
 
@@ -309,7 +322,8 @@ module RadbasView
     # "x y width height maximized", the position is ignored on Wayland
     def placement : String?
       maximized = maximized?
-      x, y, width, height = (@normal if maximized) || current_geometry
+      # fullscreen or tiled: the size the window had on its own, too
+      x, y, width, height = (@normal if managed?) || current_geometry
       "#{x} #{y} #{width} #{height} #{maximized ? 1 : 0}"
     end
 
