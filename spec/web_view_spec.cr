@@ -65,29 +65,28 @@ describe WebView::DispatchQueue do
 end
 
 describe "WebView.bridge" do
-  it "puts the post function and the origin into the script" do
+  it "calls the page's side with the post function and the config" do
     script = WebView.bridge("(message) => send(message)", "radbas://app/")
-    script.should contain("const post = (message) => send(message);")
-    script.should contain(%(const origin = "radbas://app/";))
+    script.should start_with("(#{WebView::BRIDGE})((message) => send(message), {")
+    script.should end_with("});")
     script.should contain("window.__call = ")
-    script.should contain("window.__reply = ")
-    script.should contain("window.__batch = ")
-    script.should contain("let next = Math.floor(Math.random() * 2 ** 40);")
+    config = JSON.parse(script[script.rindex!(", {") + 2..-3])
+    config.should eq(JSON.parse(<<-JSON))
+      {
+        "origin": "radbas://app/", "shared": false, "ipcPath": "#{WebView::IPC_PATH}",
+        "largeCall": #{WebView::LARGE_CALL}, "resultAction": "#{WebView::RESULT_ACTION}", "ready": "#{WebView::READY}",
+        "sharedSend": "#{WebView::SHARED_SEND}", "sharedFilled": "#{WebView::SHARED_FILLED}"
+      }
+      JSON
   end
 
-  it "posts READY once the page has loaded" do
-    script = WebView.bridge("post", nil)
-    script.should contain("addEventListener('load', ")
-    script.should contain("post('#{WebView::READY}')")
+  it "embeds the function without the file's final semicolon, it's called in parentheses" do
+    WebView::BRIDGE.should end_with("}")
   end
 
-  it "has no origin when calls can't use fetch" do
-    WebView.bridge("post", nil).should contain("const origin = null;")
-  end
-
-  it "uses shared buffers only when asked to" do
-    WebView.bridge("post", "https://radbas.localhost/").should contain("const shared = false;")
-    WebView.bridge("post", "https://radbas.localhost/", shared: true).should contain("const shared = true;")
+  it "has no origin when calls can't use fetch, shared buffers only when asked to" do
+    WebView.bridge("post", nil).should contain(%("origin":null,"shared":false))
+    WebView.bridge("post", "https://radbas.localhost/", shared: true).should contain(%("shared":true))
   end
 end
 

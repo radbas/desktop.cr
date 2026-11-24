@@ -83,11 +83,9 @@ module RadbasView
     # The page has put the body of call *id* into its buffer.
     record SharedFilled, id : Int64
 
-    # Defines `__call`, `__reply`, `__channel` and `__batch`. `%{post}` is a
-    # JS function that sends a string to Crystal, `%{origin}` the app's
-    # origin as a JS string, or `null` if calls can't use `fetch`.
-    # `%{shared}`: whether calls go through shared buffers instead of
-    # `fetch` (WebView2).
+    # The page's side of the bridge (js/inject/bridge.js, linted and tested
+    # with `@radbas/view`): a JS function that defines `__call`, `__reply`,
+    # `__channel` and `__batch`, see `.bridge`.
     #
     # `__call(action, payload, { onMessage, signal })`. Each call has an id.
     # It is posted as `{ id, action, payload }` (bytes as base64 in `bytes`)
@@ -115,210 +113,7 @@ module RadbasView
     # `__channel`; any other reply waits for the batch its `X-Radbas-Batch`
     # header names (see `Api`), so either way a handler's messages arrive
     # before its result.
-    BRIDGE = <<-JS
-      (() => {
-        const post = %{post};
-        const origin = %{origin};
-        const shared = %{shared};
-        const ipc = origin !== null && location.href.startsWith(origin) ? `${origin}#{IPC_PATH}` : null;
-
-        const isBytes = value => value instanceof ArrayBuffer || ArrayBuffer.isView(value);
-        const asBytes = value => (ArrayBuffer.isView(value)
-          ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-          : new Uint8Array(value));
-        const toBase64 = (bytes) => {
-          let text = '';
-          for (let i = 0; i < bytes.length; i += 0x8000) {
-            text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-          }
-          return btoa(text);
-        };
-        const fromBase64 = (text) => {
-          const raw = atob(text);
-          const bytes = new Uint8Array(raw.length);
-          for (let i = 0; i < raw.length; i++) {
-            bytes[i] = raw.charCodeAt(i);
-          }
-          return bytes.buffer;
-        };
-
-        let batch = 0;
-        const waiting = new Set();
-        window.__batch = (n) => {
-          batch = n;
-          for (const wait of waiting) {
-            if (wait.n <= n) {
-              waiting.delete(wait);
-              wait.resolve();
-            }
-          }
-        };
-        const seen = n => (n <= batch ? null : new Promise(resolve => waiting.add({ n, resolve })));
-
-        const pending = new Map();
-        const channels = new Map();
-        // a reply still on its way from before a reload can't settle a call
-        // of the new page
-        let next = Math.floor(Math.random() * 2 ** 40);
-
-        // a handler's error is `{ error: true, message }` (JSON), anything
-        // else that failed is text
-        const settle = (status, result) => {
-          if (status >= 400) {
-            throw typeof result === 'string' ? new Error(result) : result;
-          }
-          return result;
-        };
-
-        const viaFetch = async (id, action, body, binary) => {
-          const response = await fetch(`${ipc}${id}/${encodeURIComponent(action)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' },
-            body,
-          });
-          const type = response.headers.get('Content-Type');
-          const result = type === 'application/octet-stream'
-            ? await response.arrayBuffer()
-            : type === 'application/json' ? await response.json() : await response.text();
-          await seen(Number(response.headers.get('X-Radbas-Batch')));
-          return settle(response.status, result);
-        };
-
-        // shared buffers: the bodies waiting for their buffer and the calls
-        // waiting for their result, by id
-        const uploads = new Map();
-        const results = new Map();
-        if (shared) {
-          chrome.webview.addEventListener('sharedbufferreceived', (event) => {
-            const data = event.additionalData;
-            const buffer = event.getBuffer();
-            if (data.upload !== undefined) {
-              const body = uploads.get(data.upload);
-              if (body) {
-                uploads.delete(data.upload);
-                new Uint8Array(buffer).set(body);
-                post(`#{SHARED_FILLED} ${data.upload}`);
-              }
-              chrome.webview.releaseBuffer(buffer);
-              return;
-            }
-            const resolve = results.get(data.result);
-            results.delete(data.result);
-            if (resolve) {
-              resolve({ buffer, data });
-            }
-            else {
-              chrome.webview.releaseBuffer(buffer);
-            }
-          });
-        }
-        const decoder = new TextDecoder();
-        const encoder = new TextEncoder();
-
-        const viaShared = async (id, action, body, binary) => {
-          const bytes = binary ? asBytes(body) : encoder.encode(body);
-          if (bytes.length > 0) {
-            uploads.set(id, bytes);
-          }
-          const received = new Promise(resolve => results.set(id, resolve));
-          post(`#{SHARED_SEND} ${id} ${binary ? 1 : 0} ${bytes.length} ${action}`);
-          const { buffer, data } = await received;
-          let result;
-          if (data.type !== 'application/octet-stream') {
-            try {
-              const text = decoder.decode(new Uint8Array(buffer, 0, data.size));
-              result = data.type === 'application/json' ? JSON.parse(text) : text;
-            }
-            finally {
-              chrome.webview.releaseBuffer(buffer);
-            }
-          }
-          else if (data.size === 0) {
-            // a buffer has at least one byte
-            chrome.webview.releaseBuffer(buffer);
-            result = new ArrayBuffer(0);
-          }
-          else {
-            // the page keeps it
-            result = buffer;
-          }
-          await seen(Number(data.headers?.['X-Radbas-Batch'] ?? 0));
-          return settle(data.status, result);
-        };
-
-        // how bytes and large JSON go, null if they can't (they're posted)
-        const exchange = shared ? viaShared : ipc !== null ? viaFetch : null;
-        window.__radbasIpc = exchange !== null;
-
-        // *fields*: the rest of the message, as JSON members
-        const viaPost = (id, action, fields) => new Promise((resolve, reject) => {
-          pending.set(id, { resolve, reject });
-          post(`{"id":${id},"action":${JSON.stringify(action)},${fields}}`);
-        });
-        window.__reply = (id, result, kind) => {
-          const call = pending.get(id);
-          if (!call) {
-            return;
-          }
-          pending.delete(id);
-          if (kind === 1) {
-            call.resolve(fromBase64(result));
-          }
-          else if (kind === 2) {
-            exchange(++next, '#{RESULT_ACTION}', String(result), false).then(call.resolve, call.reject);
-          }
-          else if (kind === 3) {
-            call.reject(result);
-          }
-          else {
-            call.resolve(result);
-          }
-        };
-        window.__channel = (id, data) => channels.get(id)?.(data);
-
-        const send = async (id, action, payload) => {
-          if (isBytes(payload)) {
-            if (exchange !== null) {
-              return exchange(id, action, payload, true);
-            }
-            return viaPost(id, action, `"bytes":"${toBase64(asBytes(payload))}"`);
-          }
-          const json = JSON.stringify(payload) ?? 'null';
-          if (exchange !== null && json.length >= #{LARGE_CALL}) {
-            return exchange(id, action, json, false);
-          }
-          return viaPost(id, action, `"payload":${json}${exchange !== null ? ',"raw":true' : ''}`);
-        };
-
-        window.__call = (action, payload, { onMessage, signal } = {}) => {
-          if (signal?.aborted) {
-            return Promise.reject(signal.reason);
-          }
-          const id = ++next;
-          if (onMessage) {
-            channels.set(id, onMessage);
-          }
-          let abort;
-          const aborted = new Promise((_, reject) => {
-            abort = () => {
-              reject(signal.reason);
-              post(`{"cancel":${id}}`);
-            };
-            signal?.addEventListener('abort', abort, { once: true });
-          });
-          return Promise.race([send(id, action, payload), aborted]).finally(() => {
-            signal?.removeEventListener('abort', abort);
-            channels.delete(id);
-            pending.delete(id);
-          });
-        };
-
-        // see `show_when_ready`: loaded, module scripts run, fonts in use loaded
-        addEventListener('load', () => {
-          (document.fonts?.ready ?? Promise.resolve()).then(() => post('#{READY}'));
-        }, { once: true });
-      })();
-      JS
+    BRIDGE = {{ read_file("#{__DIR__}/../../js/inject/bridge.js") }}.rstrip.rchop(';')
 
     # A call the page made with `fetch` or through shared buffers, see
     # `on_request`. Answer it with `finish`, on the UI thread.
@@ -408,11 +203,16 @@ module RadbasView
     @show_pending = false
     @on_shown : Proc(Bool, Nil)?
 
-    # The script that defines `__call` for the page, see `BRIDGE`. *origin*:
-    # where the page may `fetch` calls to, nil if it can't. *shared*: calls
-    # go through shared buffers instead.
+    # The script that defines `__call` for the page, see `BRIDGE`. *post*: a
+    # JS function that sends a string to Crystal. *origin*: where the page
+    # may `fetch` calls to, nil if it can't. *shared*: calls go through
+    # shared buffers instead (WebView2).
     def self.bridge(post : String, origin : String?, shared : Bool = false) : String
-      BRIDGE % {post: post, origin: origin.to_json, shared: shared}
+      config = {
+        origin: origin, shared: shared, ipcPath: IPC_PATH, largeCall: LARGE_CALL, resultAction: RESULT_ACTION,
+        ready: READY, sharedSend: SHARED_SEND, sharedFilled: SHARED_FILLED,
+      }
+      "(#{BRIDGE})(#{post}, #{config.to_json});"
     end
 
     # `scheme://host[:port]/` of *url*
