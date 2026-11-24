@@ -225,7 +225,6 @@ arguments), called from a sync handler, see [Handlers](#handlers).
 | Linux    | `GtkFileChooserNative` as a separate window: the desktop portal where there is one (Flatpak, KDE), GTK otherwise |
 | macOS    | `NSOpenPanel` / `NSSavePanel` as a separate panel (not a sheet); no filter menu, the extensions of all filters are allowed |
 
-On macOS, `publish` and async results wait until the dialog is closed.
 
 `<input type="file">` works too, but only gives the page the file contents, not the path.
 

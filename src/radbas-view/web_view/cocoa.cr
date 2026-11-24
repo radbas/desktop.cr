@@ -37,6 +37,8 @@ module RadbasView
     @scheme_handler : Void* = Pointer(Void).null
     # what the setup autoreleases, until `run`
     @setup_pool : Void* = Pointer(Void).null
+    # CFRunLoopSourceRef, see `wake`
+    @wake_source : Void* = Pointer(Void).null
 
     def initialize(title : String, debug : Bool, state_dir : Path)
       @setup_pool = LibObjC.objc_autoreleasePoolPush
@@ -50,6 +52,7 @@ module RadbasView
       # plain binary has to ask for them
       ObjC.send(UInt8, app, "setActivationPolicy:", ObjC::ACTIVATION_POLICY_REGULAR) unless WebView.bundled?
       ObjC.send(Nil, app, "finishLaunching")
+      add_wake_source
 
       # hidden until `show`, `size=` sets the real size
       frame = LibObjC::NSRect.new(size: LibObjC::NSSize.new(width: 800, height: 600))
@@ -310,6 +313,9 @@ module RadbasView
         ObjC.send(Nil, ObjC.app, "setDelegate:", Pointer(Void).null)
         ObjC.release(@app_delegate)
       end
+      # Not released: a late `wake` from another thread may still signal
+      # it, which does nothing once it's invalid. One per process.
+      LibCF.CFRunLoopSourceInvalidate(@wake_source) unless @wake_source.null?
       # `eval` from a block dispatched before the teardown does nothing
       @browser = @window = Pointer(Void).null
     end
@@ -321,15 +327,25 @@ module RadbasView
       LibObjC.objc_autoreleasePoolPop(pool)
     end
 
-    # The main queue also runs during modal loops (dialogs) and live resizes.
-    # The view stays in `@@instance`, so the callback doesn't need a pointer
-    # the GC can't see.
-    private def wake : Nil
-      callback = ->(_context : Void*) {
+    # A run loop source in the common modes, so `drain` also runs during
+    # modal loops (dialogs), live resizes and menu tracking, and nests: a
+    # dialog opened by a dispatched block doesn't hold up the blocks
+    # dispatched while it's open (a main queue block would). The view stays
+    # in `@@instance`, so the callback doesn't need a pointer the GC can't see.
+    private def add_wake_source : Nil
+      context = LibCF::RunLoopSourceContext.new(perform: ->(_info : Void*) {
         ObjC.autoreleasepool { WebView.instance.try &.drain }
         nil
-      }
-      LibDispatch.dispatch_async_f(pointerof(LibDispatch.main_queue).as(Void*), nil, callback)
+      })
+      @wake_source = LibCF.CFRunLoopSourceCreate(nil, 0, pointerof(context))
+      raise Error.new("can't create the run loop source") if @wake_source.null?
+      LibCF.CFRunLoopAddSource(LibCF.CFRunLoopGetMain, @wake_source, LibCF.kCFRunLoopCommonModes)
+    end
+
+    # Signal and wake are thread safe.
+    private def wake : Nil
+      LibCF.CFRunLoopSourceSignal(@wake_source)
+      LibCF.CFRunLoopWakeUp(LibCF.CFRunLoopGetMain)
     end
   end
 end

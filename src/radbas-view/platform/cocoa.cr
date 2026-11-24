@@ -1,5 +1,5 @@
 module RadbasView
-  # Objective-C runtime, AppKit, WebKit and libdispatch.
+  # Objective-C runtime, AppKit, WebKit and the CoreFoundation run loop.
   #
   # `ObjC.send` calls objc_msgSend through a proc, which gets no C ABI lowering
   # for structs. NSPoint and NSSize (two doubles) are passed as two Float64
@@ -61,10 +61,33 @@ module RadbasView
     fun msg_send_rect = radbas_objc_msgSend_rect(receiver : Void*, selector : Void*) : NSRect
   end
 
-  lib LibDispatch
-    # `dispatch_get_main_queue()` is a macro for `&_dispatch_main_q`
-    $main_queue = _dispatch_main_q : UInt8
-    fun dispatch_async_f(queue : Void*, context : Void*, work : Void* -> Void) : Void
+  # the run loop source behind `WebView#dispatch`
+  @[Link(framework: "CoreFoundation")]
+  lib LibCF
+    # CFRunLoopSourceContext, version 0
+    struct RunLoopSourceContext
+      version : LibC::Long
+      info : Void*
+      retain : Void*
+      release : Void*
+      copy_description : Void*
+      equal : Void*
+      hash : Void*
+      schedule : Void*
+      cancel : Void*
+      perform : Void* -> Void
+    end
+
+    # includes the default mode, event tracking (live resize, menus) and
+    # NSModalPanelRunLoopMode (dialogs)
+    $kCFRunLoopCommonModes : Void*
+
+    fun CFRunLoopGetMain : Void*
+    fun CFRunLoopWakeUp(run_loop : Void*) : Void
+    fun CFRunLoopSourceCreate(allocator : Void*, order : LibC::Long, context : RunLoopSourceContext*) : Void*
+    fun CFRunLoopAddSource(run_loop : Void*, source : Void*, mode : Void*) : Void
+    fun CFRunLoopSourceSignal(source : Void*) : Void
+    fun CFRunLoopSourceInvalidate(source : Void*) : Void
   end
 
   module ObjC
