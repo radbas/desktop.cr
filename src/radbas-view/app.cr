@@ -126,7 +126,7 @@ module RadbasView
         window = NativeWindow.new(view)
         window.background = @color
         window.disable_zoom
-        # after `size=`: Windows shrinks the hidden window by the caption, so the page keeps its size
+        # after `size=`: Windows and macOS shrink the hidden window by the title bar, so the page keeps its size
         window.frameless! if @frameless
         @icon.try { |icon| window.icon = icon }
         window.install_menu(@info.name)

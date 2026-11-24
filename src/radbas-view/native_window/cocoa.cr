@@ -1,74 +1,23 @@
+require "./cocoa_lib"
+
 module RadbasView
-  @[Link("objc")]
-  @[Link(framework: "AppKit")]
-  # UTType for the dialog filters
-  @[Link(framework: "UniformTypeIdentifiers")]
-  lib LibObjC
-    fun objc_getClass(name : LibC::Char*) : Void*
-    fun sel_registerName(name : LibC::Char*) : Void*
-    fun class_addMethod(cls : Void*, name : Void*, imp : Void*, types : LibC::Char*) : UInt8
-    # not variadic on arm64: only call it through `ObjC.send` with the exact
-    # prototype of the target method
-    fun objc_msgSend : Void
-  end
-
-  module ObjC
-    # `ObjC.send(Pointer(Void), obj, "setFoo:", arg)` casts objc_msgSend to
-    # `(id, SEL, typeof(arg)...) -> R` and calls it
-    def self.send(ret : R.class, receiver : Void*, selector : String, *args : *T) : R forall R, T
-      {% begin %}
-        fn = Proc(Void*, Void*, {% for t in T.type_vars %} {{ t }}, {% end %} R).new(
-          (->LibObjC.objc_msgSend).pointer, Pointer(Void).null
-        )
-        fn.call(receiver, LibObjC.sel_registerName(selector), *args)
-      {% end %}
-    end
-
-    def self.responds?(receiver : Void*, selector : String) : Bool
-      send(UInt8, receiver, "respondsToSelector:", LibObjC.sel_registerName(selector)) != 0
-    end
-
-    def self.class(name : String) : Void*
-      LibObjC.objc_getClass(name)
-    end
-
-    # autoreleased NSString
-    def self.string(value : String) : Void*
-      send(Pointer(Void), self.class("NSString"), "stringWithUTF8String:", value.to_unsafe)
-    end
-
-    def self.to_s(ns_string : Void*) : String?
-      String.new(send(Pointer(UInt8), ns_string, "UTF8String")) unless ns_string.null?
-    end
-
-    def self.app : Void*
-      send(Pointer(Void), self.class("NSApplication"), "sharedApplication")
-    end
-
-    # autoreleased NSMutableArray
-    def self.array(items : Enumerable(Void*)) : Void*
-      array = send(Pointer(Void), self.class("NSMutableArray"), "array")
-      items.each { |item| send(Nil, array, "addObject:", item) unless item.null? }
-      array
-    end
-  end
-
   class NativeWindow
     private NS_WINDOW_STYLE_MASK_FULL_SIZE_CONTENT_VIEW = 1_u64 << 15
     private NS_WINDOW_TITLE_HIDDEN                      = 1_u64
-
-    # BOOL is `bool` on arm64 and `signed char` on x86_64, UInt8 fits both
-    private YES = 1_u8
-    private NO  = 0_u8
 
     private NS_MODAL_RESPONSE_OK = 1_i64
 
     private NS_ALERT_STYLE_CRITICAL                  = 2_u64
     private NS_APPLICATION_ACTIVATION_POLICY_REGULAR = 0_i64
-    private NS_TERMINATE_CANCEL                      = 0_u64
 
-    # the delegates' methods are plain C functions, they find the window here
-    @@instance : NativeWindow?
+    # the frame before `maximize`
+    @restore_frame : LibObjC::NSRect? = nil
+
+    def initialize(@view : WebView)
+      previous_def
+      # AppKit's zoom goes through `maximize` / `restore` too
+      @view.on_zoom = -> { toggle_maximize }
+    end
 
     def self.app_id=(id : String)
     end
@@ -77,7 +26,7 @@ module RadbasView
       app = ObjC.app
       # unbundled apps can't show windows otherwise
       ObjC.send(UInt8, app, "setActivationPolicy:", NS_APPLICATION_ACTIVATION_POLICY_REGULAR)
-      ObjC.send(Nil, app, "activateIgnoringOtherApps:", YES)
+      ObjC.send(Nil, app, "activateIgnoringOtherApps:", ObjC::YES)
 
       alert = ObjC.send(Pointer(Void), ObjC.class("NSAlert"), "new")
       ObjC.send(Nil, alert, "setAlertStyle:", NS_ALERT_STYLE_CRITICAL)
@@ -86,9 +35,9 @@ module RadbasView
       ObjC.send(Int64, alert, "runModal")
     end
 
-    # WKWebView is the window's content view and paints opaque white until the
-    # page has painted, and around its last frame while a resize renders.
-    # Without its own background the window's shows through instead.
+    # WKWebView paints opaque white until the page has painted, and around its
+    # last frame while a resize renders. Without its own background the
+    # window's shows through instead.
     def background=(rgb : RGB)
       r, g, b = rgb
       color = ObjC.send(Pointer(Void), ObjC.class("NSColor"), "colorWithSRGBRed:green:blue:alpha:",
@@ -97,8 +46,7 @@ module RadbasView
 
       # KVC resolves the key to the private `_setDrawsBackground:`, an unknown key raises
       if ObjC.responds?(@browser, "_setDrawsBackground:")
-        no = ObjC.send(Pointer(Void), ObjC.class("NSNumber"), "numberWithBool:", 0_u8)
-        ObjC.send(Nil, @browser, "setValue:forKey:", no, ObjC.string("drawsBackground"))
+        ObjC.send(Nil, @browser, "setValue:forKey:", ObjC.bool(false), ObjC.string("drawsBackground"))
       end
 
       # rubber band / overscroll area (macOS 12+)
@@ -108,16 +56,18 @@ module RadbasView
     end
 
     # Keeps the traffic lights and native resizing, the content extends below
-    # a transparent title bar. Must be called after `WebView#size=`, which
-    # resets the style mask.
+    # a transparent title bar. The page keeps the size `WebView#size=` gave
+    # it, the window loses the title bar's height.
     def frameless!
       return if @frameless
       @frameless = true
 
+      size = ObjC.rect(ObjC.send(Pointer(Void), @handle, "contentView"), "frame").size
       mask = ObjC.send(UInt64, @handle, "styleMask")
       ObjC.send(Nil, @handle, "setStyleMask:", mask | NS_WINDOW_STYLE_MASK_FULL_SIZE_CONTENT_VIEW)
-      ObjC.send(Nil, @handle, "setTitlebarAppearsTransparent:", YES)
+      ObjC.send(Nil, @handle, "setTitlebarAppearsTransparent:", ObjC::YES)
       ObjC.send(Nil, @handle, "setTitleVisibility:", NS_WINDOW_TITLE_HIDDEN)
+      ObjC.send(Nil, @handle, "setContentSize:", size.width, size.height)
     end
 
     def drag
@@ -134,19 +84,44 @@ module RadbasView
       ObjC.send(Nil, @handle, "miniaturize:", Pointer(Void).null)
     end
 
+    # Fills the screen (without menu bar and Dock), animated. Not `zoom:`: it
+    # animates in a blocking loop, during which the web view's content process
+    # can't deliver frames, so the page only gets its new size at the end. The
+    # animator proxy animates from the run loop, the page resizes along.
     def maximize
-      ObjC.send(Nil, @handle, "zoom:", Pointer(Void).null) unless maximized?
+      return if maximized?
+      screen = ObjC.send(Pointer(Void), @handle, "screen")
+      return if screen.null?
+      @restore_frame = ObjC.rect(@handle, "frame")
+      animate_frame(ObjC.rect(screen, "visibleFrame"))
     end
 
+    # Back to the frame before `maximize`, see there. Without one (the window
+    # was restored maximized), to 3/4 of the screen, centered.
     def restore
-      ObjC.send(Nil, @handle, "zoom:", Pointer(Void).null) if maximized?
+      return unless maximized?
+      frame = @restore_frame || begin
+        visible = ObjC.rect(ObjC.send(Pointer(Void), @handle, "screen"), "visibleFrame")
+        width, height = visible.size.width * 0.75, visible.size.height * 0.75
+        LibObjC::NSRect.new(
+          origin: LibObjC::NSPoint.new(x: visible.origin.x + (visible.size.width - width) / 2,
+            y: visible.origin.y + (visible.size.height - height) / 2),
+          size: LibObjC::NSSize.new(width: width, height: height))
+      end
+      @restore_frame = nil
+      animate_frame(frame)
+    end
+
+    private def animate_frame(frame : LibObjC::NSRect) : Nil
+      animator = ObjC.send(Pointer(Void), @handle, "animator")
+      LibObjC.msg_send_set_frame(animator, LibObjC.sel_registerName("setFrame:display:"), frame, ObjC::YES)
     end
 
     def maximized? : Bool
       ObjC.send(UInt8, @handle, "isZoomed") != 0
     end
 
-    # from the app bundle, see build.sh
+    # from the app bundle, see bin/radbas-view
     def icon=(png : Bytes)
     end
 
@@ -164,30 +139,11 @@ module RadbasView
       ObjC.send(Nil, @handle, "setFrameFromString:", ObjC.string(value))
     end
 
-    # Adds the methods to webview's delegate classes, which have no
-    # `windowShouldClose:` (close button, Cmd+W) and `applicationShouldTerminate:`
-    # (Cmd+Q, Dock "Quit"). Both cancel, `close_requested` quits on its own.
-    # Cancelling also cancels a logout or shutdown.
+    # The close button, Cmd+W, Cmd+Q and Dock "Quit" call `close_requested`
+    # instead of closing, see `WebView#on_close_request`. Quitting is
+    # cancelled, which also cancels a logout or shutdown.
     def hook_close
-      @@instance = self
-
-      should_close = ->(_self : Void*, _cmd : Void*, _sender : Void*) : UInt8 {
-        NativeWindow.instance.try &.close_requested
-        0_u8
-      }
-      should_terminate = ->(_self : Void*, _cmd : Void*, _sender : Void*) : UInt64 {
-        NativeWindow.instance.try &.close_requested
-        NS_TERMINATE_CANCEL
-      }
-      LibObjC.class_addMethod(ObjC.class("WebviewNSWindowDelegate"), LibObjC.sel_registerName("windowShouldClose:"),
-        should_close.pointer, "c@:@")
-      LibObjC.class_addMethod(ObjC.class("WebviewAppDelegate"), LibObjC.sel_registerName("applicationShouldTerminate:"),
-        should_terminate.pointer, "Q@:@")
-    end
-
-    # :nodoc:
-    def self.instance : NativeWindow?
-      @@instance
+      @view.on_close_request = -> { close_requested }
     end
 
     # Without a main menu Cmd+C / Cmd+V / Cmd+Q etc. do nothing: WKWebView gets
@@ -234,9 +190,9 @@ module RadbasView
 
     private def show_open_dialog(options : DialogOptions, multiple : Bool, directory : Bool) : Array(String)?
       panel = ObjC.send(Pointer(Void), ObjC.class("NSOpenPanel"), "openPanel")
-      ObjC.send(Nil, panel, "setCanChooseFiles:", directory ? NO : YES)
-      ObjC.send(Nil, panel, "setCanChooseDirectories:", directory ? YES : NO)
-      ObjC.send(Nil, panel, "setAllowsMultipleSelection:", multiple ? YES : NO)
+      ObjC.send(Nil, panel, "setCanChooseFiles:", directory ? ObjC::NO : ObjC::YES)
+      ObjC.send(Nil, panel, "setCanChooseDirectories:", directory ? ObjC::YES : ObjC::NO)
+      ObjC.send(Nil, panel, "setAllowsMultipleSelection:", multiple ? ObjC::YES : ObjC::NO)
       setup_panel(panel, options, save: false)
       return unless run_panel(panel)
 
@@ -256,7 +212,7 @@ module RadbasView
     end
 
     private def setup_panel(panel : Void*, options : DialogOptions, save : Bool)
-      ObjC.send(Nil, panel, "setCanCreateDirectories:", YES)
+      ObjC.send(Nil, panel, "setCanCreateDirectories:", ObjC::YES)
       # the title bar of panels is hidden since macOS 11, the message shows above the files
       options.title.try { |title| ObjC.send(Nil, panel, "setMessage:", ObjC.string(title)) }
 

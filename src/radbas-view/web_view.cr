@@ -193,8 +193,10 @@ end
 
 {% if flag?(:windows) %}
   require "./web_view/win32"
+{% elsif flag?(:darwin) %}
+  require "./web_view/cocoa"
 {% elsif flag?(:linux) %}
   require "./web_view/gtk"
 {% else %}
-  {% raise "radbas-view: no web view for this platform yet (macOS: phase 3 in NATIVE_WEBVIEW.md)" %}
+  {% raise "radbas-view: no web view for this platform" %}
 {% end %}

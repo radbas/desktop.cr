@@ -181,7 +181,7 @@ Shared code in `web_view.cr` (unit-tested without a window):
 - verify: spec; `ldd` of the built app shows no libstdc++; run `template/` through "Verification"; also run
   under X11 (`GDK_BACKEND=x11`) and Wayland
 
-### [ ] Phase 3: macOS (AppKit + WebKit) — on the Mac
+### [x] Phase 3: macOS (AppKit + WebKit) — on the Mac
 First move `LibObjC` / `ObjC` out of `native_window/cocoa.cr` into `native_window/cocoa_lib.cr` (like `gtk_lib.cr`,
 `win32_lib.cr`), required by both cocoa files. The shared part already has `load` / `load_url`, `serve`, `receive` and
 `loaded?` (see the class comment in `web_view.cr`); the backend implements `ORIGIN`, `navigate`, the scheme handler
@@ -391,3 +391,38 @@ is a macro for `&_dispatch_main_q`); link `framework: "WebKit"`.
   to post. Release builds ignore it, also with `debug: true`. Verified on Linux (scratch app: the call from the dev
   origin answered, a post from another origin ignored; template loads from `pnpm dev`). Windows: cross-compiles,
   not run yet.
+- 2026-11-24, macOS: launch the simple way: `WebView.new` sets the app delegate, the activation policy (plain binaries
+  only) and calls `[NSApp finishLaunching]`; `show` activates a plain binary. No "run until launched" and no
+  `applicationDidFinishLaunching:`. Plain binary and bundle (`open`) come to the front, the page has key focus
+  (`focus` in the smoke test's `env`) and the menu works with it.
+- 2026-11-24, macOS: `ObjC.send` calls objc_msgSend through a proc, which gets no C ABI struct lowering. NSSize and
+  NSPoint go as two Float64 (that matches the C ABI on arm64 and x86_64). Calls passing or returning an NSRect use
+  typed lib funs that are linker aliases of objc_msgSend (`-Wl,-alias,_objc_msgSend,_radbas_objc_msgSend_...` in
+  `cocoa_lib.cr`), because Crystal allows one declaration per C symbol. On x86_64 the rect getter aliases
+  `objc_msgSend_stret`. x86_64 cross-compiles but hasn't been linked or run.
+- 2026-11-24, macOS: the delegate classes (`RadbasAppDelegate`, `RadbasWindowDelegate`) live in `web_view/cocoa.cr`;
+  `NativeWindow#hook_close` sets `WebView#on_close_request`. `applicationShouldTerminate:` always answers
+  `NSTerminateCancel` and quits through `terminate` (otherwise AppKit calls `exit()` before the teardown); this also
+  cancels a logout, as before. `WKScriptMessageHandler` isn't registered with the runtime (`objc_getProtocol` returns
+  nil), so protocols are only added when they exist; WebKit doesn't check.
+- 2026-11-24, macOS: `frameless!` keeps the content size, so the page keeps the size `size=` gave it and the window
+  loses the title bar's height (like Windows). `size=` centers the hidden window, `placement=` then moves it.
+- 2026-11-24, macOS: `state_dir` is unused: WKWebView keeps its data (localStorage, caches) in
+  `~/Library/WebKit/<bundle id or binary name>`.
+- 2026-11-24, macOS: wake is `dispatch_async_f` on the main queue as planned. A dialog from a deferred handler runs
+  inside a main-queue block, so blocks dispatched meanwhile (async replies, `publish`) wait until it closes, the same
+  as with the shard (README says so). If that matters later: a run loop source or `performSelectorOnMainThread:` in
+  the common modes would deliver during modal loops.
+- 2026-11-24, macOS: verified on arm64 (macOS 26.7, Crystal 1.22.3): specs, ameba, the smoke test in debug and
+  release (origin `radbas://app`, secure, localStorage, `Error: boom`), the smoke test from `RADBAS_VIEW_DEV_URL`
+  (`http://localhost`), the template from `pnpm dev`, as a plain binary and as a release bundle: first run 1100x720
+  and centered, the placement round trip, a quit Apple Event (the Dock "Quit" path) saves the placement and exits 0,
+  no libc++ linked. Not verified yet (needs someone at the keyboard): close button, Cmd+W, Cmd+Q, drag, maximize,
+  dialogs, inspector docking, no white flash; x86_64.
+- 2026-11-24, macOS: `maximize` / `restore` don't use `zoom:`. Its animation is a blocking loop in which the web
+  content process can't deliver frames, so the page got one `resize` at the end and the window grew around the old
+  frame (from any context, not only inside a sync handler). They animate `setFrame:display:` through the window's
+  `animator` instead (the page gets a `resize` every frame, measured 15 per animation) and remember the frame before
+  maximizing; without one (started maximized) `restore` goes to 3/4 of the screen, centered. AppKit's own zoom
+  (Option + green button, double click on a native title bar) is redirected there through
+  `windowShouldZoom:toFrame:` → `WebView#on_zoom`, so both ways agree on the frame to go back to.

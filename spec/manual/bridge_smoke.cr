@@ -52,7 +52,8 @@ APP_JS = <<-JS
     setTimeout(() => { throw new Error('boom'); });
   });
   // differs per platform and backend, printed but not checked
-  out.env = { url: location.href, origin: location.origin, secure: window.isSecureContext, storage, uncaught };
+  out.env = { url: location.href, origin: location.origin, secure: window.isSecureContext, storage, uncaught,
+    focus: document.hasFocus() };
   await __call('done', out);
   JS
 

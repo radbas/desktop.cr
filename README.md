@@ -1,12 +1,13 @@
 # radbas View
 
 Desktop apps with a web page as UI and Crystal behind it, in the platform's own web view: WebKitGTK on Linux,
-WebView2 on Windows, WKWebView on macOS (not yet on this branch, see `NATIVE_WEBVIEW.md`). No C or C++ library in
-between, the shard talks to them directly. Needs Crystal >= 1.22.
+WebView2 on Windows, WKWebView on macOS. No C or C++ library in between, the shard talks to them directly. Needs
+Crystal >= 1.22.
 
 System requirements of a built app:
 
 - Linux: GTK 3 and WebKitGTK 4.1 (`webkit2gtk-4.1`)
+- macOS: macOS 11 or later (WKWebView is part of the system)
 - Windows: Windows 10 1703 or later and the Microsoft Edge WebView2 Runtime (preinstalled on Windows 11)
 
 This repo has three parts:
