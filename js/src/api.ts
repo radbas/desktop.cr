@@ -11,6 +11,13 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 /** what `call()` sends as raw bytes: a `Bytes` payload in Crystal (for a `Blob`, pass `await blob.arrayBuffer()`) */
 export type Binary = ArrayBuffer | ArrayBufferView;
 
+export type CallOptions<M = unknown> = {
+  /** gets what the handler sends with `call.emit`, in order and before the result */
+  onMessage?: (data: M) => void;
+  /** aborting rejects the call with `signal.reason`; the handler sees `call.cancelled?` */
+  signal?: AbortSignal;
+};
+
 /**
  * Calls a handler registered with `App#handle` (or `Api#handle`).
  * Rejects with `ApiError` when the handler fails.
@@ -20,12 +27,20 @@ export type Binary = ArrayBuffer | ArrayBufferView;
  * an `ArrayBuffer`. Large and binary calls go over `fetch`, without base64,
  * except on the dev server.
  */
-export const call = async <R = unknown>(action: string, payload?: unknown): Promise<R> => {
+export const call = async <R = unknown, M = unknown>(
+  action: string,
+  payload?: unknown,
+  options: CallOptions<M> = {},
+): Promise<R> => {
   let result: unknown;
   try {
-    result = await __call(action, payload);
+    result = await __call(action, payload, options as CallOptions);
   }
   catch (err) {
+    // an abort keeps its reason (an `AbortError` by default)
+    if (options.signal?.aborted && err === options.signal.reason) {
+      throw err;
+    }
     throw new ApiError(String(err));
   }
   if (isObject(result) && result.error === true) {

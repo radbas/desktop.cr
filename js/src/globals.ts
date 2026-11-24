@@ -1,9 +1,10 @@
 /* eslint-disable vars-on-top -- `declare var` puts these on `window` */
+import type { CallOptions } from './api.ts';
 
 declare global {
   // set by the Crystal side (`WebView`), use `call()` instead
   // (a `var` so the dev bridge can stand in for it in the browser)
-  var __call: (action: string, payload?: unknown) => Promise<unknown>;
+  var __call: (action: string, payload?: unknown, options?: CallOptions) => Promise<unknown>;
 
   // set by the Crystal side (`WebView`): true if large and binary calls go
   // over `fetch` (the embedded page), false if every call is posted (a page
