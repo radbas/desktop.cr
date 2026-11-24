@@ -10,9 +10,15 @@
   font-size: var(--text-sm);
 }
 
-/* room for the traffic lights */
+/* room for the traffic lights, mirrored on the right so the title is
+   centered on the window like a native macOS title */
 .macos {
   padding-left: 78px;
+  padding-right: 78px;
+}
+
+.macos .title {
+  justify-content: center;
 }
 
 .title {

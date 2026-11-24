@@ -46,9 +46,9 @@ into `WebView` (2026-11-24, see the log). macOS was checked again after that; Li
   - [ ] arm64
 - **macOS** (arm64 checked by script: specs, smoke test, dev URL, bundle and plain binary, quit Apple Event saves
   the placement):
-  - [ ] close button, Cmd+W, Cmd+Q by hand
-  - [ ] drag, maximize / restore (button, Option + green button, double click on the title bar)
-  - [ ] dialogs, inspector docking, no white flash
+  - [x] close button, Cmd+W, Cmd+Q by hand
+  - [x] drag, maximize / restore (button, Option + green button, double click on the title bar)
+  - [x] dialogs, inspector docking, no white flash
   - [ ] x86_64 (only cross-compiled, uses the `objc_msgSend_stret` alias)
 - **Linux** (last run before the close request / background / zoom move):
   - [ ] smoke test, template: close button and Alt+F4 (`delete-event` is now connected by `WebView`),
