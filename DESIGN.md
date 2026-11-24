@@ -49,7 +49,7 @@ One exception stays on purpose. On Linux, the rounded corners of a frameless win
 | event loop             | `g_main_loop_run`                         | `[NSApp run]`                                  | `GetMessageW` loop                              |
 | page origin            | `radbas://app/` (custom scheme)           | `radbas://app/` (`WKURLSchemeHandler`)         | `https://radbas.localhost/` (`WebResourceRequested`) |
 | page posts with        | `webkit.messageHandlers.radbas`           | `webkit.messageHandlers.radbas`                | `chrome.webview.postMessage`                    |
-| large and binary calls | `fetch` to the scheme (WebKitGTK ≥ 2.40)  | `fetch` to the scheme                          | shared buffers (`ICoreWebView2_17`), else `fetch` |
+| large and binary calls | `fetch` to the scheme                     | `fetch` to the scheme                          | shared buffers (`ICoreWebView2_17`), else `fetch` |
 | `wake` (any thread)    | `g_idle_add_full`                         | `CFRunLoopSource` in the common modes          | `WM_APP` to a message-only window               |
 | OS close event         | `delete-event`                            | `windowShouldClose:`, `applicationShouldTerminate:` | `WM_CLOSE`                                 |
 | profile                | WebKit's default, under `$XDG_DATA_HOME` / `$XDG_CACHE_HOME` | `~/Library/WebKit/<bundle id or binary>` | `<state dir>\WebView2`                      |
@@ -147,8 +147,8 @@ small call took 63 µs posted and 110 µs fetched; 6.5 MB of JSON took 84 / 45 m
 bytes took 87 / 2 ms up and 36 / 2 ms down (posted as base64). A posted call whose result is binary or large gets a
 number back. The result waits in `Api::Stash` until the page fetches it with `__result` (one more round trip), and
 is dropped after a minute if the page never does. On Windows, one `ExecuteScript` with 6.5 MB of JSON took 320 ms,
-which is why large JSON results go this way too. Pages from elsewhere (`RADBAS_VIEW_DEV_URL`) and WebKitGTK before
-2.40 (no request bodies) post everything, bytes as base64. On Windows a dev URL page still uses shared buffers. There are no `Blob`
+which is why large JSON results go this way too. Pages from elsewhere (`RADBAS_VIEW_DEV_URL`) post
+everything, bytes as base64. On Windows a dev URL page still uses shared buffers. There are no `Blob`
 payloads: WKWebView drops `Blob` bodies of custom scheme requests, so the page passes `await blob.arrayBuffer()`.
 
 Replies to posted calls, `publish` and `Call#emit` go through one `Api::Outbox`. They go out as one `eval` per
@@ -190,8 +190,8 @@ Crystal's own parse / generate of the 6.5 MB `Array(Row)` is about 90 / 55 ms of
 - Responses on the `radbas:` scheme carry `Content-Type` as a header field too.
   `webkit_uri_scheme_response_set_content_type` only sets the MIME type, and `fetch` sees the header fields alone,
   so without it the bridge read every result as JSON.
-- `webkit_uri_scheme_request_get_http_body` is looked up with `dlsym`, because it's from 2.40. Without it, calls are
-  posted.
+- WebKitGTK 2.40 is the minimum: `webkit_web_view_evaluate_javascript` and
+  `webkit_uri_scheme_request_get_http_body` are from 2.40, and both are linked directly.
 - WebKit 2.42 and later shows a blank page with its DMA-BUF renderer on X11 with the NVIDIA driver. The workaround
   checks only the GDK display type (`GdkX11Display`) and `/sys/module/nvidia`, not upstream's environment
   heuristics (`WAYLAND_DISPLAY`, `XDG_SESSION_TYPE`, ...). What matters is the backend GDK actually uses, which also

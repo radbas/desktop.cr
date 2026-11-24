@@ -6,7 +6,7 @@ Crystal >= 1.22.
 
 System requirements of a built app:
 
-- Linux: GTK 3 and WebKitGTK 4.1 (`webkit2gtk-4.1`); before WebKitGTK 2.40 every call is posted (bytes as base64)
+- Linux: GTK 3 and WebKitGTK 4.1 (`webkit2gtk-4.1`) 2.40 or later
 - macOS: macOS 11 or later (WKWebView is part of the system)
 - Windows: Windows 10 1703 or later and the Microsoft Edge WebView2 Runtime (preinstalled on Windows 11)
 

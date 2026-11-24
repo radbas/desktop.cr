@@ -1,7 +1,7 @@
 require "./gtk"
 
 module RadbasView
-  # WebKitGTK (webkit2gtk-4.1) and its JavaScriptCore
+  # WebKitGTK (webkit2gtk-4.1, 2.40 or later) and its JavaScriptCore
   @[Link(pkg_config: "webkit2gtk-4.1")]
   lib LibWebKit
     alias Gboolean = LibC::Int
@@ -42,8 +42,8 @@ module RadbasView
     fun webkit_uri_scheme_request_get_path(request : Void*) : LibC::Char*
     fun webkit_uri_scheme_request_get_http_method(request : Void*) : LibC::Char*
     fun webkit_uri_scheme_request_get_http_headers(request : Void*) : Void*
-    # `webkit_uri_scheme_request_get_http_body` (GInputStream*, transfer full)
-    # is from 2.40, `WebView` looks it up at runtime
+    # GInputStream*, transfer full
+    fun webkit_uri_scheme_request_get_http_body(request : Void*) : Void*
     fun webkit_uri_scheme_request_finish_with_response(request : Void*, response : Void*)
     fun webkit_uri_scheme_response_new(stream : Void*, length : Int64) : Void*
     fun webkit_uri_scheme_response_set_status(response : Void*, status : UInt32, reason : LibC::Char*)

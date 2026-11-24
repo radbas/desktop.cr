@@ -12,7 +12,6 @@ module RadbasView
     @manager : Void*
     @loop : Void*
     @destroy_handler : LibC::ULong = 0
-    @body_getter : Proc(Void*, Void*)?
     @delete_handler : LibC::ULong = 0
 
     def initialize(title : String, debug : Bool, state_dir : Path)
@@ -67,8 +66,7 @@ module RadbasView
       LibWebKit.webkit_security_manager_register_uri_scheme_as_secure(security, SCHEME)
       LibWebKit.webkit_security_manager_register_uri_scheme_as_cors_enabled(security, SCHEME)
 
-      @body_getter = WebView.request_body_getter
-      add_init_script(WebView.bridge(POST, (ORIGIN if @body_getter)))
+      add_init_script(WebView.bridge(POST, ORIGIN))
     end
 
     # WebKit >= 2.42 shows a blank page with its DMA-BUF renderer on X11
@@ -130,13 +128,6 @@ module RadbasView
       LibWebKit.webkit_web_view_load_uri(@browser, url)
     end
 
-    # `webkit_uri_scheme_request_get_http_body`, WebKitGTK 2.40+; without it
-    # calls are posted
-    protected def self.request_body_getter : Proc(Void*, Void*)?
-      symbol = LibC.dlsym(LibC::RTLD_DEFAULT, "webkit_uri_scheme_request_get_http_body")
-      Proc(Void*, Void*).new(symbol, Pointer(Void).null) unless symbol.null?
-    end
-
     # a `radbas:` request: answered right away, or kept (referenced) until
     # `complete` if it's a call. Nothing may raise into C.
     protected def respond(request : Void*) : Nil
@@ -156,8 +147,7 @@ module RadbasView
     end
 
     private def request_body(request : Void*) : Bytes
-      getter = @body_getter || return Bytes.empty
-      stream = getter.call(request)
+      stream = LibWebKit.webkit_uri_scheme_request_get_http_body(request)
       return Bytes.empty if stream.null?
       io = IO::Memory.new
       buffer = Bytes.new(64 * 1024)
