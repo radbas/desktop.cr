@@ -324,28 +324,36 @@ module RadbasView
     end
 
     private def process(posted : Posted) : Nil
-      call = start(posted.id)
-      case @router.mode(posted.action)
-      in .sync?
-        # outside the web view's callback: a handler may run a modal loop
-        # (dialogs, moving the window), which isn't safe in there. Called on
-        # the UI thread, like `close`, so the view still exists.
-        @view.dispatch do
-          next if @outbox.closed?
-          reply(posted, run(posted.action, posted.body, call))
-          # already on the UI thread, no need to wait for the scheduled flush
-          flush
-        end
-      in .async?
-        workers.spawn { reply(posted, run(posted.action, posted.body, call)) }
+      schedule(posted.action, posted.body, start(posted.id)) do |reply, sync|
+        reply(posted, reply)
+        # already on the UI thread, no need to wait for the scheduled flush
+        flush if sync
       end
     end
 
-    # A `Call` for page id *id*, its messages go to the outbox.
-    private def start(id : Int64) : Call
-      call = Call.new(id, ->(json : String) { send(Api.channel_script(id, json)) })
+    # A `Call` for page id *id*, its messages go to the outbox. *gone*: see
+    # `Call.new`.
+    private def start(id : Int64, gone : Proc(Bool)? = nil) : Call
+      call = Call.new(id, ->(json : String) { send(Api.channel_script(id, json)) }, gone)
       @calls_lock.synchronize { @calls[id] = call }
       call
+    end
+
+    # Runs the handler of *action* where its mode says, then *deliver* with
+    # its reply on the same thread, and whether that's the UI thread (sync).
+    # A sync handler runs from the UI queue, outside the web view's callback:
+    # it may run a modal loop (dialogs, moving the window), which isn't safe
+    # in there. It doesn't run once `close` was called, the view may be gone.
+    private def schedule(action : String, body : Body, call : Call, &deliver : ApiRouter::Reply, Bool ->) : Nil
+      case @router.mode(action)
+      in .sync?
+        @view.dispatch do
+          next if @outbox.closed?
+          deliver.call(run(action, body, call), true)
+        end
+      in .async?
+        workers.spawn { deliver.call(run(action, body, call), false) }
+      end
     end
 
     # Runs the handler of *action* for *call*, unless the page gave up on it
@@ -364,21 +372,14 @@ module RadbasView
       return if @outbox.closed?
       return fetch_result(request) if request.action == WebView::RESULT_ACTION
       mark = @outbox.mark
-      call = start(request.id)
-      case @router.mode(request.action)
-      in .sync?
-        @view.dispatch do
-          next if @outbox.closed?
-          call.cancel if request.cancelled?
-          reply = run(request.action, request.body, call)
-          # what the handler published goes out first
-          flush
-          @view.finish(request, Api.response(reply, @outbox.since(mark)))
-        end
-      in .async?
-        workers.spawn do
-          call.cancel if request.cancelled?
-          response = Api.response(run(request.action, request.body, call), @outbox.since(mark))
+      call = start(request.id, -> { request.cancelled? })
+      schedule(request.action, request.body, call) do |reply, sync|
+        # what the handler published goes out first
+        flush if sync
+        response = Api.response(reply, @outbox.since(mark))
+        if sync
+          @view.finish(request, response)
+        else
           @view.dispatch { @view.finish(request, response) unless @outbox.closed? }
         end
       end

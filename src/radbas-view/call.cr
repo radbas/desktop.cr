@@ -22,8 +22,10 @@ module RadbasView
     @cancelled = Atomic(Bool).new(false)
     @done = Atomic(Bool).new(false)
 
-    # *send* gets each message as JSON text
-    def initialize(@id : Int64, @send : Proc(String, Nil)? = nil)
+    # *send* gets each message as JSON text. *gone*: whether the page gave
+    # up on it some other way (the request it came with was stopped), asked
+    # by `cancelled?` from any thread.
+    def initialize(@id : Int64, @send : Proc(String, Nil)? = nil, @gone : Proc(Bool)? = nil)
     end
 
     # Sends *data* (`to_json`) to the call's `onMessage` in the page. Messages
@@ -38,7 +40,7 @@ module RadbasView
     # away. The page doesn't wait for the result any more, the handler may
     # stop early. Safe from any thread.
     def cancelled? : Bool
-      @cancelled.get
+      @cancelled.get || @gone.try(&.call) || false
     end
 
     protected def cancel : Nil

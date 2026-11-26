@@ -86,3 +86,13 @@ describe Call do
     sent.should eq([%("a")])
   end
 end
+
+describe Call do
+  it "is cancelled once the request it came with is gone" do
+    gone = false
+    call = Call.new(1, nil, -> { gone })
+    call.cancelled?.should be_false
+    gone = true
+    call.cancelled?.should be_true
+  end
+end
