@@ -402,7 +402,7 @@ frame at the old size and fills the rest with this color, and it fills the windo
 ## Working on the framework
 
 `template/` is also the test app. Its shard depends on the repo via `path: ..`, and its page is in the pnpm
-workspace at the root together with `js/` (`"@radbas/view": "workspace:^"`). Changes to `src/` or `js/src/`
+workspace at the root together with `js/` (`"@radbas/view": "workspace:^"`). Changes to `src/` or `js/`
 show up there without publishing anything.
 
 ```sh
@@ -411,6 +411,8 @@ shards install              # root: ameba for the specs and linting
 crystal spec                # shard specs
 shards build ameba && bin/ameba
 pnpm typecheck && pnpm lint # both packages
+pnpm test                   # js/: the Vite plugin and the bridge script (js/inject/bridge.js)
+crystal run spec/manual/bridge_smoke.cr   # needs a display: the bridge in a real window
 
 cd template
 shards install
