@@ -2,8 +2,6 @@ module RadbasView
   # Requests to `ORIGIN` on WebView2 (`WebResourceRequested`): the page's
   # files and the calls made with `fetch`, see `WebView#answer`.
   class WebView
-    private REASONS = {200 => "OK", 404 => "Not Found", 500 => "Internal Server Error"}
-
     # ICoreWebView2Deferral* of the calls `answer` deferred, by their event
     # args (referenced until `complete`)
     @deferrals = {} of Void* => Void*
@@ -57,20 +55,16 @@ module RadbasView
       stream = Pointer(Void).null
       Com.call(Int32, request, WebView2::REQUEST_GET_CONTENT, pointerof(stream))
       return Bytes.empty if stream.null?
-      io = IO::Memory.new
-      buffer = Bytes.new(64 * 1024)
       begin
-        loop do
+        WebView.read_body do |buffer|
           count = 0_u32
           result = Com.call(Int32, stream, WebView2::STREAM_READ, buffer.to_unsafe.as(Void*), buffer.size.to_u32, pointerof(count))
           Com.check(result, "read a request body")
-          break if count == 0
-          io.write(buffer[0, count])
+          count
         end
       ensure
         Com.release(stream)
       end
-      io.to_slice
     end
 
     # Answers a call `answer` or `take_call` deferred; without a *resource*
@@ -93,11 +87,8 @@ module RadbasView
       stream = Shlwapi.SHCreateMemStream(body.to_unsafe, body.size.to_u32)
       raise "can't create a stream for the response" if stream.null?
       begin
-        reason = (REASONS[resource.status]? || "Error").to_utf16
-        # no-store: a new build must not get the old files from the cache
-        fields = "Content-Type: #{resource.type}\r\nCache-Control: no-store"
-        resource.headers.try &.each { |name, value| fields += "\r\n#{name}: #{value}" }
-        headers = fields.to_utf16
+        reason = resource.reason.to_utf16
+        headers = resource.header_fields.join("\r\n") { |name, value| "#{name}: #{value}" }.to_utf16
         response = Pointer(Void).null
         Com.check(Com.call(Int32, @environment, WebView2::ENVIRONMENT_CREATE_WEB_RESOURCE_RESPONSE,
           stream, resource.status, reason.to_unsafe, headers.to_unsafe, pointerof(response)), "create a response")

@@ -1,3 +1,4 @@
+require "http/status"
 require "log"
 require "mime"
 require "uri"
@@ -65,6 +66,9 @@ module RadbasView
 
     # From this size on (JSON text), the embedded page calls with `fetch`.
     LARGE_CALL = 64 * 1024
+
+    # `read_body` reads a request body in chunks of this size.
+    private BODY_CHUNK = 64 * 1024
 
     # The page fetches a binary result of a posted call with this action,
     # the payload is the number it got in the reply.
@@ -188,6 +192,33 @@ module RadbasView
       def self.text(status : Int32, message : String) : Resource
         new(status, "text/plain", message.to_slice)
       end
+
+      # The header fields every response carries, then `headers`:
+      # `Content-Type` (`fetch` sees only these) and no caching (a new build
+      # must not get the old files from the cache).
+      def header_fields : Hash(String, String)
+        fields = {"Content-Type" => type, "Cache-Control" => "no-store"}
+        headers.try { |extra| fields.merge!(extra) }
+        fields
+      end
+
+      # the status line's reason phrase
+      def reason : String
+        HTTP::Status.new(status).description || "Error"
+      end
+    end
+
+    # A request body as one slice, read in chunks: the block fills the
+    # buffer it gets and returns how much it put there, 0 at the end.
+    protected def self.read_body(& : Bytes -> Int) : Bytes
+      io = IO::Memory.new
+      buffer = Bytes.new(BODY_CHUNK)
+      loop do
+        count = yield buffer
+        break if count <= 0
+        io.write(buffer[0, count])
+      end
+      io.to_slice
     end
 
     # Called instead of closing on the close button, Alt+F4, Cmd+W, Cmd+Q and

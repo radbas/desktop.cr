@@ -149,10 +149,8 @@ module RadbasView
     private def request_body(request : Void*) : Bytes
       stream = LibWebKit.webkit_uri_scheme_request_get_http_body(request)
       return Bytes.empty if stream.null?
-      io = IO::Memory.new
-      buffer = Bytes.new(64 * 1024)
       begin
-        loop do
+        WebView.read_body do |buffer|
           count = LibC::SizeT.new(0)
           error = Pointer(LibGtk::GError).null
           ok = LibGtk.g_input_stream_read_all(stream, buffer.to_unsafe, LibC::SizeT.new(buffer.size), pointerof(count), nil, pointerof(error))
@@ -161,13 +159,11 @@ module RadbasView
             LibGtk.g_error_free(error) unless error.null?
             raise Error.new("can't read a request body: #{message}")
           end
-          break if count == 0
-          io.write(buffer[0, count])
+          count
         end
       ensure
         LibGtk.g_object_unref(stream)
       end
-      io.to_slice
     end
 
     private def complete(request : Void*, resource : Resource?) : Nil
@@ -182,8 +178,7 @@ module RadbasView
       # the content type above is only the response's MIME type: `fetch`
       # sees the header fields alone, and the bridge reads `Content-Type`
       headers = LibSoup.soup_message_headers_new(LibSoup::MESSAGE_HEADERS_RESPONSE)
-      LibSoup.soup_message_headers_append(headers, "Content-Type", resource.type)
-      resource.headers.try &.each { |name, value| LibSoup.soup_message_headers_append(headers, name, value) }
+      resource.header_fields.each { |name, value| LibSoup.soup_message_headers_append(headers, name, value) }
       LibWebKit.webkit_uri_scheme_response_set_http_headers(response, headers)
       LibWebKit.webkit_uri_scheme_request_finish_with_response(request, response)
       LibGtk.g_object_unref(response)

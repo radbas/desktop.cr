@@ -238,32 +238,22 @@ module RadbasView
       end
       stream = ObjC.send(Pointer(Void), request, "HTTPBodyStream")
       return Bytes.empty if stream.null?
-      io = IO::Memory.new
-      buffer = Bytes.new(64 * 1024)
       ObjC.send(Nil, stream, "open")
       begin
-        loop do
-          count = ObjC.send(Int64, stream, "read:maxLength:", buffer.to_unsafe, buffer.size.to_u64)
-          break if count <= 0
-          io.write(buffer[0, count])
+        WebView.read_body do |buffer|
+          ObjC.send(Int64, stream, "read:maxLength:", buffer.to_unsafe, buffer.size.to_u64)
         end
       ensure
         ObjC.send(Nil, stream, "close")
       end
-      io.to_slice
     end
 
     private def send_response(task : Void*, resource : Resource) : Nil
       url = ObjC.send(Pointer(Void), ObjC.send(Pointer(Void), task, "request"), "URL")
       body = resource.body
       headers = ObjC.send(Pointer(Void), ObjC.class("NSMutableDictionary"), "dictionary")
-      fields = {
-        "Content-Type"   => resource.type,
-        "Content-Length" => body.size.to_s,
-        # a new build must not get the old files from the cache
-        "Cache-Control" => "no-store",
-      }
-      resource.headers.try { |extra| fields.merge!(extra) }
+      fields = resource.header_fields
+      fields["Content-Length"] = body.size.to_s
       fields.each do |name, value|
         ObjC.send(Nil, headers, "setObject:forKey:", ObjC.string(value), ObjC.string(name))
       end

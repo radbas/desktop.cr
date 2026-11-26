@@ -175,3 +175,29 @@ describe "WebView.origin" do
     "http://localhost:51730/".starts_with?(WebView.origin("http://localhost:5173")).should be_false
   end
 end
+
+describe WebView::Resource do
+  it "carries its type and no caching, then its own headers" do
+    resource = WebView::Resource.new(200, "application/json", Bytes.empty, {"X-Radbas-Batch" => "2"})
+    resource.header_fields.should eq({"Content-Type" => "application/json", "Cache-Control" => "no-store", "X-Radbas-Batch" => "2"})
+  end
+
+  it "has the reason phrase of its status" do
+    WebView::Resource.text(405, "").reason.should eq("Method Not Allowed")
+    WebView::Resource.text(599, "").reason.should eq("Error")
+  end
+end
+
+describe "WebView.read_body" do
+  it "joins the chunks until the block gives 0" do
+    counts = [] of Int32
+    body = WebView.read_body do |buffer|
+      count = {buffer.size, buffer.size, 2, 0}[counts.size]
+      buffer[0, count].fill(counts.size.to_u8)
+      counts << count
+      count
+    end
+    body.size.should eq(counts[0] * 2 + 2)
+    {body[0], body[counts[0]], body[-1]}.should eq({0_u8, 1_u8, 2_u8})
+  end
+end
