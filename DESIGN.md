@@ -196,6 +196,18 @@ different machines, so compare within a column:
 
 Crystal's own parse / generate of the 6.5 MB `Array(Row)` is about 90 / 55 ms of the JSON times on Windows and Linux.
 
+## Not in it, on purpose
+
+These are left out until an app needs them, not forgotten. Each is a feature of its own with platform code on all
+three sides, and the first apps don't need it:
+
+- More than one window. `App` has one `WebView` and one `NativeWindow`; the web view's custom scheme and
+  `WebView.instance` on macOS assume one per process.
+- Tray icons, notifications, a single instance (a second start focusing the first), file associations and
+  "open with", deep links.
+- Installers and signing: a WebView2 Runtime bootstrapper, macOS notarization, AppImage / Flatpak. `bin/radbas-view
+  build` stops at the binary (and the ad-hoc signed bundle on macOS).
+
 ## Linux
 
 - Responses on the `radbas:` scheme carry `Content-Type` as a header field too.
