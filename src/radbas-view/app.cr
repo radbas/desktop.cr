@@ -137,75 +137,96 @@ module RadbasView
     # *started*: when `run` was called, for the startup times in the debug log
     private def open_window(started : Time::Instant) : Nil
       NativeWindow.app_id = @info.id
-
-      # everything up to `show` configures the hidden window, so its first
-      # frame is already right
       view = WebView.new(@info.name, @debug, state_dir)
       Log.debug { "web view created after #{elapsed_ms(started)} ms" }
       api = nil
       begin
-        view.min_size = @min_size
-        view.size = @size
-        view.disable_zoom
-        window = NativeWindow.new(view)
-        window.background = @color
-        # after `size=`: Windows and macOS shrink the hidden window by the title bar, so the page keeps its size
-        window.frameless! if @frameless
-        @icon.try { |icon| window.icon = icon }
-        window.install_menu(@info.name)
-
-        placement = state_dir / "window"
-        window.restore_placement(placement)
-
-        # also for the close button, Alt+F4, Cmd+Q: the placement has to be
-        # saved while the window still exists
-        quitting = false
-        quit = -> do
-          # the teardown closes the window once more
-          unless quitting
-            quitting = true
-            window.save_placement(placement)
-            view.terminate
-          end
-        end
+        window = configure(view)
+        quit = quitter(view, window)
         view.on_close_request = quit
-        view.on_crash = ->(detail : String) do
-          Log.fatal { "the page stopped: #{detail}, quitting" }
-          NativeWindow.alert("#{@info.name} stopped", "The page stopped unexpectedly (#{detail}), the app will close.\n\n" \
-                                                      "Log: #{state_dir / "app.log"}")
-          quit.call
-        end
+        view.on_crash = ->(detail : String) { crashed(detail, quit) }
 
         api = Api.new(view, @workers)
-        # sync: they run on the UI thread, required for anything touching the window
-        WindowHandler.new(window, quit).register(api)
-        ShellHandler.new(window).register(api)
-        LogHandler.new.register(api)
-        DialogHandler.new(window).register(api)
+        register_builtins(api, window, quit)
         @routes.each(&.call(api))
         @start_hooks.each(&.call(api, window))
 
-        # `__debug` lets the page keep its dev tools shortcuts, `__radbasView`
-        # lets `@radbas/view` warn about a version mismatch
-        view.add_init_script("window.__debug = #{@debug}; window.__radbasView = #{VERSION.to_json};")
-        if url = dev_url
-          Log.info { "loading the page from #{url} (#{DEV_URL})" }
-          view.load_url(url)
-        else
-          view.load(@page.files)
-        end
-        Log.debug { "page loading after #{elapsed_ms(started)} ms" }
-        view.show_when_ready(SHOW_TIMEOUT) do |ready|
-          if ready
-            Log.debug { "window shown after #{elapsed_ms(started)} ms, the page has loaded" }
-          else
-            Log.warn { "the page hasn't loaded after #{SHOW_TIMEOUT.total_seconds} s, showing the window anyway" }
-          end
-        end
+        load_page(view, started)
         view.run
       ensure
         api.try &.close
         view.destroy
+      end
+    end
+
+    # Everything up to `show` configures the hidden window, so its first
+    # frame is already right.
+    private def configure(view : WebView) : NativeWindow
+      view.min_size = @min_size
+      view.size = @size
+      view.disable_zoom
+      window = NativeWindow.new(view)
+      window.background = @color
+      # after `size=`: Windows and macOS shrink the hidden window by the title bar, so the page keeps its size
+      window.frameless! if @frameless
+      @icon.try { |icon| window.icon = icon }
+      window.install_menu(@info.name)
+      window.restore_placement(placement_file)
+      window
+    end
+
+    private def placement_file : Path
+      state_dir / "window"
+    end
+
+    # The one way to quit, for the close button, Alt+F4, Cmd+Q, `win.close()`
+    # and a crash alike: the placement has to be saved while the window still
+    # exists.
+    private def quitter(view : WebView, window : NativeWindow) : Proc(Nil)
+      quitting = false
+      -> do
+        # the teardown closes the window once more
+        unless quitting
+          quitting = true
+          window.save_placement(placement_file)
+          view.terminate
+        end
+      end
+    end
+
+    # see `WebView#on_crash`
+    private def crashed(detail : String, quit : Proc(Nil)) : Nil
+      Log.fatal { "the page stopped: #{detail}, quitting" }
+      NativeWindow.alert("#{@info.name} stopped", "The page stopped unexpectedly (#{detail}), the app will close.\n\n" \
+                                                  "Log: #{state_dir / "app.log"}")
+      quit.call
+    end
+
+    # sync: they run on the UI thread, required for anything touching the window
+    private def register_builtins(api : Api, window : NativeWindow, quit : Proc(Nil)) : Nil
+      WindowHandler.new(window, quit).register(api)
+      ShellHandler.new(window).register(api)
+      LogHandler.new.register(api)
+      DialogHandler.new(window).register(api)
+    end
+
+    private def load_page(view : WebView, started : Time::Instant) : Nil
+      # `__debug` lets the page keep its dev tools shortcuts, `__radbasView`
+      # lets `@radbas/view` warn about a version mismatch
+      view.add_init_script("window.__debug = #{@debug}; window.__radbasView = #{VERSION.to_json};")
+      if url = dev_url
+        Log.info { "loading the page from #{url} (#{DEV_URL})" }
+        view.load_url(url)
+      else
+        view.load(@page.files)
+      end
+      Log.debug { "page loading after #{elapsed_ms(started)} ms" }
+      view.show_when_ready(SHOW_TIMEOUT) do |ready|
+        if ready
+          Log.debug { "window shown after #{elapsed_ms(started)} ms, the page has loaded" }
+        else
+          Log.warn { "the page hasn't loaded after #{SHOW_TIMEOUT.total_seconds} s, showing the window anyway" }
+        end
       end
     end
 
