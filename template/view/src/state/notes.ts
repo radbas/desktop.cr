@@ -1,6 +1,6 @@
 import type { DirEntry } from '../lib/fs';
 import { batch, computed, signal } from '@preact/signals-core';
-import { dialog } from '@radbas/view';
+import { dialog, win } from '@radbas/view';
 import { basename, joinPath, listDir, readFile, writeFile } from '../lib/fs';
 
 // The open note and folder, shared by the title bar, the panels and the status
@@ -199,6 +199,12 @@ export const save = async (): Promise<boolean> => {
   });
   return saved;
 };
+
+/**
+ * Quits, after the user decided about the unsaved changes: the title bar's
+ * close button, and the OS's (Alt+F4, Cmd+Q, ...) through `onCloseRequest`
+ */
+export const quit = () => guard(async () => void await win.close());
 
 /** answers the unsaved changes banner, saving can still fail or be cancelled */
 export const resolvePending = async (choice: 'save' | 'discard' | 'cancel') => {

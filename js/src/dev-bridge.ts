@@ -26,6 +26,8 @@ const handlers: Record<string, (payload: unknown) => unknown> = {
   },
   // the browser console has it already
   'log': () => null,
+  // there's no close request without the app
+  'window/close_seen': () => null,
   // browsers don't give out paths, behave as if cancelled
   'dialog/open': () => {
     console.warn('[dev-bridge] native file dialogs need the app, returning null');

@@ -5,6 +5,7 @@ require "./api_error"
 require "./app_dirs"
 require "./app_info"
 require "./app_log"
+require "./close_prompt"
 require "./native_window"
 require "./page"
 require "./ui_thread"
@@ -56,10 +57,14 @@ module RadbasView
     #   .desktop file provide it elsewhere)
     # - *debug*: dev tools (F12, right click → Inspect) and debug logging
     # - *workers*: threads for async handlers
+    # - *confirm_close*: the close button, Alt+F4, Cmd+Q and Dock "Quit" ask
+    #   the page first (`onCloseRequest` in `@radbas/view`, e.g. about
+    #   unsaved changes), which quits with `win.close()`; see `ClosePrompt`
     def initialize(@info : AppInfo, @page : Page, *,
                    @size : Size = {800, 600}, @min_size : Size = {640, 480},
                    @frameless : Bool = false, @color : NativeWindow::RGB = {255_u8, 255_u8, 255_u8},
-                   @icon : Bytes? = nil, @debug : Bool = DEBUG, @workers : Int32 = 4)
+                   @icon : Bytes? = nil, @debug : Bool = DEBUG, @workers : Int32 = 4,
+                   @confirm_close : Bool = false)
     end
 
     # Registers *block* for `call(name, payload)` in the page, with the
@@ -143,10 +148,15 @@ module RadbasView
       begin
         window = configure(view)
         quit = quitter(view, window)
-        view.on_close_request = quit
         view.on_crash = ->(detail : String) { crashed(detail, quit) }
 
         api = Api.new(view, @workers)
+        view.on_close_request = if @confirm_close
+                                  prompt = ClosePrompt.new(view, api, quit)
+                                  -> { prompt.request }
+                                else
+                                  quit
+                                end
         register_builtins(api, window, quit)
         @routes.each(&.call(api))
         @start_hooks.each(&.call(api, window))

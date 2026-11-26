@@ -17,6 +17,9 @@ app = RadbasView::App.new(
   frameless: true,
   color: COLOR,
   icon: {{ read_file("#{__DIR__}/assets/app.png") }}.to_slice,
+  # Alt+F4, Cmd+Q, ... ask the page first: it asks about unsaved changes
+  # (`onCloseRequest` in view/src/main.ts)
+  confirm_close: true,
 )
 
 # Handlers for `call(name, payload)` in the page (see view/src/lib/fs.ts). The

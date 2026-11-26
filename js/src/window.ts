@@ -1,4 +1,5 @@
 import { call } from './call.ts';
+import { onTopic } from './topics.ts';
 
 export type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
@@ -53,3 +54,16 @@ export const onWindowState = (listener: (state: WindowState) => void) => {
   stateListeners.add(listener);
   return () => stateListeners.delete(listener);
 };
+
+/**
+ * With `confirm_close: true` in `App.new`, the close button, Alt+F4, Cmd+Q
+ * and Dock "Quit" call `handler` instead of quitting: ask about unsaved
+ * changes, then quit with `win.close()`, or don't. The app is told at once
+ * that the page is asking; a page that doesn't answer within 2 seconds is
+ * closed anyway. Returns the unsubscribe function.
+ */
+export const onCloseRequest = (handler: () => void) =>
+  onTopic('window/close', () => {
+    call<null>('window/close_seen').catch(() => {});
+    handler();
+  });

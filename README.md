@@ -61,7 +61,8 @@ missing or unknown, or the id isn't usable as a file name. The file has one `KEY
 and runs the page. The window appears once the page has loaded (its `load` event and the fonts it uses), so its first
 frame shows the rendered page; if the page doesn't load within 3 seconds, the window appears anyway. If startup fails, the error is logged and shown in a native dialog, and the process exits with 1.
 `debug:` (default: on unless built with `--release`) enables the dev tools and debug logging. `workers:` (default 4)
-is the number of threads for async handlers.
+is the number of threads for async handlers. `confirm_close: true` lets the page decide about quitting, see
+[Quitting](#quitting).
 
 ### Handlers
 
@@ -138,15 +139,16 @@ After the window closes, `publish` and async results are dropped.
 ## JS API
 
 ```ts
-import { call, dialog, installDefaults, log, onAnyTopic, onTopic, onWindowState, openUrl, win } from '@radbas/view';
+import { call, dialog, installDefaults, log, onAnyTopic, onCloseRequest, onTopic, onWindowState, openUrl, win } from '@radbas/view';
 
 installDefaults(); // once at startup, see below
 await win.minmax();
 const stop = onWindowState(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
+onCloseRequest(() => askToSave().then(ok => ok && win.close())); // with confirm_close, see Quitting
 const name = await call<string>('greet', 'you'); // rejects with ApiError
 const png = await call<ArrayBuffer>('thumbnail', await file.arrayBuffer()); // bytes both ways, no base64
-const stop = new AbortController(); // stop.abort() rejects with an AbortError, the handler sees call.cancelled?
-await call('import', path, { onMessage: p => console.log(p.done), signal: stop.signal });
+const importing = new AbortController(); // importing.abort() rejects with an AbortError, the handler sees call.cancelled?
+await call('import', path, { onMessage: p => console.log(p.done), signal: importing.signal });
 onTopic<string>('time', t => console.log(t)); // api.publish("time", ...), returns the unsubscribe function too
 onAnyTopic((topic, data) => console.log(topic, data)); // every api.publish
 await openUrl('https://example.com'); // system browser
@@ -359,9 +361,24 @@ On Linux and macOS the web view keeps its profile where WebKit puts it: `~/Libra
 
 ## Quitting
 
-Every way out (close button, Alt+F4, Cmd+W, Cmd+Q, Dock "Quit", `win.close()`) goes through the same quit in
-`App#run`, which saves the window placement first. Once the window is gone, `Api#close` stops async handlers from
+Every way out (close button, Alt+F4, Cmd+W, Cmd+Q, Dock "Quit", `win.close()`, a crash) goes through the same quit
+in `App#run`, which saves the window placement first. Once the window is gone, `Api#close` stops async handlers from
 talking to the view.
+
+With `confirm_close: true`, the ways out the OS offers ask the page first, e.g. about unsaved changes. The page
+subscribes with `onCloseRequest` and quits with `win.close()` when it's fine with it:
+
+```ts
+onCloseRequest(() => {
+  if (!dirty || confirm('Discard your changes?')) {
+    win.close();
+  }
+});
+```
+
+`onCloseRequest` tells the app at once that the page is asking. A page that doesn't answer within 2 seconds (it
+hangs, or never subscribed) is closed anyway, so a broken page can't keep the window open. If the page crashes, the
+app shows an error and quits without asking (see DESIGN.md, Crashes).
 
 ## macOS menu
 
