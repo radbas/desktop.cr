@@ -135,6 +135,7 @@ module RadbasView
     def initialize(@view : WebView, @worker_count : Int32 = 4)
       view.on_message { |message| receive(message) }
       view.on_request { |request| take(request) }
+      view.on_page_load = -> { cancel_calls }
     end
 
     # what a posted message has, before it's checked
@@ -303,6 +304,12 @@ module RadbasView
     # haven't started yet don't run.
     def close : Nil
       @outbox.close
+    end
+
+    # A new page started, the calls of the page before are cancelled: their
+    # handlers can stop early, their results are dropped.
+    private def cancel_calls : Nil
+      @calls_lock.synchronize { @calls.each_value(&.cancel) }
     end
 
     # UI thread, inside the web view's callback: only parses and queues,

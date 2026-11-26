@@ -75,6 +75,7 @@ describe "WebView.bridge" do
       {
         "origin": "radbas://app/", "shared": false, "ipcPath": "#{WebView::IPC_PATH}",
         "largeCall": #{WebView::LARGE_CALL}, "resultAction": "#{WebView::RESULT_ACTION}", "ready": "#{WebView::READY}",
+        "page": "#{WebView::PAGE}",
         "sharedSend": "#{WebView::SHARED_SEND}", "sharedFilled": "#{WebView::SHARED_FILLED}"
       }
       JSON

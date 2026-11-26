@@ -8,7 +8,7 @@
 /* global chrome -- WebView2's, only used with `shared` */
 // eslint-disable-next-line no-unused-expressions -- `WebView.bridge` calls it
 (post, config) => {
-  const { origin, shared, ipcPath, largeCall, resultAction, ready, sharedSend, sharedFilled } = config;
+  const { origin, shared, ipcPath, largeCall, resultAction, ready, page, sharedSend, sharedFilled } = config;
   const ipc = origin !== null && location.href.startsWith(origin) ? `${origin}${ipcPath}` : null;
 
   const isBytes = value => value instanceof ArrayBuffer || ArrayBuffer.isView(value);
@@ -201,6 +201,10 @@
       pending.delete(id);
     });
   };
+
+  // a new page, before any of its calls: the calls of the page before are
+  // let go (`on_page_load`)
+  post(page);
 
   // see `show_when_ready`: loaded, module scripts run, fonts in use loaded
   addEventListener('load', () => {

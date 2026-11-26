@@ -79,6 +79,11 @@ module RadbasView
     # see `show_when_ready`. Not JSON, so it's never taken for a call.
     READY = "__ready"
 
+    # What the page posts first, each time it's loaded (a reload, a Vite
+    # full reload): the calls of the page before are let go, see
+    # `on_page_load`. Not JSON either.
+    PAGE = "__page"
+
     # How the page makes a call through shared buffers (see `BRIDGE`):
     # `"__send <id> <binary 0|1> <size> <action>"`. With a body (*size* > 0)
     # it gets a buffer to put it in, and posts `"__filled <id>"` once it has.
@@ -234,6 +239,11 @@ module RadbasView
     # empty.
     property on_crash : Proc(String, Nil)?
 
+    # Called on the UI thread when a page starts (see `PAGE`), after the
+    # calls of the page before that were made with `fetch` or through shared
+    # buffers were let go: they won't be answered. `Api` cancels its calls.
+    property on_page_load : Proc(Nil)?
+
     # A page that crashes within this long after the last reload isn't
     # reloaded again, see `process_gone`.
     private RELOAD_GUARD = 10.seconds
@@ -259,7 +269,7 @@ module RadbasView
     def self.bridge(post : String, origin : String?, shared : Bool = false) : String
       config = {
         origin: origin, shared: shared, ipcPath: IPC_PATH, largeCall: LARGE_CALL, resultAction: RESULT_ACTION,
-        ready: READY, sharedSend: SHARED_SEND, sharedFilled: SHARED_FILLED,
+        ready: READY, page: PAGE, sharedSend: SHARED_SEND, sharedFilled: SHARED_FILLED,
       }
       "(#{BRIDGE})(#{post}, #{config.to_json});"
     end
@@ -374,8 +384,13 @@ module RadbasView
         Log.warn { "ignoring a message from #{source}" }
         return
       end
-      if message == READY
+      case message
+      when READY
         show_once(true)
+        return
+      when PAGE
+        drop_requests
+        @on_page_load.try &.call
         return
       end
       @on_message.try &.call(message)
@@ -495,8 +510,8 @@ module RadbasView
       true
     end
 
-    # Platform code calls it in `destroy`: lets go of every call not
-    # answered yet.
+    # Lets go of every call not answered yet: a new page started (`PAGE`),
+    # or platform code calls it in `destroy`.
     protected def drop_requests : Nil
       @requests.each do |native, request|
         request.cancel

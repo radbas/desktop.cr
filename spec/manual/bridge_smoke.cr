@@ -19,8 +19,19 @@ require "http/server"
 require "../../src/radbas-view"
 
 APP_JS = <<-JS
+  // a reload cancels the calls of the page before, posted and large ones
+  // (fetch / shared buffers): this page starts two that wait for it, the
+  // next one checks they saw it
+  if (sessionStorage.getItem('smoke-reloaded') === null) {
+    sessionStorage.setItem('smoke-reloaded', '1');
+    __call('wait_cancel', null).catch(() => {});
+    __call('wait_cancel', 'x'.repeat(100000)).catch(() => {});
+    setTimeout(() => location.reload(), 200);
+    await new Promise(() => {});
+  }
   const out = {};
   try {
+    out.reload = await __call('saw_cancel', 2);
     out.style = getComputedStyle(document.body).getPropertyValue('--smoke').trim();
     out.chunk = (await import('./chunk.js')).default;
     out.image = await new Promise((resolve) => {
@@ -90,7 +101,7 @@ APP_JS = <<-JS
     const waiting = __call('wait_cancel', null, { signal: later.signal });
     setTimeout(() => later.abort(), 50);
     await waiting.catch(e => abort.push(e.name));
-    abort.push(await __call('saw_cancel', null));
+    abort.push(await __call('saw_cancel', 3));
     out.abort = abort;
 
     // bursts: parallel calls, many publishes from one handler
@@ -183,6 +194,7 @@ INDEX_HTML = <<-HTML
 
 EXPECTED = JSON.parse(<<-JSON)
   {
+    "reload": true,
     "style": "1",
     "chunk": "chunk",
     "image": 1,
@@ -252,15 +264,23 @@ app.handle("count_text", String) do |text, call|
   call.emit(text.size)
   "done"
 end
-saw_cancel = Channel(Bool).new(1)
-app.handle("wait_cancel", Nil, mode: :async) do |_nothing, call|
+# how many `wait_cancel` handlers saw that their call was cancelled
+cancelled = Atomic(Int32).new(0)
+app.handle("wait_cancel", JSON::Any, mode: :async) do |_payload, call|
   deadline = Time.instant + 5.seconds
   until call.cancelled? || Time.instant > deadline
     sleep 10.milliseconds
   end
-  saw_cancel.send(call.cancelled?)
+  cancelled.add(1) if call.cancelled?
 end
-app.handle("saw_cancel", Nil, mode: :async) { saw_cancel.receive }
+# waits (up to 5 s) until *count* `wait_cancel` handlers saw it, true then
+app.handle("saw_cancel", Int32, mode: :async) do |count|
+  deadline = Time.instant + 5.seconds
+  until cancelled.get >= count || Time.instant > deadline
+    sleep 10.milliseconds
+  end
+  cancelled.get >= count
+end
 
 result = nil
 app.on_start do |api|
