@@ -169,6 +169,12 @@ module RadbasView
           end
         end
         view.on_close_request = quit
+        view.on_crash = ->(detail : String) do
+          Log.fatal { "the page stopped: #{detail}, quitting" }
+          NativeWindow.alert("#{@info.name} stopped", "The page stopped unexpectedly (#{detail}), the app will close.\n\n" \
+                                                      "Log: #{state_dir / "app.log"}")
+          quit.call
+        end
 
         api = Api.new(view, @workers)
         # sync: they run on the UI thread, required for anything touching the window

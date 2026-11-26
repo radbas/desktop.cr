@@ -97,6 +97,15 @@ saves the placement while the window still exists, then calls `WebView#terminate
 closes the outbox, so nothing reaches the view any more: async results and `publish` are dropped. Then `destroy`
 lets go of every call not answered yet (`drop_requests`) and tears the window down.
 
+## Crashes
+
+A web view runs the page in a process of its own, which can crash or be killed (out of memory, a driver, an
+injected overlay). Every backend reports it to `WebView#process_gone` (WebKitGTK: `web-process-terminated`,
+WKWebView: `webViewWebContentProcessDidTerminate:`, WebView2: `ProcessFailed`), and the shared code decides: the
+page is reloaded once; a second crash within 10 s, or a browser that's gone altogether (WebView2's browser
+process), goes to `on_crash`. `App` logs it, shows an error dialog and quits the normal way, so the placement is
+saved. Without that, the window stayed empty, and a frameless one couldn't even be closed.
+
 ## The page
 
 `RadbasView.embed_page` runs `page_files.cr` at compile time. It reads every file of the built page and prints
@@ -266,8 +275,8 @@ Crystal's own parse / generate of the 6.5 MB `Array(Row)` is about 90 / 55 ms of
   `show`, already placed and maximized.
 - The dark caption (`DWMWA_USE_IMMERSIVE_DARK_MODE`) follows the app color's luminance, not the system theme: on
   Windows 11 the caption has the app color anyway.
-- `add_ProcessFailed` is handled. The RivaTuner Statistics Server overlay (`RTSSHooks64.dll`, MSI Afterburner)
-  injects into `msedgewebview2.exe` and crashed the browser process, which left the frameless window empty with
-  no way to close it. Now a browser process exit logs the exit code, shows an error dialog and posts `WM_CLOSE`, so
-  the quit saves the placement. A main frame renderer exit reloads the page, unless the last reload was less
-  than 10 s ago. Other kinds are only logged. Slots and IIDs are checked against `WebView2.h` of SDK 1.0.4314.35.
+- `add_ProcessFailed` goes to `process_gone` (see [Crashes](#crashes)): a browser process exit with the browser
+  gone, a main frame renderer exit with the page gone, other kinds are only logged. The RivaTuner Statistics Server
+  overlay (`RTSSHooks64.dll`, MSI Afterburner) injects into `msedgewebview2.exe` and crashed the browser process,
+  which left the frameless window empty with no way to close it. Slots and IIDs are checked against `WebView2.h`
+  of SDK 1.0.4314.35.

@@ -37,13 +37,11 @@ module RadbasView
     # ICoreWebView2Environment*, ICoreWebView2*
     @environment = Pointer(Void).null
     @core = Pointer(Void).null
-    # see `process_failed`
-    @last_reload : Time::Instant? = nil
 
     @@classes_registered = false
 
     # The WebView2 profile (caches, localStorage) goes to *state_dir*/WebView2.
-    def initialize(@title : String, debug : Bool, state_dir : Path)
+    def initialize(title : String, debug : Bool, state_dir : Path)
       result = Ole32.CoInitializeEx(nil, Ole32::COINIT_APARTMENTTHREADED)
       raise Error.new("can't initialize COM (0x%08X)" % result.to_u32!) if result < 0
       WebView.enable_dpi_awareness
@@ -238,23 +236,9 @@ module RadbasView
 
       case kind
       when WebView2::PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
-        Log.error { failure }
-        # not from inside the WebView2 callback
-        dispatch do
-          message = "The web view stopped unexpectedly (exit code 0x%08X), the app will close." % exit_code.to_u32!
-          User32.MessageBoxW(@window, message.to_utf16, @title.to_utf16, User32::MB_OK | User32::MB_ICONERROR)
-          # through `on_close_request` if it's set, so the placement is saved
-          User32.PostMessageW(@window, User32::WM_CLOSE, 0, 0)
-        end
+        process_gone(false, failure)
       when WebView2::PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
-        Log.error { failure }
-        recent = @last_reload.try { |last| Time.instant - last < 10.seconds }
-        @last_reload = Time.instant
-        if recent
-          Log.error { "the page crashed again, not reloading it" }
-        else
-          Com.call(Int32, @core, WebView2::WEBVIEW_RELOAD)
-        end
+        process_gone(true, failure)
       else
         Log.warn { failure }
       end
@@ -280,6 +264,10 @@ module RadbasView
         Com.release(handler)
       end
       Com.check(result, "add an init script")
+    end
+
+    private def reload : Nil
+      Com.call(Int32, @core, WebView2::WEBVIEW_RELOAD)
     end
 
     private def navigate(url : String) : Nil

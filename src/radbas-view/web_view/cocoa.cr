@@ -35,6 +35,7 @@ module RadbasView
     @manager : Void* = Pointer(Void).null
     @script_handler : Void* = Pointer(Void).null
     @scheme_handler : Void* = Pointer(Void).null
+    @navigation_delegate : Void* = Pointer(Void).null
     # what the setup autoreleases, until `run`
     @setup_pool : Void* = Pointer(Void).null
     # CFRunLoopSourceRef, see `wake`
@@ -86,6 +87,8 @@ module RadbasView
         LibObjC.sel_registerName("initWithFrame:configuration:"), ObjC.rect(@container, "bounds"), @configuration)
       raise Error.new("can't create the web view") if @browser.null?
       ObjC.send(Nil, @browser, "setAutoresizingMask:", VIEW_WIDTH_HEIGHT_SIZABLE)
+      @navigation_delegate = ObjC.new("RadbasNavigationDelegate")
+      ObjC.send(Nil, @browser, "setNavigationDelegate:", @navigation_delegate)
       ObjC.send(Nil, @container, "addSubview:", @browser)
       # Safari's Develop menu (macOS 13.3+)
       ObjC.send(Nil, @browser, "setInspectable:", ObjC::YES) if debug && ObjC.responds?(@browser, "setInspectable:")
@@ -147,6 +150,14 @@ module RadbasView
           nil
         }
         ObjC.add_method(cls, "userContentController:didReceiveScriptMessage:", received, "v@:@@")
+      end
+
+      ObjC.define_class("RadbasNavigationDelegate", "NSObject", {"WKNavigationDelegate"}) do |cls|
+        terminated = ->(_self : Void*, _cmd : Void*, _web_view : Void*) {
+          WebView.instance.try &.process_gone(true, "the web content process ended")
+          nil
+        }
+        ObjC.add_method(cls, "webViewWebContentProcessDidTerminate:", terminated, "v@:@")
       end
 
       ObjC.define_class("RadbasSchemeHandler", "NSObject", {"WKURLSchemeHandler"}) do |cls|
@@ -310,6 +321,10 @@ module RadbasView
       ObjC.release(script)
     end
 
+    private def reload : Nil
+      ObjC.send(Pointer(Void), @browser, "reload")
+    end
+
     private def navigate(url : String) : Nil
       ObjC.autoreleasepool do
         ns_url = ObjC.send(Pointer(Void), ObjC.class("NSURL"), "URLWithString:", ObjC.string(url))
@@ -359,11 +374,12 @@ module RadbasView
       ObjC.autoreleasepool do
         # nothing calls back into a view that's gone
         ObjC.send(Nil, @window, "setDelegate:", Pointer(Void).null)
+        ObjC.send(Nil, @browser, "setNavigationDelegate:", Pointer(Void).null)
         ObjC.send(Nil, @manager, "removeScriptMessageHandlerForName:", ObjC.string(HANDLER))
         ObjC.send(Nil, @browser, "removeFromSuperview")
         ObjC.send(Nil, @window, "close")
         {@browser, @container, @script_handler, @manager, @scheme_handler, @configuration,
-         @window_delegate, @window}.each { |object| ObjC.release(object) }
+         @navigation_delegate, @window_delegate, @window}.each { |object| ObjC.release(object) }
         ObjC.send(Nil, ObjC.app, "setDelegate:", Pointer(Void).null)
         ObjC.release(@app_delegate)
       end

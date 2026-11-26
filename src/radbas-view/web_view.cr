@@ -34,13 +34,14 @@ module RadbasView
   #   disable_zoom        switch off the web view's own zoom (Ctrl + wheel, pinch)
   #   min_size=, size=, add_init_script, eval, show, run, terminate, destroy
   #   navigate(url)       private, open *url* in the web view
+  #   reload              private, load the page again (after its process crashed)
   #   wake                private, make the UI thread call `drain` soon, from any thread
   #   complete(native, resource)  private, answer a call `answer` or `take_call`
   #                       deferred, or with nil only let go of it (UI thread)
   # and call `drain`, `receive` (what the page posted), `answer` (a request
   # to `ORIGIN`), `stopped` (the page gave up on a call, where the web view
-  # tells) and `close_requested` (the OS asks the window to close) from their
-  # callbacks; `destroy` calls `drop_requests` first. Only on one platform:
+  # tells), `close_requested` (the OS asks the window to close) and
+  # `process_gone` (a web view process crashed) from their callbacks; `destroy` calls `drop_requests` first. Only on one platform:
   # `on_zoom` / `zoom_requested` (macOS, AppKit's zoom goes to
   # `NativeWindow`), `show_maximized=` (Windows, `show` maximizes), calls
   # through shared buffers (Windows, `take_call`).
@@ -226,6 +227,17 @@ module RadbasView
     # and `run` ends.
     property on_close_request : Proc(Nil)?
 
+    # Called (on the UI thread, outside any web view callback) with what
+    # happened when the web view can't go on: its browser process is gone,
+    # or the page crashed again right after it was reloaded (see
+    # `process_gone`). Without it, that is only logged and the window stays
+    # empty.
+    property on_crash : Proc(String, Nil)?
+
+    # A page that crashes within this long after the last reload isn't
+    # reloaded again, see `process_gone`.
+    private RELOAD_GUARD = 10.seconds
+
     @queue = DispatchQueue.new
     @on_message : Proc(String, Nil)?
     @on_request : Proc(Request, Nil)?
@@ -234,6 +246,8 @@ module RadbasView
     @files = {} of String => Bytes
     # pages from here may post messages, nil until `load` / `load_url`
     @origin : String? = nil
+    # see `process_gone`
+    @last_reload : Time::Instant? = nil
     # `show_when_ready` waits for the page
     @show_pending = false
     @on_shown : Proc(Bool, Nil)?
@@ -367,6 +381,25 @@ module RadbasView
       @on_message.try &.call(message)
     rescue ex
       Log.error(exception: ex) { "message handler failed" } rescue nil
+    end
+
+    # Platform code calls it when a process of the web view is gone, with
+    # what happened (for the log). *page*: only the page's (web content /
+    # renderer) process, reloading the page brings it back; otherwise the
+    # whole browser is gone. The page is reloaded once, a second crash right
+    # after (`RELOAD_GUARD`) goes to `on_crash`, like a browser that's gone.
+    protected def process_gone(page : Bool, detail : String) : Nil
+      Log.error { detail }
+      if page
+        recent = @last_reload.try { |last| Time.instant - last < RELOAD_GUARD }
+        @last_reload = Time.instant
+        return reload unless recent
+        detail = "#{detail}, again right after a reload"
+      end
+      # not from inside the web view's callback, `on_crash` shows a dialog
+      dispatch { @on_crash.try &.call(detail) }
+    rescue ex
+      Log.error(exception: ex) { "can't handle a crash" } rescue nil
     end
 
     # Platform code calls it when the OS asks the window to close: true if it

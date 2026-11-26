@@ -55,6 +55,8 @@ module RadbasView
         view.receive(message, uri.null? ? "" : String.new(uri))
       }
       LibGtk.g_signal_connect_data(@manager, "script-message-received::#{HANDLER}", on_message.pointer, self.as(Void*), nil, 0)
+      on_terminated = ->(_browser : Void*, reason : Int32, data : Void*) { data.as(WebView).web_process_terminated(reason) }
+      LibGtk.g_signal_connect_data(@browser, "web-process-terminated", on_terminated.pointer, self.as(Void*), nil, 0)
 
       # one window per process, so the default context's scheme is ours; secure
       # and CORS enabled, so the page gets a secure context and can load
@@ -122,6 +124,18 @@ module RadbasView
         LibWebKit::USER_SCRIPT_INJECT_AT_START, nil, nil)
       LibWebKit.webkit_user_content_manager_add_script(@manager, script)
       LibWebKit.webkit_user_script_unref(script)
+    end
+
+    # The page's process is gone, see `process_gone`. Nothing may raise into C.
+    protected def web_process_terminated(reason : Int32) : Nil
+      case reason
+      when LibWebKit::WEB_PROCESS_CRASHED               then process_gone(true, "the web process crashed")
+      when LibWebKit::WEB_PROCESS_EXCEEDED_MEMORY_LIMIT then process_gone(true, "the web process exceeded its memory limit")
+      end
+    end
+
+    private def reload : Nil
+      LibWebKit.webkit_web_view_reload(@browser)
     end
 
     private def navigate(url : String) : Nil

@@ -6,6 +6,10 @@ module RadbasView
   lib LibWebKit
     alias Gboolean = LibC::Int
 
+    # WebKitWebProcessTerminationReason
+    WEB_PROCESS_CRASHED               = 0
+    WEB_PROCESS_EXCEEDED_MEMORY_LIMIT = 1
+
     USER_CONTENT_INJECT_TOP_FRAME = 1
     USER_SCRIPT_INJECT_AT_START   = 0
 
@@ -24,6 +28,7 @@ module RadbasView
     fun webkit_web_view_get_context(view : Void*) : Void*
     fun webkit_web_view_get_uri(view : Void*) : LibC::Char*
     fun webkit_web_view_load_uri(view : Void*, uri : LibC::Char*)
+    fun webkit_web_view_reload(view : Void*)
     fun webkit_web_view_set_background_color(view : Void*, rgba : LibGtk::GdkRGBA*)
     fun webkit_web_view_evaluate_javascript(view : Void*, script : LibC::Char*, length : LibC::SSizeT, world : LibC::Char*,
                                             source_uri : LibC::Char*, cancellable : Void*, callback : Void*, data : Void*)
