@@ -1,10 +1,11 @@
 require "json"
 require "log"
-require "../api"
+require "../api_router"
 
 module RadbasView
   # Writes page errors and messages to the app log, `log` and
-  # `forwardErrors` in `@radbas/view`.
+  # `forwardErrors` in `@radbas/view`. Messages from a window other than the
+  # main one start with its label.
   #
   # payload: `{ level?: "debug" | "info" | "warn" | "error", message: string }`
   class LogHandler
@@ -24,13 +25,15 @@ module RadbasView
       end
     end
 
-    def register(api : Api) : Nil
-      api.handle("log", Entry) { |entry| call(entry) }
+    def register(router : ApiRouter) : Nil
+      router.register("log", Entry) { |entry, call| self.call(entry, call.window.label) }
     end
 
-    def call(entry : Entry) : Nil
+    # *label*: of the window it's from
+    def call(entry : Entry, label : String = App::MAIN) : Nil
       message = entry.message
       message = "#{message[0, MAX_MESSAGE]}… (truncated)" if message.size > MAX_MESSAGE
+      message = "[#{label}] #{message}" unless label == App::MAIN
       case entry.level
       when "debug" then Log.debug { message }
       when "info"  then Log.info { message }

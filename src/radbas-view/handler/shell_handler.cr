@@ -1,24 +1,21 @@
 require "uri"
-require "../api"
-require "../native_window"
+require "../api_router"
+require "../window"
 
 module RadbasView
   # Opens links in the system browser / mail client, `openUrl` and
-  # `interceptLinks` in `@radbas/view`. Sync, `NativeWindow` only works on
-  # the UI thread.
+  # `interceptLinks` in `@radbas/view`. Sync, windows only work on the UI
+  # thread.
   #
   # payload: an http(s) or mailto URL
   class ShellHandler
-    def initialize(@window : NativeWindow)
+    def register(router : ApiRouter) : Nil
+      router.register("shell/open_url", String) { |url, call| open(url, call.window) }
     end
 
-    def register(api : Api) : Nil
-      api.handle("shell/open_url", String) { |url| call(url) }
-    end
-
-    def call(url : String) : Nil
+    def open(url : String, window : Window) : Nil
       raise ApiError.new("refusing to open '#{url}'") unless self.class.allowed?(url)
-      @window.open_url(url)
+      window.native.open_url(url)
     end
 
     # Anything else (file:, custom schemes) could start programs.

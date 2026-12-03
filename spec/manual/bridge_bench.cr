@@ -149,10 +149,8 @@ app.handle("take_bytes", Bytes, mode: :async, &.size)
 app.handle("give_bytes", Int32, mode: :async) { |size| Bytes.new(size, &.to_u8!) }
 
 result = nil
-app.on_start do |api|
-  api.handle("burst", Int32) { |count| count.times { |i| api.publish("burst", i) } }
-  api.handle("done", JSON::Any) { |payload| result = payload; nil }
-end
+app.handle("burst", Int32) { |count, call| count.times { |i| call.window.publish("burst", i) } }
+app.handle("done", JSON::Any) { |payload| result = payload; nil }
 
 Fiber::ExecutionContext::Isolated.new("watchdog") do
   sleep 120.seconds

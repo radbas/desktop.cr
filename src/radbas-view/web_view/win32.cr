@@ -42,7 +42,7 @@ module RadbasView
       # hidden until `show`; WM_NCCREATE stores self with the window
       @window = User32.CreateWindowExW(0, WINDOW_CLASS.to_utf16, title.to_utf16, User32::WS_OVERLAPPEDWINDOW,
         User32::CW_USEDEFAULT, User32::CW_USEDEFAULT, User32::CW_USEDEFAULT, User32::CW_USEDEFAULT,
-        owner.try(&.window), nil, instance, self.as(Void*))
+        owner.try(&.window) || Pointer(Void).null, nil, instance, self.as(Void*))
       raise Error.new("can't create the window (error #{Kernel32.GetLastError})") if @window.null?
       # keeps self alive as long as the window, its window proc gets it
       track(@window)

@@ -2,8 +2,8 @@ require "json"
 
 module RadbasView
   # The call a handler runs for, the optional second block parameter of a
-  # typed handler (`App#handle`): messages to the page's `onMessage` for
-  # this call, and whether the page gave up on it.
+  # typed handler (`App#handle`): the window it came from, messages to the
+  # page's `onMessage` for this call, and whether the page gave up on it.
   #
   # ```
   # app.handle("export", String, mode: :async) do |path, call|
@@ -24,8 +24,16 @@ module RadbasView
 
     # *send* gets each message as JSON text. *gone*: whether the page gave
     # up on it some other way (the request it came with was stopped), asked
-    # by `cancelled?` from any thread.
-    def initialize(@id : Int64, @send : Proc(String, Nil)? = nil, @gone : Proc(Bool)? = nil)
+    # by `cancelled?` from any thread. *window*: where the page is.
+    def initialize(@id : Int64, @send : Proc(String, Nil)? = nil, @gone : Proc(Bool)? = nil, *,
+                   @window : Window? = nil)
+    end
+
+    # The window whose page made the call: `publish` to it, open a dialog
+    # over it, close it. Sync handlers only, apart from `Window#publish`,
+    # `#focus`, `#close` and `#request_close`, which are thread safe.
+    def window : Window
+      @window || raise "the call has no window"
     end
 
     # Sends *data* (`to_json`) to the call's `onMessage` in the page. Messages

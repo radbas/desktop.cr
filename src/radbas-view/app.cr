@@ -1,22 +1,25 @@
 require "json"
 require "log"
+require "uri"
 require "./api"
 require "./api_error"
 require "./app_dirs"
 require "./app_info"
 require "./app_log"
 require "./close_prompt"
+require "./event_loop"
 require "./native_window"
 require "./page"
 require "./ui_thread"
 require "./web_view"
+require "./window"
 require "./handler/*"
 
 module RadbasView
   # dev tools and debug logging only in non-release builds
   DEBUG = {{ !flag?(:release) }}
 
-  # the window shows once the page has loaded, or after this if it doesn't
+  # a window shows once its page has loaded, or after this if it doesn't
   # (see `WebView#show_when_ready`)
   SHOW_TIMEOUT = 3.seconds
 
@@ -24,8 +27,11 @@ module RadbasView
   # debug builds only (see `App#run`)
   DEV_URL = "RADBAS_VIEW_DEV_URL"
 
-  # One window showing the page, with the built-in handlers (`window`,
-  # `shell/open_url`, `log`, `dialog/open`, `dialog/save`) registered.
+  # The app and its windows: `run` opens the main window (`MAIN`) with the
+  # page, more open with `open_window` (or `windows.open()` in the page).
+  # Handlers are registered once for every window; `Call#window` is the one
+  # that called. The built-in handlers (`window`, `window/*`, `app/quit`,
+  # `shell/open_url`, `log`, `dialog/open`, `dialog/save`) are registered.
   #
   # ```
   # app = RadbasView::App.new(RadbasView.app_info, RadbasView.embed_page)
@@ -34,37 +40,62 @@ module RadbasView
   # ```
   class App
     alias Size = {Int32, Int32}
-    alias StartHook = Proc(Api, NativeWindow, Nil)
 
-    # registers one handler on the `Api`
-    private alias Route = Proc(Api, Nil)
+    # the label of the window `run` opens
+    MAIN = "main"
 
     getter info : AppInfo
 
-    @routes = [] of Route
-    @start_hooks = [] of StartHook
+    @router = ApiRouter.new
+    @workers : Api::Workers
+    # the open windows by label, in the order they opened. Changed on the UI
+    # thread only, under the lock: `publish` reads it from any thread.
+    @windows = {} of String => Window
+    @windows_lock = Mutex.new
+    @event_loop : EventLoop?
+    @started = Time.instant
+    @start_hooks = [] of Proc(Window, Nil)
+    @open_hooks = [] of Proc(Window, Nil)
+    @close_hooks = [] of Proc(String, Nil)
+    @all_closed : Proc(Nil)?
+    # `on_start` ran
+    @main_opened = false
+    # `quit` was called: the last window to close ends the app
+    @quitting = false
+    # the label of the window that was focused last
+    @focused : String?
+    # a crash alert is open, see `crashed`
+    @alerting = false
 
+    # The main window's options, and the defaults of `open_window`:
+    #
     # - *size*: initial size of the page
     # - *min_size*: the user can't make the window smaller
     # - *frameless*: hide the native title bar, the page draws its own
     #   (see the `win` API in `@radbas/view`)
     # - *color*: window and web view background. Keep it in sync with the page
     #   background: on a resize or maximize every web view briefly shows its
-    #   last frame at the old size and fills the rest with this color. The
-    #   window appears once the page has loaded (`SHOW_TIMEOUT` at the latest),
-    #   the color fills it until the first frame is there.
+    #   last frame at the old size and fills the rest with this color. A
+    #   window appears once its page has loaded (`SHOW_TIMEOUT` at the
+    #   latest), the color fills it until the first frame is there.
     # - *icon*: PNG, the window icon on X11 (the exe resource, app bundle or
     #   .desktop file provide it elsewhere)
+    # - *confirm_close*: closing a window (close button, Alt+F4, Cmd+W, and
+    #   quitting: Cmd+Q, Dock "Quit") asks its page first (`onCloseRequest`
+    #   in `@radbas/view`, e.g. about unsaved changes), which closes it with
+    #   `win.close()`; see `ClosePrompt`
+    #
+    # For the app:
+    #
     # - *debug*: dev tools (F12, right click → Inspect) and debug logging
     # - *workers*: threads for async handlers
-    # - *confirm_close*: the close button, Alt+F4, Cmd+Q and Dock "Quit" ask
-    #   the page first (`onCloseRequest` in `@radbas/view`, e.g. about
-    #   unsaved changes), which quits with `win.close()`; see `ClosePrompt`
     def initialize(@info : AppInfo, @page : Page, *,
                    @size : Size = {800, 600}, @min_size : Size = {640, 480},
                    @frameless : Bool = false, @color : NativeWindow::RGB = {255_u8, 255_u8, 255_u8},
-                   @icon : Bytes? = nil, @debug : Bool = DEBUG, @workers : Int32 = 4,
+                   @icon : Bytes? = nil, @debug : Bool = DEBUG, workers : Int32 = 4,
                    @confirm_close : Bool = false)
+      @workers = Api::Workers.new(workers)
+      register_builtins
     end
 
     # Registers *block* for `call(name, payload)` in the page, with the
@@ -73,8 +104,9 @@ module RadbasView
     # `Nil` for none); a payload that doesn't fit is answered with an
     # `ApiError` before it runs. The result goes back with `to_json`. `Bytes`
     # in or out are binary: an `ArrayBuffer` / typed array from the page, an
-    # `ArrayBuffer` back. A second block parameter gets the `Call`: messages
-    # to the page while it runs, and whether the page aborted it.
+    # `ArrayBuffer` back. A second block parameter gets the `Call`: the window
+    # that called (`Call#window`), messages to the page while it runs, and
+    # whether the page aborted it. One handler serves every window.
     #
     # *mode* is where it runs, see `HandlerMode`: `:sync` (default, UI
     # thread) or `:async` (worker thread). Raise `ApiError` for expected
@@ -88,163 +120,336 @@ module RadbasView
     # end
     # ```
     def handle(name : String, type : T.class, mode : HandlerMode = :sync, &block : T, Call -> U) : self forall T, U
-      @routes << ->(api : Api) { api.handle(name, type, mode, &block) }
+      @router.register(name, type, mode, &block)
       self
     end
 
-    # Runs *block* on the UI thread once the window exists, before the page
-    # loads. Handlers that need the window can be registered here with
-    # `Api#handle`.
+    # Runs *block* on the UI thread once the main window exists, before its
+    # page loads (once, not when the main window opens again).
     #
     # `run` blocks the main thread inside C, so plain `spawn` does not run while
-    # the window is open. Background work needs its own execution context:
+    # the app runs. Background work needs its own execution context:
     #
     # ```
-    # app.on_start do |api|
+    # app.on_start do |window|
     #   Fiber::ExecutionContext::Isolated.new("clock") do
     #     loop do
     #       sleep 1.second
-    #       api.publish("time", Time.utc.to_s("%H:%M:%S")) # thread safe, no-op after quit
+    #       app.publish("time", Time.utc.to_s("%H:%M:%S")) # thread safe, to every window
     #     end
     #   end
     # end
     # ```
-    def on_start(&block : Api, NativeWindow -> Nil) : self
+    def on_start(&block : Window -> Nil) : self
       @start_hooks << block
       self
     end
 
-    # Opens the window and blocks until the app quits. If startup fails, the
-    # error is logged and shown in a native dialog, and the process exits with 1.
+    # Runs *block* on the UI thread for every window that opens, the main
+    # window included, before its page loads.
+    def on_window_open(&block : Window -> Nil) : self
+      @open_hooks << block
+      self
+    end
+
+    # Runs *block* on the UI thread with the label of every window that
+    # closed, however it closed.
+    def on_window_close(&block : String -> Nil) : self
+      @close_hooks << block
+      self
+    end
+
+    # Runs *block* on the UI thread when the last window closed by itself
+    # (not after `quit`), instead of quitting: the app keeps running without
+    # a window, e.g. to open one later (`dispatch` + `open_window`). On macOS
+    # a click on the Dock icon opens the main window again then. Call `quit`
+    # to end it.
+    def on_all_closed(&block : -> Nil) : self
+      @all_closed = block
+      self
+    end
+
+    # Opens the main window and blocks until the app quits. If startup fails,
+    # the error is logged and shown in a native dialog, and the process exits
+    # with 1.
     #
     # Call it on the main thread (not from a fiber in another execution
-    # context): the window lives there, see `RadbasView.ui_thread`.
+    # context): the windows live there, see `RadbasView.ui_thread`.
     def run : Nil
       unless Thread.current.same?(RadbasView.ui_thread)
         raise "#{self.class}#run must be called on the main thread"
       end
       log_file = AppLog.setup(state_dir, @debug)
       Log.info { "#{@info.name} #{@info.version} starting" }
+      @started = Time.instant
 
       begin
-        open_window(Time.instant)
+        start
         Log.info { "quit" }
       rescue ex
         fail(ex, log_file)
       end
     end
 
-    # Logs and the window placement, see `AppDirs.state`.
+    # Logs and the windows' placements, see `AppDirs.state`.
     def state_dir : Path
       AppDirs.state(@info.id)
     end
 
+    # Opens a window with the page at *path* (`index.html` by default; with a
+    # query or hash: `index.html#/settings`, or another page of a Vite
+    # multi-page build: `settings.html`), or brings the open window with
+    # *label* to the front and returns it. *label* names the window (letters,
+    # digits, `_` and `-`, see `Window::LABEL`): its placement is saved for
+    # the next time a window with that label opens. The other options default
+    # to those of `App.new`; *title* to the app's name. An *owner* window
+    # keeps the new one above it and closes it when it closes.
+    #
+    # UI thread, once the app runs: in `on_start`, a sync handler or a
+    # `dispatch` block. The window appears once its page has loaded.
+    def open_window(label : String, *, path : String? = nil, title : String? = nil, size : Size? = nil,
+                    min_size : Size? = nil, frameless : Bool? = nil, color : NativeWindow::RGB? = nil,
+                    owner : Window? = nil, confirm_close : Bool? = nil) : Window
+      ui_thread!("open_window")
+      event_loop = @event_loop || raise "#{self.class}#open_window needs the app to run (on_start, a handler)"
+      raise ArgumentError.new("invalid window label '#{label}'") unless Window.valid_label?(label)
+      if open = window(label)
+        open.focus
+        return open
+      end
+      if owner && owner.closed?
+        raise ArgumentError.new("the owner window '#{owner.label}' is closed")
+      end
+      page = page_location(path)
+      @quitting = false
+
+      title ||= @info.name
+      view = WebView.new(title, @debug, state_dir, owner.try(&.view))
+      native = begin
+        configure(view, label, size, min_size, frameless, color)
+      rescue ex
+        view.close
+        raise ex
+      end
+      window = Window.new(label, title, view, native, @router, @workers, owner, placement_file(label))
+      view.on_close_request = close_request(window, confirm_close.nil? ? @confirm_close : confirm_close)
+      view.on_closed = -> { closed(window, event_loop) }
+      view.on_focus = -> { focused(window) }
+      view.on_crash = ->(detail : String) { crashed(window, detail) }
+      @windows_lock.synchronize { @windows[label] = window }
+      Log.debug { "window '#{label}' created after #{elapsed_ms} ms" }
+
+      if label == MAIN && !@main_opened
+        @main_opened = true
+        @start_hooks.each(&.call(window))
+      end
+      @open_hooks.each(&.call(window))
+      load_page(window, page)
+      publish_event("opened", window)
+      window
+    end
+
+    # The open window with *label*, nil if there is none.
+    def window(label : String) : Window?
+      @windows_lock.synchronize { @windows[label]? }
+    end
+
+    # The open windows, in the order they opened.
+    def windows : Array(Window)
+      @windows_lock.synchronize { @windows.values }
+    end
+
+    # The window that was focused last, nil if it's closed.
+    def focused_window : Window?
+      @focused.try { |label| window(label) }
+    end
+
+    # Calls `__message(topic, payload)` in every window's page (`onTopic` in
+    # `@radbas/view`). Safe to call from any thread. `Window#publish` sends
+    # to one.
+    def publish(topic : String, payload) : Nil
+      windows.each(&.publish(topic, payload))
+    end
+
+    # Runs *block* on the UI thread, soon, e.g. to open a window from a
+    # background thread. Safe to call from any thread; does nothing before
+    # `run` and after the app quit.
+    def dispatch(&block : ->) : Nil
+      EventLoop.instance?.try &.dispatch(&block)
+    end
+
+    # Quits the app: every window is asked to close (`Window#request_close`,
+    # see `confirm_close`), and the app ends once the last one closed. A page
+    # that keeps its window open stops the quit; the next window to open
+    # forgets it. *force* closes them without asking. Safe to call from any
+    # thread, like Cmd+Q and Dock "Quit".
+    def quit(force : Bool = false) : Nil
+      dispatch do
+        @quitting = true
+        open = windows
+        if open.empty?
+          @event_loop.try &.terminate
+        else
+          open.each { |window| force ? window.close_now : window.request_close }
+        end
+      end
+    end
+
     # *started*: when `run` was called, for the startup times in the debug log
-    private def open_window(started : Time::Instant) : Nil
+    private def start : Nil
       NativeWindow.app_id = @info.id
-      event_loop = EventLoop.start
-      NativeWindow.install_menu(@info.name)
-      view = nil
-      api = nil
+      event_loop = @event_loop = EventLoop.start
       begin
-        view = WebView.new(@info.name, @debug, state_dir)
-        Log.debug { "web view created after #{elapsed_ms(started)} ms" }
-        view.on_closed = -> { event_loop.terminate }
-        window = configure(view)
-        api = Api.new(view, @workers)
-        quit = quitter(view, window, api)
-        view.on_crash = ->(detail : String) { crashed(detail, quit) }
-
-        view.on_close_request = if @confirm_close
-                                  prompt = ClosePrompt.new(view, api, quit)
-                                  -> { prompt.request }
-                                else
-                                  quit
-                                end
-        event_loop.on_quit_request = -> { view.request_close }
-        register_builtins(api, window, quit)
-        @routes.each(&.call(api))
-        @start_hooks.each(&.call(api, window))
-
-        load_page(view, started)
+        NativeWindow.install_menu(@info.name)
+        event_loop.on_quit_request = -> { quit }
+        event_loop.on_reopen = -> { open_window(MAIN) if @windows.empty?; nil }
+        open_window(MAIN)
         event_loop.run
       ensure
-        api.try &.close
-        view.try &.close
+        @quitting = true
+        windows.reverse_each(&.close_now)
         event_loop.destroy
       end
     end
 
     # Everything up to `show` configures the hidden window, so its first
     # frame is already right.
-    private def configure(view : WebView) : NativeWindow
-      view.min_size = @min_size
-      view.size = @size
+    private def configure(view : WebView, label : String, size : Size?, min_size : Size?, frameless : Bool?,
+                          color : NativeWindow::RGB?) : NativeWindow
+      view.min_size = min_size || @min_size
+      view.size = size || @size
       view.disable_zoom
-      window = NativeWindow.new(view)
-      window.background = @color
+      native = NativeWindow.new(view)
+      native.background = color || @color
       # after `size=`: Windows and macOS shrink the hidden window by the title bar, so the page keeps its size
-      window.frameless! if @frameless
-      @icon.try { |icon| window.icon = icon }
-      window.restore_placement(placement_file)
-      window
+      native.frameless! if frameless.nil? ? @frameless : frameless
+      @icon.try { |icon| native.icon = icon }
+      native.restore_placement(placement_file(label))
+      native
     end
 
-    private def placement_file : Path
-      state_dir / "window"
+    # `window` for the main window, as before there were more
+    private def placement_file(label : String) : Path
+      label == MAIN ? state_dir / "window" : state_dir / "window-#{label}"
     end
 
-    # The one way to quit, for the close button, Alt+F4, Cmd+Q, `win.close()`
-    # and a crash alike: the placement has to be saved while the window still
-    # exists.
-    private def quitter(view : WebView, window : NativeWindow, api : Api) : Proc(Nil)
-      -> do
-        unless view.closed?
-          window.save_placement(placement_file)
-          api.close
-          view.close
-        end
+    private def close_request(window : Window, confirm : Bool) : Proc(Nil)
+      return -> { window.close_now } unless confirm
+      prompt = ClosePrompt.new(window.view, window.api, -> { window.close_now })
+      window.close_prompt = prompt
+      -> { prompt.request }
+    end
+
+    # `WebView#on_closed`: the window is gone, however it was closed
+    private def closed(window : Window, event_loop : EventLoop) : Nil
+      window.closed
+      label = window.label
+      @windows_lock.synchronize { @windows.delete(label) if @windows[label]?.same?(window) }
+      @focused = nil if @focused == label
+      Log.debug { "window '#{label}' closed" }
+      @close_hooks.each do |hook|
+        hook.call(label)
+      rescue ex
+        Log.error(exception: ex) { "on_window_close failed" }
+      end
+      publish_event("closed", window)
+      return unless @windows.empty?
+
+      if (all_closed = @all_closed) && !@quitting
+        all_closed.call
+      else
+        event_loop.terminate
       end
     end
 
-    # see `WebView#on_crash`
-    private def crashed(detail : String, quit : Proc(Nil)) : Nil
-      Log.fatal { "the page stopped: #{detail}, quitting" }
-      NativeWindow.alert("#{@info.name} stopped", "The page stopped unexpectedly (#{detail}), the app will close.\n\n" \
-                                                  "Log: #{state_dir / "app.log"}")
-      quit.call
+    private def focused(window : Window) : Nil
+      return if @focused == window.label
+      @focused = window.label
+      publish_event("focused", window)
     end
 
-    # sync: they run on the UI thread, required for anything touching the window
-    private def register_builtins(api : Api, window : NativeWindow, quit : Proc(Nil)) : Nil
-      WindowHandler.new(window, quit).register(api)
-      ShellHandler.new(window).register(api)
-      LogHandler.new.register(api)
-      DialogHandler.new(window).register(api)
+    # `window/opened`, `window/closed`, `window/focused` to every page
+    # (`onWindowEvent` in `@radbas/view`)
+    private def publish_event(kind : String, window : Window) : Nil
+      publish("window/#{kind}", {label: window.label})
     end
 
-    private def load_page(view : WebView, started : Time::Instant) : Nil
+    # see `WebView#on_crash`: the window closes, the others stay
+    private def crashed(window : Window, detail : String) : Nil
+      Log.error { "the page in window '#{window.label}' stopped: #{detail}, closing it" }
+      # one alert at a time, a browser process that's gone takes every window
+      unless @alerting
+        @alerting = true
+        begin
+          NativeWindow.alert("#{@info.name} stopped", "The page stopped unexpectedly (#{detail}), " \
+                                                      "the window will close.\n\nLog: #{state_dir / "app.log"}")
+        ensure
+          @alerting = false
+        end
+      end
+      window.close_now
+    end
+
+    # sync: they run on the UI thread, required for anything touching a window
+    private def register_builtins : Nil
+      WindowHandler.new(self).register(@router)
+      ShellHandler.new.register(@router)
+      LogHandler.new.register(@router)
+      DialogHandler.new.register(@router)
+    end
+
+    # *page*: see `page_location`
+    private def load_page(window : Window, page : {String?, String}) : Nil
+      view = window.view
       # `__debug` lets the page keep its dev tools shortcuts, `__radbasView`
-      # lets `@radbas/view` warn about a version mismatch
-      view.add_init_script("window.__debug = #{@debug}; window.__radbasView = #{VERSION.to_json};")
-      if url = dev_url
+      # lets `@radbas/view` warn about a version mismatch, `__radbasWindow`
+      # is the window's label (`win.label`)
+      view.add_init_script("window.__debug = #{@debug}; window.__radbasView = #{VERSION.to_json}; " \
+                           "window.__radbasWindow = #{window.label.to_json};")
+      url, path = page
+      if url
         Log.info { "loading the page from #{url} (#{DEV_URL})" }
         view.load_url(url)
       else
-        view.load(@page.files)
+        view.load(@page.files, path)
       end
-      Log.debug { "page loading after #{elapsed_ms(started)} ms" }
+      label = window.label
       view.show_when_ready(SHOW_TIMEOUT) do |ready|
         if ready
-          Log.debug { "window shown after #{elapsed_ms(started)} ms, the page has loaded" }
+          Log.debug { "window '#{label}' shown after #{elapsed_ms} ms, the page has loaded" }
         else
-          Log.warn { "the page hasn't loaded after #{SHOW_TIMEOUT.total_seconds} s, showing the window anyway" }
+          Log.warn { "the page of window '#{label}' hasn't loaded after #{SHOW_TIMEOUT.total_seconds} s, showing it anyway" }
         end
       end
     end
 
-    private def elapsed_ms(started : Time::Instant) : Int64
-      (Time.instant - started).total_milliseconds.to_i64
+    # Where a window shows *path* of the page: {the URL on the dev server
+    # (`DEV_URL`) or nil, the path in the embedded page}. Raises
+    # `ArgumentError` for a path that isn't one of the page's.
+    protected def self.page_location(path : String?, dev : String?) : {String?, String}
+      if path
+        uri = URI.parse(path)
+        if uri.scheme || uri.host || path.starts_with?("//")
+          raise ArgumentError.new("'#{path}' isn't a path of the page")
+        end
+      end
+      embedded = path.try(&.lchop('/')).presence || WebView::INDEX
+      return {nil, embedded} unless dev
+      # the dev URL as it is for the start page, it may name its own
+      {path ? URI.parse(dev).resolve(path).to_s : dev, embedded}
+    end
+
+    private def page_location(path : String?) : {String?, String}
+      App.page_location(path, dev_url)
+    end
+
+    private def elapsed_ms : Int64
+      (Time.instant - @started).total_milliseconds.to_i64
+    end
+
+    private def ui_thread!(name : String) : Nil
+      return if Thread.current.same?(RadbasView.ui_thread)
+      raise "#{self.class}##{name} must be called on the UI thread (a sync handler, on_start or dispatch)"
     end
 
     # Debug builds load the page from `$RADBAS_VIEW_DEV_URL` if it's set,

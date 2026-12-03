@@ -69,6 +69,9 @@ module RadbasView
       private ORIGIN = "#{SCHEME}://app/"
     {% end %}
 
+    # The start page of the embedded page, see `load`.
+    INDEX = "index.html"
+
     # Calls with `fetch` go to `ORIGIN` + this + `<id>/<action>`, see `answer`.
     IPC_PATH = "__ipc/"
 
@@ -272,7 +275,7 @@ module RadbasView
     # `/`) gets from *files*. `/` is `index.html`.
     def self.resource(files : Hash(String, Bytes), path : String) : Resource
       name = URI.decode(path).lchop('/')
-      name = "index.html" if name.empty?
+      name = INDEX if name.empty?
       if body = files[name]?
         type = MIME.from_filename(name, "application/octet-stream").partition(';')[0].strip
         Resource.new(200, type, body)
@@ -305,11 +308,12 @@ module RadbasView
       Log.error(exception: ex) { "can't answer '#{request.action}'" } rescue nil
     end
 
-    # Shows `index.html` from *files* (see `Page`), served with the other
-    # files from the app's own origin (`ORIGIN`).
-    def load(files : Hash(String, Bytes)) : Nil
+    # Shows *path* (`index.html`, may have a query or hash) from *files* (see
+    # `Page`), served with the other files from the app's own origin
+    # (`ORIGIN`).
+    def load(files : Hash(String, Bytes), path : String = INDEX) : Nil
       @files = files
-      open_page("#{ORIGIN}index.html")
+      open_page("#{ORIGIN}#{path.lchop('/')}")
     end
 
     # Shows *url* instead of the embedded page, e.g. the Vite dev server.

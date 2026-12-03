@@ -283,16 +283,14 @@ app.handle("saw_cancel", Int32, mode: :async) do |count|
 end
 
 result = nil
-app.on_start do |api|
-  api.handle("publish", Nil) { api.publish("tick", {n: 1}) }
-  api.handle("publish_size", String, mode: :async) do |text|
-    api.publish("tick", nil)
-    text.size
-  end
-  api.handle("burst", Int32) { |count| count.times { |i| api.publish("burst", i) } }
-  api.handle("bad_publish", Nil) { {"ok", "bad", "ok"}.each { |topic| api.publish(topic, nil) } }
-  api.handle("done", JSON::Any) { |payload| result = payload; nil }
+app.handle("publish", Nil) { |_, call| call.window.publish("tick", {n: 1}) }
+app.handle("publish_size", String, mode: :async) do |text, call|
+  call.window.publish("tick", nil)
+  text.size
 end
+app.handle("burst", Int32) { |count, call| count.times { |i| call.window.publish("burst", i) } }
+app.handle("bad_publish", Nil) { |_, call| {"ok", "bad", "ok"}.each { |topic| call.window.publish(topic, nil) } }
+app.handle("done", JSON::Any) { |payload| result = payload; nil }
 
 # in case the page never gets to call `done`
 Fiber::ExecutionContext::Isolated.new("watchdog") do

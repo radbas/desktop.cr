@@ -4,8 +4,9 @@ require "./api_router"
 require "./web_view"
 
 module RadbasView
-  # JS bridge: the page calls `__call(action, payload)` (see
-  # `WebView::BRIDGE`). Small calls are posted as `{id, action, payload}`
+  # JS bridge of one window: its page calls `__call(action, payload)` (see
+  # `WebView::BRIDGE`), the handlers come from the `ApiRouter` all windows
+  # share. Small calls are posted as `{id, action, payload}`
   # and answered with `__reply(id, result)`; the embedded page makes large
   # and binary ones with `fetch` or through shared buffers
   # (`WebView#on_request`), answered with the response. Either way the result
@@ -58,6 +59,24 @@ module RadbasView
 
       def size : Int32
         @lock.synchronize { @entries.size }
+      end
+    end
+
+    # The threads async handlers run on, shared by every window's `Api`,
+    # started on first use.
+    class Workers
+      @context : Fiber::ExecutionContext::Parallel?
+      @lock = Mutex.new
+
+      def initialize(@count : Int32 = 4)
+      end
+
+      def spawn(&block : ->) : Nil
+        context = @lock.synchronize do
+          # `run` blocks the main thread inside C, async work needs its own threads
+          @context ||= Fiber::ExecutionContext::Parallel.new("api", @count)
+        end
+        context.spawn(&block)
       end
     end
 
@@ -122,17 +141,17 @@ module RadbasView
       end
     end
 
-    @router = ApiRouter.new
     @stash = Stash.new
     # the calls whose handlers haven't returned yet, by id
     @calls = {} of Int64 => Call
     @calls_lock = Mutex.new
-    # `view.run` blocks the main thread inside C, so async work needs its own threads
-    @workers : Fiber::ExecutionContext::Parallel?
     @outbox = Outbox.new
 
-    # *workers*: threads for async handlers
-    def initialize(@view : WebView, @worker_count : Int32 = 4)
+    # The window handlers get as `Call#window`.
+    property window : Window?
+
+    # *router*: the handlers, *workers*: where async ones run
+    def initialize(@view : WebView, @router : ApiRouter = ApiRouter.new, @workers : Workers = Workers.new)
       view.on_message { |message| receive(message) }
       view.on_request { |request| take(request) }
       view.on_page_load = -> { cancel_calls }
@@ -286,12 +305,6 @@ module RadbasView
       end
     end
 
-    # Registers *block* for `call(name, payload)`, with the payload as a
-    # *type* and optionally the `Call`, see `App#handle`.
-    def handle(name : String, type : T.class, mode : HandlerMode = :sync, &block : T, Call -> U) : Nil forall T, U
-      @router.register(name, type, mode, &block)
-    end
-
     # Calls `__message(topic, payload)` in the page, after the replies and
     # messages sent before. Safe to call from any thread. Does nothing after
     # `close`.
@@ -299,11 +312,17 @@ module RadbasView
       send(Api.message_script(topic, payload))
     end
 
-    # Stops talking to the view, call before it's destroyed. Async handlers
+    # Stops talking to the view, call before it's closed. Async handlers
     # still running finish, but their results are dropped, and sync ones that
-    # haven't started yet don't run.
+    # haven't started yet don't run. The handlers still running are told
+    # their call is cancelled.
     def close : Nil
       @outbox.close
+      cancel_calls
+    end
+
+    def closed? : Bool
+      @outbox.closed?
     end
 
     # A new page started, the calls of the page before are cancelled: their
@@ -341,7 +360,7 @@ module RadbasView
     # A `Call` for page id *id*, its messages go to the outbox. *gone*: see
     # `Call.new`.
     private def start(id : Int64, gone : Proc(Bool)? = nil) : Call
-      call = Call.new(id, ->(json : String) { send(Api.channel_script(id, json)) }, gone)
+      call = Call.new(id, ->(json : String) { send(Api.channel_script(id, json)) }, gone, window: @window)
       @calls_lock.synchronize { @calls[id] = call }
       call
     end
@@ -359,7 +378,7 @@ module RadbasView
           deliver.call(run(action, body, call), true)
         end
       in .async?
-        workers.spawn { deliver.call(run(action, body, call), false) }
+        @workers.spawn { deliver.call(run(action, body, call), false) }
       end
     end
 
@@ -399,10 +418,6 @@ module RadbasView
       body = request.body.as?(String).try(&.to_i64?).try { |number| @stash.take(number) }
       reply = body ? ApiRouter::Reply.new(body) : @router.error("result not found")
       @view.dispatch { @view.finish(request, Api.response(reply, 0)) unless @outbox.closed? }
-    end
-
-    private def workers : Fiber::ExecutionContext::Parallel
-      @workers ||= Fiber::ExecutionContext::Parallel.new("api", @worker_count)
     end
 
     # any thread

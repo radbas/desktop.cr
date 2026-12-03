@@ -1,11 +1,12 @@
 require "json"
-require "../api"
+require "../api_router"
 require "../native_window"
+require "../window"
 
 module RadbasView
   # Native file dialogs, `dialog` in `@radbas/view` and
-  # `NativeWindow#open_dialog`. Sync, the dialog runs a nested event loop on
-  # the UI thread.
+  # `Window#open_dialog`, modal to the window that called. Sync, the dialog
+  # runs a nested event loop on the UI thread.
   #
   # payload: `Options` or null
   # result:  the chosen paths (open) / path (save), null when cancelled
@@ -41,28 +42,25 @@ module RadbasView
       end
     end
 
-    def initialize(@window : NativeWindow)
+    def register(router : ApiRouter) : Nil
+      router.register("dialog/open", Options?) { |options, call| open(options || Options.new, call.window) }
+      router.register("dialog/save", Options?) { |options, call| save(options || Options.new, call.window) }
     end
 
-    def register(api : Api) : Nil
-      api.handle("dialog/open", Options?) { |options| open(options || Options.new) }
-      api.handle("dialog/save", Options?) { |options| save(options || Options.new) }
-    end
-
-    def open(options : Options) : Array(String)?
+    def open(options : Options, window : Window) : Array(String)?
       filters = options.file_filters
       modal do
-        @window.open_dialog(title: options.title, default_path: options.default_path, filters: filters,
+        window.open_dialog(title: options.title, default_path: options.default_path, filters: filters,
           multiple: options.multiple || false, directory: options.directory || false)
       end
     end
 
-    def save(options : Options) : String?
+    def save(options : Options, window : Window) : String?
       {"multiple" => options.multiple, "directory" => options.directory}.each do |key, value|
         raise ApiError.new("'#{key}' is only for the open dialog") unless value.nil?
       end
       filters = options.file_filters
-      modal { @window.save_dialog(title: options.title, default_path: options.default_path, filters: filters) }
+      modal { window.save_dialog(title: options.title, default_path: options.default_path, filters: filters) }
     end
 
     private def modal(&)

@@ -21,6 +21,15 @@ describe LogHandler do
     end
   end
 
+  it "prefixes messages from other windows with the label" do
+    Log.capture("view") do |logs|
+      handler.call(LogHandler::Entry.new("hi", "info"), "settings")
+      handler.call(LogHandler::Entry.new("hi", "info"), App::MAIN)
+      logs.next(:info, "[settings] hi")
+      logs.next(:info, "hi")
+    end
+  end
+
   it "needs a message" do
     expect_raises(JSON::SerializableError) { LogHandler::Entry.from_json(%({"level": "info"})) }
   end

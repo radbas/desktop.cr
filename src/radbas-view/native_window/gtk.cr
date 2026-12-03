@@ -107,7 +107,7 @@ module RadbasView
         LibGtk.gtk_widget_unrealize(@handle)
       end
       LibGtk.gtk_window_set_titlebar(@handle, LibGtk.gtk_box_new(0, 0))
-      LibGtk.g_object_set_data(@handle, FRAMELESS_KEY, Pointer(Void).new(1))
+      LibGtk.g_object_set_data(@handle, FRAMELESS_KEY, Pointer(Void).new(1_u64))
       round_corners
       LibGtk.gtk_widget_show(@handle) if shown
     end
