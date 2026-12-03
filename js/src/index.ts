@@ -8,5 +8,5 @@ export { dialog } from './dialog.ts';
 export type { FileFilter, OpenDialogOptions, SaveDialogOptions } from './dialog.ts';
 export { log, openUrl } from './shell.ts';
 export { onAnyTopic, onTopic } from './topics.ts';
-export { onCloseRequest, onWindowState, win } from './window.ts';
-export type { Edge, WindowState } from './window.ts';
+export { emit, emitTo, onCloseRequest, onWindowEvent, onWindowState, quit, win, windows } from './window.ts';
+export type { Edge, OpenWindowOptions, WindowEvent, WindowInfo, WindowState } from './window.ts';

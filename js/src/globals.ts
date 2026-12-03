@@ -19,6 +19,10 @@ declare global {
   // set by the Crystal side (`App#run`): version of the radbas-view shard
   var __radbasView: string | undefined;
 
+  // set by the Crystal side (`App#open_window`): the window's label, use
+  // `win.label` instead; undefined on the dev server
+  var __radbasWindow: string | undefined;
+
   // set by topics.ts, receives `Api#publish`
   var __message: ((topic: string, data: unknown) => void) | undefined;
 }
