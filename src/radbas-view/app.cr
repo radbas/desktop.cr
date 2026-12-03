@@ -53,6 +53,7 @@ module RadbasView
     @windows = {} of String => Window
     @windows_lock = Mutex.new
     @event_loop : EventLoop?
+    # when `run` was called: the first window's times in the debug log count from it
     @started = Time.instant
     @start_hooks = [] of Proc(Window, Nil)
     @open_hooks = [] of Proc(Window, Nil)
@@ -222,6 +223,8 @@ module RadbasView
       end
       page = page_location(path)
       @quitting = false
+      # the first window counts from `run`, the startup time; the others from here
+      started = @main_opened ? Time.instant : @started
 
       title ||= @info.name
       view = WebView.new(title, @debug, state_dir, owner.try(&.view))
@@ -237,14 +240,14 @@ module RadbasView
       view.on_focus = -> { focused(window) }
       view.on_crash = ->(detail : String) { crashed(window, detail) }
       @windows_lock.synchronize { @windows[label] = window }
-      Log.debug { "window '#{label}' created after #{elapsed_ms} ms" }
+      Log.debug { "window '#{label}' created after #{elapsed_ms(started)} ms" }
 
       if label == MAIN && !@main_opened
         @main_opened = true
         @start_hooks.each(&.call(window))
       end
       @open_hooks.each(&.call(window))
-      load_page(window, page)
+      load_page(window, page, started)
       publish_event("opened", window)
       window
     end
@@ -295,7 +298,6 @@ module RadbasView
       end
     end
 
-    # *started*: when `run` was called, for the startup times in the debug log
     private def start : Nil
       NativeWindow.app_id = @info.id
       event_loop = @event_loop = EventLoop.start
@@ -401,8 +403,8 @@ module RadbasView
       DialogHandler.new.register(@router)
     end
 
-    # *page*: see `page_location`
-    private def load_page(window : Window, page : {String?, String}) : Nil
+    # *page*: see `page_location`; *started*: what the debug log's time counts from
+    private def load_page(window : Window, page : {String?, String}, started : Time::Instant) : Nil
       view = window.view
       # `__debug` lets the page keep its dev tools shortcuts, `__radbasView`
       # lets `@radbas/view` warn about a version mismatch, `__radbasWindow`
@@ -419,7 +421,7 @@ module RadbasView
       label = window.label
       view.show_when_ready(SHOW_TIMEOUT) do |ready|
         if ready
-          Log.debug { "window '#{label}' shown after #{elapsed_ms} ms, the page has loaded" }
+          Log.debug { "window '#{label}' shown after #{elapsed_ms(started)} ms, the page has loaded" }
         else
           Log.warn { "the page of window '#{label}' hasn't loaded after #{SHOW_TIMEOUT.total_seconds} s, showing it anyway" }
         end
@@ -446,8 +448,8 @@ module RadbasView
       App.page_location(path, dev_url)
     end
 
-    private def elapsed_ms : Int64
-      (Time.instant - @started).total_milliseconds.to_i64
+    private def elapsed_ms(since : Time::Instant) : Int64
+      (Time.instant - since).total_milliseconds.to_i64
     end
 
     private def ui_thread!(name : String) : Nil
