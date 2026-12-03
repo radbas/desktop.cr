@@ -333,8 +333,11 @@ module RadbasView
       label == MAIN ? state_dir / "window" : state_dir / "window-#{label}"
     end
 
+    # `WebView#on_close_request`: runs inside the OS's close callback
+    # (`windowShouldClose:`, `delete-event`, `WM_CLOSE`), the window closes
+    # once that returned
     private def close_request(window : Window, confirm : Bool) : Proc(Nil)
-      return -> { window.close_now } unless confirm
+      return -> { window.view.dispatch { window.close_now } } unless confirm
       prompt = ClosePrompt.new(window.view, window.api, -> { window.close_now })
       window.close_prompt = prompt
       -> { prompt.request }
