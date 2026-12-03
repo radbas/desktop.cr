@@ -1,0 +1,25 @@
+#!/usr/bin/env sh
+# Type-checks the code of every platform on this machine: the Linux build never
+# compiles the macOS and Windows code. Only code that is called gets checked;
+# nothing is linked or run, so the app still has to run on each platform.
+#
+#   bin/cross-check
+#
+# Needs `shards install` and the page build (`pnpm build`) in template/, because
+# the template embeds view/dist at compile time.
+set -e
+cd "$(dirname "$0")/.."
+
+if [ ! -d template/lib ] || [ ! -d template/view/dist ]; then
+  echo "run 'shards install' in template/ and 'pnpm build' in template/view/ first" >&2
+  exit 1
+fi
+
+for target in x86_64-linux-gnu aarch64-apple-darwin x86_64-apple-darwin x86_64-windows-msvc; do
+  echo "$target"
+  crystal build --no-codegen --target "$target" spec/*_spec.cr
+  for f in spec/manual/*.cr; do
+    crystal build --no-codegen --target "$target" "$f"
+  done
+  (cd template && crystal build --no-codegen --target "$target" src/main.cr)
+done

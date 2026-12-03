@@ -409,6 +409,7 @@ show up there without publishing anything.
 pnpm install                # root: js/ and template/view/
 shards install              # root: ameba for the specs and linting
 crystal spec                # shard specs
+bin/cross-check             # type-checks the macOS and Windows code too (no Mac or Windows needed)
 shards build ameba && bin/ameba
 pnpm typecheck && pnpm lint # both packages
 pnpm test                   # js/: the Vite plugin and the bridge script (js/inject/bridge.js)
@@ -419,6 +420,10 @@ shards install
 crystal run src/main.cr     # debug build: dev tools (F12, right click → Inspect), debug log
 bin/radbas-view build       # release build
 ```
+
+`bin/cross-check` type-checks the specs, `spec/manual/` and the template for Linux, macOS (arm64, x86_64) and Windows
+without linking: it catches compile errors in the other platforms' code, but only in code that is called, and the app
+still has to run on each platform.
 
 `crystal run` embeds `view/dist` too, so rebuild the page (`pnpm build` in `template/view/`) after changing it.
 
