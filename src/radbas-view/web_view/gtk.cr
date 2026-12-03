@@ -10,22 +10,17 @@ module RadbasView
     protected getter browser : Void*
 
     @manager : Void*
-    @loop : Void*
-    @destroy_handler : LibC::ULong = 0
-    @delete_handler : LibC::ULong = 0
 
-    def initialize(title : String, debug : Bool, state_dir : Path)
-      raise Error.new("GTK can't be initialized (no display?)") if LibGtk.gtk_init_check(nil, nil) == 0
-      WebView.avoid_dmabuf_bug
-
+    def initialize(title : String, debug : Bool, state_dir : Path, owner : WebView? = nil)
       @window = LibGtk.gtk_window_new(LibGtk::WINDOW_TOPLEVEL)
       LibGtk.gtk_window_set_title(@window, title)
+      # above its owner
+      owner.try { |parent| LibGtk.gtk_window_set_transient_for(@window, parent.window) }
       @manager = LibWebKit.webkit_user_content_manager_new
       if LibWebKit.webkit_user_content_manager_register_script_message_handler(@manager, HANDLER) == 0
         raise Error.new("can't register the WebKit script message handler")
       end
       @browser = LibWebKit.webkit_web_view_new_with_user_content_manager(@manager)
-      @loop = LibGtk.g_main_loop_new(nil, 0)
 
       settings = LibWebKit.webkit_web_view_get_settings(@browser)
       LibWebKit.webkit_settings_set_javascript_can_access_clipboard(settings, 1)
@@ -36,15 +31,22 @@ module RadbasView
       LibGtk.gtk_container_add(@window, @browser)
       LibGtk.gtk_widget_show(@browser)
       LibGtk.gtk_widget_grab_focus(@browser)
+      # `scheme_request` finds the view by its browser; this also keeps self
+      # alive as long as the window, the signals below get it as their data
+      track(@browser)
 
-      # self lives as long as the window
-      on_destroy = ->(_widget : Void*, data : Void*) { data.as(WebView).terminate }
-      @destroy_handler = LibGtk.g_signal_connect_data(@window, "destroy", on_destroy.pointer, self.as(Void*), nil, 0)
-      # TRUE keeps the window, `on_close_request` quits instead
+      on_destroy = ->(_widget : Void*, data : Void*) { data.as(WebView).closed }
+      LibGtk.g_signal_connect_data(@window, "destroy", on_destroy.pointer, self.as(Void*), nil, 0)
+      # TRUE keeps the window, `on_close_request` decides instead
       on_delete = ->(_widget : Void*, _event : Void*, data : Void*) : LibGtk::Gboolean {
         data.as(WebView).close_requested ? 0 : 1
       }
-      @delete_handler = LibGtk.g_signal_connect_data(@window, "delete-event", on_delete.pointer, self.as(Void*), nil, 0)
+      LibGtk.g_signal_connect_data(@window, "delete-event", on_delete.pointer, self.as(Void*), nil, 0)
+      on_focus = ->(_widget : Void*, _event : Void*, data : Void*) : LibGtk::Gboolean {
+        data.as(WebView).focused
+        0
+      }
+      LibGtk.g_signal_connect_data(@window, "focus-in-event", on_focus.pointer, self.as(Void*), nil, 0)
       on_message = ->(_manager : Void*, result : Void*, data : Void*) {
         value = LibWebKit.jsc_value_to_string(LibWebKit.webkit_javascript_result_get_js_value(result))
         message = String.new(value)
@@ -58,30 +60,7 @@ module RadbasView
       on_terminated = ->(_browser : Void*, reason : Int32, data : Void*) { data.as(WebView).web_process_terminated(reason) }
       LibGtk.g_signal_connect_data(@browser, "web-process-terminated", on_terminated.pointer, self.as(Void*), nil, 0)
 
-      # one window per process, so the default context's scheme is ours; secure
-      # and CORS enabled, so the page gets a secure context and can load
-      # module scripts from its own origin
-      context = LibWebKit.webkit_web_view_get_context(@browser)
-      on_request = ->(request : Void*, data : Void*) { data.as(WebView).respond(request) }
-      LibWebKit.webkit_web_context_register_uri_scheme(context, SCHEME, on_request.pointer, self.as(Void*), nil)
-      security = LibWebKit.webkit_web_context_get_security_manager(context)
-      LibWebKit.webkit_security_manager_register_uri_scheme_as_secure(security, SCHEME)
-      LibWebKit.webkit_security_manager_register_uri_scheme_as_cors_enabled(security, SCHEME)
-
       add_init_script(WebView.bridge(POST, ORIGIN))
-    end
-
-    # WebKit >= 2.42 shows a blank page with its DMA-BUF renderer on X11
-    # with the NVIDIA driver (https://bugs.webkit.org/show_bug.cgi?id=261874).
-    # Has to run before the first web view starts its web process.
-    protected def self.avoid_dmabuf_bug : Nil
-      return if ENV.has_key?("WEBKIT_DISABLE_DMABUF_RENDERER")
-      return unless LibWebKit.webkit_get_major_version == 2 && LibWebKit.webkit_get_minor_version >= 42
-      return unless Dir.exists?("/sys/module/nvidia")
-      display = LibGtk.gdk_display_get_default
-      return if display.null? || String.new(LibGtk.g_type_name_from_instance(display)) != "GdkX11Display"
-      Log.info { "X11 with the NVIDIA driver, disabling WebKit's DMA-BUF renderer" }
-      ENV["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
     end
 
     # On a resize WebKit keeps showing its last frame until the web process
@@ -142,6 +121,19 @@ module RadbasView
       LibWebKit.webkit_web_view_load_uri(@browser, url)
     end
 
+    # A `radbas:` request, from any web view (the scheme is registered once,
+    # see `EventLoop`): goes to the view it came from. Nothing may raise into C.
+    protected def self.scheme_request(request : Void*) : Nil
+      if view = find(LibWebKit.webkit_uri_scheme_request_get_web_view(request))
+        view.respond(request)
+      else
+        LibGtk.g_object_ref(request)
+        finish_request(request, Resource.text(410, "the window is closed"))
+      end
+    rescue ex
+      Log.error(exception: ex) { "can't answer a #{SCHEME}: request" } rescue nil
+    end
+
     # a `radbas:` request: answered right away, or kept (referenced) until
     # `complete` if it's a call. Nothing may raise into C.
     protected def respond(request : Void*) : Nil
@@ -181,6 +173,12 @@ module RadbasView
     end
 
     private def complete(request : Void*, resource : Resource?) : Nil
+      WebView.finish_request(request, resource)
+    end
+
+    # answers *request* with *resource* (with nil only lets go of it) and
+    # drops the reference `respond` took
+    protected def self.finish_request(request : Void*, resource : Resource?) : Nil
       return unless resource
       body = resource.body
       bytes = LibGtk.g_bytes_new(body.to_unsafe, body.size)
@@ -211,37 +209,18 @@ module RadbasView
       LibGtk.gtk_widget_show(@window)
     end
 
-    # Runs the event loop until `terminate`.
-    def run : Nil
-      LibGtk.g_main_loop_run(@loop)
+    def focus : Nil
+      LibGtk.gtk_window_present(@window)
     end
 
-    # Ends `run`, safe from any thread.
-    def terminate : Nil
-      dispatch { LibGtk.g_main_loop_quit(@loop) }
-    end
-
-    def destroy : Nil
-      drop_requests
-      LibGtk.g_signal_handler_disconnect(@window, @destroy_handler)
-      LibGtk.g_signal_handler_disconnect(@window, @delete_handler)
+    # the "destroy" signal calls `closed`
+    private def destroy_window : Nil
       LibGtk.gtk_widget_destroy(@window)
-      LibGtk.g_object_unref(@manager)
-      # lets GTK actually close the window before the process goes on; runs
-      # what's still dispatched too (a `terminate` uses the loop)
-      while LibGtk.g_main_context_pending(nil) != 0
-        LibGtk.g_main_context_iteration(nil, 0)
-      end
-      LibGtk.g_main_loop_unref(@loop)
     end
 
-    # self lives as long as the window, and with it the idle source
-    private def wake : Nil
-      callback = ->(data : Void*) : LibGtk::Gboolean {
-        data.as(WebView).drain
-        LibGtk::G_SOURCE_REMOVE
-      }
-      LibGtk.g_idle_add_full(LibGtk::G_PRIORITY_HIGH_IDLE, callback, self.as(Void*), nil)
+    # the window is destroyed, the browser with it
+    private def release : Nil
+      LibGtk.g_object_unref(@manager)
     end
   end
 end

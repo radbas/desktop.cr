@@ -1,8 +1,8 @@
 require "./spec_helper"
 
-describe WebView::DispatchQueue do
+describe EventLoop::DispatchQueue do
   it "wakes only for the first block after a drain" do
-    queue = WebView::DispatchQueue.new
+    queue = EventLoop::DispatchQueue.new
     queue.push(-> { }).should be_true
     queue.push(-> { }).should be_false
     queue.drain
@@ -10,7 +10,7 @@ describe WebView::DispatchQueue do
   end
 
   it "runs blocks in order" do
-    queue = WebView::DispatchQueue.new
+    queue = EventLoop::DispatchQueue.new
     ran = [] of Int32
     3.times { |i| queue.push(-> { ran << i; nil }) }
     queue.drain
@@ -20,7 +20,7 @@ describe WebView::DispatchQueue do
   end
 
   it "runs blocks pushed while draining in the next drain" do
-    queue = WebView::DispatchQueue.new
+    queue = EventLoop::DispatchQueue.new
     ran = [] of Symbol
     queue.push(-> do
       ran << :first
@@ -34,7 +34,7 @@ describe WebView::DispatchQueue do
   end
 
   it "logs a block that raises and runs the rest" do
-    queue = WebView::DispatchQueue.new
+    queue = EventLoop::DispatchQueue.new
     ran = false
     queue.push(-> { raise "boom" })
     queue.push(-> { ran = true; nil })
@@ -46,7 +46,7 @@ describe WebView::DispatchQueue do
   end
 
   it "accepts blocks from other threads" do
-    queue = WebView::DispatchQueue.new
+    queue = EventLoop::DispatchQueue.new
     count = Atomic(Int32).new(0)
     wakes = Atomic(Int32).new(0)
     context = Fiber::ExecutionContext::Parallel.new("pushers", 4)

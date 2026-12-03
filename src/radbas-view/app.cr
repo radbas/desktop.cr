@@ -142,30 +142,35 @@ module RadbasView
     # *started*: when `run` was called, for the startup times in the debug log
     private def open_window(started : Time::Instant) : Nil
       NativeWindow.app_id = @info.id
-      view = WebView.new(@info.name, @debug, state_dir)
-      Log.debug { "web view created after #{elapsed_ms(started)} ms" }
+      event_loop = EventLoop.start
+      view = nil
       api = nil
       begin
+        view = WebView.new(@info.name, @debug, state_dir)
+        Log.debug { "web view created after #{elapsed_ms(started)} ms" }
+        view.on_closed = -> { event_loop.terminate }
         window = configure(view)
-        quit = quitter(view, window)
+        api = Api.new(view, @workers)
+        quit = quitter(view, window, api)
         view.on_crash = ->(detail : String) { crashed(detail, quit) }
 
-        api = Api.new(view, @workers)
         view.on_close_request = if @confirm_close
                                   prompt = ClosePrompt.new(view, api, quit)
                                   -> { prompt.request }
                                 else
                                   quit
                                 end
+        event_loop.on_quit_request = -> { view.request_close }
         register_builtins(api, window, quit)
         @routes.each(&.call(api))
         @start_hooks.each(&.call(api, window))
 
         load_page(view, started)
-        view.run
+        event_loop.run
       ensure
         api.try &.close
-        view.destroy
+        view.try &.close
+        event_loop.destroy
       end
     end
 
@@ -192,14 +197,12 @@ module RadbasView
     # The one way to quit, for the close button, Alt+F4, Cmd+Q, `win.close()`
     # and a crash alike: the placement has to be saved while the window still
     # exists.
-    private def quitter(view : WebView, window : NativeWindow) : Proc(Nil)
-      quitting = false
+    private def quitter(view : WebView, window : NativeWindow, api : Api) : Proc(Nil)
       -> do
-        # the teardown closes the window once more
-        unless quitting
-          quitting = true
+        unless view.closed?
           window.save_placement(placement_file)
-          view.terminate
+          api.close
+          view.close
         end
       end
     end

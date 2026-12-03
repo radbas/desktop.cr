@@ -1,54 +1,10 @@
 module RadbasView
-  # The Win32 windows of `WebView` (win32.cr): the top-level window, which
-  # hosts the controller, and the message-only window that runs `drain`;
-  # their window procs, DPI and the page's size in CSS pixels.
+  # The Win32 window of `WebView` (win32.cr), which hosts the controller:
+  # its window proc, DPI and the page's size in CSS pixels.
   class WebView
     @min_size = {0, 0}
     # window size minus client size, see `measure_frame`
     @frame_extra = {0, 0}
-
-    # Per monitor v2: the window gets WM_DPICHANGED and scales itself,
-    # WebView2 follows on its own.
-    protected def self.enable_dpi_awareness : Nil
-      return unless User32.SetProcessDpiAwarenessContext(User32::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0
-      error = Kernel32.GetLastError
-      # already set, by a manifest or an earlier call
-      Log.warn { "can't enable per monitor DPI awareness (error #{error})" } unless error == Kernel32::ERROR_ACCESS_DENIED
-    end
-
-    protected def self.register_classes(instance : Void*) : Nil
-      return if @@classes_registered
-      @@classes_registered = true
-
-      window_proc = ->(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64) : Int64 {
-        WebView.window_proc(hwnd, msg, w, l)
-      }
-      message_proc = ->(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64) : Int64 {
-        WebView.message_proc(hwnd, msg, w, l)
-      }
-
-      # the icon from the exe resources (assets/app.rc), the default one without;
-      # the background brush comes from `NativeWindow#background=`
-      icon = Pointer(UInt16).new(User32::IDI_APPLICATION.to_u64)
-      window_name = WINDOW_CLASS.to_utf16
-      window_class = User32::WNDCLASSEXW.new(
-        size: sizeof(User32::WNDCLASSEXW), wnd_proc: window_proc.pointer, instance: instance,
-        icon: User32.LoadImageW(instance, icon, User32::IMAGE_ICON, 0, 0, User32::LR_DEFAULTSIZE),
-        icon_small: User32.LoadImageW(instance, icon, User32::IMAGE_ICON,
-          User32.GetSystemMetrics(User32::SM_CXSMICON), User32.GetSystemMetrics(User32::SM_CYSMICON), 0),
-        cursor: User32.LoadCursorW(nil, Pointer(UInt16).new(User32::IDC_ARROW.to_u64)),
-        class_name: window_name.to_unsafe,
-      )
-      message_name = MESSAGE_CLASS.to_utf16
-      message_class = User32::WNDCLASSEXW.new(
-        size: sizeof(User32::WNDCLASSEXW), wnd_proc: message_proc.pointer, instance: instance,
-        class_name: message_name.to_unsafe,
-      )
-      {window_class, message_class}.each do |definition|
-        next unless User32.RegisterClassExW(pointerof(definition)) == 0
-        raise Error.new("can't register the window class (error #{Kernel32.GetLastError})")
-      end
-    end
 
     # :nodoc:
     def self.window_proc(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64) : Int64
@@ -59,20 +15,8 @@ module RadbasView
       User32.DefWindowProcW(hwnd, msg, w, l)
     end
 
-    # :nodoc:
-    def self.message_proc(hwnd : Void*, msg : UInt32, w : UInt64, l : Int64) : Int64
-      view = from_window(hwnd, msg, l)
-      if view && msg == User32::WM_APP
-        view.drain
-        return 0_i64
-      end
-      User32.DefWindowProcW(hwnd, msg, w, l)
-    rescue
-      User32.DefWindowProcW(hwnd, msg, w, l)
-    end
-
     # The view of *hwnd*: the CreateWindowExW parameter, kept with the
-    # window from WM_NCCREATE on. The view outlives its windows (`destroy`).
+    # window from WM_NCCREATE on, until `release` (`track` keeps it alive).
     private def self.from_window(hwnd : Void*, msg : UInt32, l : Int64) : WebView?
       if msg == User32::WM_NCCREATE
         # CREATESTRUCTW starts with lpCreateParams
@@ -99,7 +43,10 @@ module RadbasView
         nil
       when User32::WM_ACTIVATE
         result = User32.DefWindowProcW(hwnd, msg, w, l)
-        focus_page unless Win32.low_word(w) == User32::WA_INACTIVE
+        unless Win32.low_word(w) == User32::WA_INACTIVE
+          focus_page
+          focused
+        end
         result
       when User32::WM_GETMINMAXINFO
         apply_min_size(hwnd, Pointer(User32::MINMAXINFO).new(l.to_u64!))
@@ -111,7 +58,7 @@ module RadbasView
           User32::SWP_NOZORDER | User32::SWP_NOACTIVATE)
         0_i64
       when User32::WM_DESTROY
-        terminate
+        closed
         nil
       end
     end

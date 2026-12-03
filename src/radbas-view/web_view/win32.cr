@@ -8,19 +8,17 @@ require "./win32_shared_buffers"
 require "./win32_window"
 
 module RadbasView
-  # Win32 window with a WebView2 controller in its client area, plus a
-  # message-only window that runs `drain`. Platform API calls follow
-  # webview/webview's win32_edge.hh (MIT License).
+  # Win32 window with a WebView2 controller in its client area, created in
+  # the environment all windows share (`EventLoop#environment`). Platform API
+  # calls follow webview/webview's win32_edge.hh (MIT License).
   class WebView
     private POST = "(message) => window.chrome.webview.postMessage(message)"
     # The page and its files are served from here, see `load`. `.localhost`
     # names only ever mean this machine, and these requests never leave the
     # web view: `respond` answers them.
-    private ORIGIN        = "https://radbas.localhost/"
-    private WINDOW_CLASS  = "RadbasView"
-    private MESSAGE_CLASS = "RadbasViewDispatch"
-    # HRESULT_FROM_WIN32(ERROR_INVALID_STATE)
-    private INVALID_STATE = 0x8007139F_u32.to_i32!
+    private ORIGIN = "https://radbas.localhost/"
+    # registered by `EventLoop`
+    WINDOW_CLASS = "RadbasView"
     # COREWEBVIEW2_PROCESS_FAILED_KIND, for the log
     private PROCESS_KINDS = {"browser", "renderer", "unresponsive renderer", "frame renderer", "utility",
                              "sandbox helper", "GPU", "PPAPI plugin", "PPAPI broker", "unknown"}
@@ -33,44 +31,44 @@ module RadbasView
     # the window is hidden
     property? show_maximized = false
 
-    @message_window = Pointer(Void).null
-    # ICoreWebView2Environment*, ICoreWebView2*
+    # ICoreWebView2Environment* (`EventLoop#environment`, referenced), ICoreWebView2*
     @environment = Pointer(Void).null
     @core = Pointer(Void).null
 
-    @@classes_registered = false
-
     # The WebView2 profile (caches, localStorage) goes to *state_dir*/WebView2.
-    def initialize(title : String, debug : Bool, state_dir : Path)
-      result = Ole32.CoInitializeEx(nil, Ole32::COINIT_APARTMENTTHREADED)
-      raise Error.new("can't initialize COM (0x%08X)" % result.to_u32!) if result < 0
-      WebView.enable_dpi_awareness
-
+    # An *owner* window stays above this one and minimizes with it.
+    def initialize(title : String, debug : Bool, state_dir : Path, owner : WebView? = nil)
       instance = Kernel32.GetModuleHandleW(nil)
-      WebView.register_classes(instance)
       # hidden until `show`; WM_NCCREATE stores self with the window
       @window = User32.CreateWindowExW(0, WINDOW_CLASS.to_utf16, title.to_utf16, User32::WS_OVERLAPPEDWINDOW,
         User32::CW_USEDEFAULT, User32::CW_USEDEFAULT, User32::CW_USEDEFAULT, User32::CW_USEDEFAULT,
-        nil, nil, instance, self.as(Void*))
+        owner.try(&.window), nil, instance, self.as(Void*))
       raise Error.new("can't create the window (error #{Kernel32.GetLastError})") if @window.null?
-      @message_window = User32.CreateWindowExW(0, MESSAGE_CLASS.to_utf16, nil, 0, 0, 0, 0, 0,
-        User32::HWND_MESSAGE, nil, instance, self.as(Void*))
-      raise Error.new("can't create the message window (error #{Kernel32.GetLastError})") if @message_window.null?
+      # keeps self alive as long as the window, its window proc gets it
+      track(@window)
 
       begin
         create_browser(state_dir / "WebView2")
         configure(debug)
         add_init_script(WebView.bridge(POST, ORIGIN, enable_shared_buffers))
       rescue ex : Com::Error
+        destroy_window
         raise Error.new(ex.message, cause: ex)
+      rescue ex
+        destroy_window
+        raise ex
       end
     end
 
-    # Pumps messages until the environment and controller exist (WebView2
-    # creates them asynchronously).
+    # Pumps messages until the controller exists (WebView2 creates it
+    # asynchronously), in the shared environment.
     private def create_browser(data_dir : Path) : Nil
       failure : String? = nil
       controller = Pointer(Void).null
+
+      environment = EventLoop.instance.environment(data_dir)
+      Com.add_ref(environment)
+      @environment = environment
 
       on_controller = Com.callback(WebView2::IID_CONTROLLER_COMPLETED) do |code, created|
         result = code.address.to_i32!
@@ -82,40 +80,22 @@ module RadbasView
         end
         Com::S_OK
       end
-      on_environment = Com.callback(WebView2::IID_ENVIRONMENT_COMPLETED) do |code, environment|
-        result = code.address.to_i32!
-        if result < 0 || environment.null?
-          failure = environment_failure(result)
-        else
-          Com.add_ref(environment)
-          @environment = environment
-          result = Com.call(Int32, environment, WebView2::ENVIRONMENT_CREATE_CONTROLLER, @window, on_controller)
-          failure = "can't create the WebView2 controller (0x%08X)" % result.to_u32! if result < 0
-        end
-        Com::S_OK
-      end
 
       begin
-        result = Loader.create_environment(data_dir.to_s, on_environment)
-        failure = environment_failure(result) if result < 0
-        pump_until { failure || !controller.null? }
+        result = Com.call(Int32, environment, WebView2::ENVIRONMENT_CREATE_CONTROLLER, @window, on_controller)
+        failure = "can't create the WebView2 controller (0x%08X)" % result.to_u32! if result < 0
+        EventLoop.instance.pump_until { failure || !controller.null? || @closed }
       ensure
-        # WebView2 holds its own references as long as it needs them
-        Com.release(on_environment)
+        # WebView2 holds its own reference as long as it needs it
         Com.release(on_controller)
       end
+      raise Error.new("the window was closed while its web view was starting") if @closed && !failure
       failure.try { |message| raise Error.new(message) }
 
       @browser = controller
       core = Pointer(Void).null
       Com.check(Com.call(Int32, @browser, WebView2::CONTROLLER_GET_CORE_WEBVIEW2, pointerof(core)), "get the WebView2 core")
       @core = core
-    end
-
-    private def environment_failure(result : Int32) : String
-      message = "can't create the WebView2 environment (0x%08X)" % result.to_u32!
-      return message unless result == INVALID_STATE
-      "#{message}: another process uses the same user data folder with different options"
     end
 
     private def configure(debug : Bool) : Nil
@@ -259,7 +239,7 @@ module RadbasView
         Com.check(Com.call(Int32, @core, WebView2::WEBVIEW_ADD_SCRIPT_ON_DOCUMENT_CREATED, source.to_unsafe, handler),
           "add an init script")
         # it's added asynchronously, and has to be there for `load`
-        pump_until { done }
+        EventLoop.instance.pump_until { done || @closed }
       ensure
         Com.release(handler)
       end
@@ -286,64 +266,24 @@ module RadbasView
       User32.ShowWindow(@window, @show_maximized ? User32::SW_MAXIMIZE : User32::SW_SHOWNORMAL)
     end
 
-    # Runs the event loop until `terminate`.
-    def run : Nil
-      msg = User32::MSG.new
-      while User32.GetMessageW(pointerof(msg), nil, 0, 0) > 0
-        dispatch_message(pointerof(msg))
-      end
+    def focus : Nil
+      User32.ShowWindow(@window, User32::SW_RESTORE) if User32.IsIconic(@window) != 0
+      User32.SetForegroundWindow(@window)
     end
 
-    # Ends `run`, safe from any thread.
-    def terminate : Nil
-      dispatch { User32.PostQuitMessage(0) }
+    # WM_DESTROY calls `closed`
+    private def destroy_window : Nil
+      User32.DestroyWindow(@window) if User32.IsWindow(@window) != 0
     end
 
-    def destroy : Nil
-      drop_requests
+    # From WM_DESTROY: the window is going, the controller goes with it.
+    private def release : Nil
       drop_shared_buffers
       Com.call(Int32, @browser, WebView2::CONTROLLER_CLOSE) unless @browser.null?
       {@core, @browser, @environment}.each { |object| Com.release(object) unless object.null? }
       @core = @browser = @environment = Pointer(Void).null
-
-      if User32.IsWindow(@window) != 0
-        # `run` is over, WM_DESTROY needn't `terminate`
-        User32.SetWindowLongPtrW(@window, User32::GWLP_USERDATA, 0)
-        User32.DestroyWindow(@window)
-      end
-      # what's still queued (dispatched blocks too) runs before the message window goes
-      msg = User32::MSG.new
-      while User32.PeekMessageW(pointerof(msg), nil, 0, 0, User32::PM_REMOVE) != 0
-        next if msg.message == User32::WM_QUIT
-        dispatch_message(pointerof(msg))
-      end
-      User32.DestroyWindow(@message_window) unless @message_window.null?
-      Ole32.CoUninitialize
-    end
-
-    # Posted, so it's safe from any thread. Modal loops (dialogs, moving and
-    # resizing) dispatch it too.
-    private def wake : Nil
-      return unless User32.PostMessageW(@message_window, User32::WM_APP, 0, 0) == 0
-      Log.error { "can't wake the UI thread (error #{Kernel32.GetLastError})" } rescue nil
-    end
-
-    # Runs the message loop until the block returns true. Startup only: a
-    # WM_QUIT here fails it.
-    private def pump_until(&) : Nil
-      msg = User32::MSG.new
-      until yield
-        case User32.GetMessageW(pointerof(msg), nil, 0, 0)
-        when  0 then raise Error.new("quit while the web view was starting")
-        when -1 then raise Error.new("can't read window messages (error #{Kernel32.GetLastError})")
-        end
-        dispatch_message(pointerof(msg))
-      end
-    end
-
-    private def dispatch_message(msg : User32::MSG*) : Nil
-      User32.TranslateMessage(msg)
-      User32.DispatchMessageW(msg)
+      # no more messages to the view (WM_NCDESTROY follows)
+      User32.SetWindowLongPtrW(@window, User32::GWLP_USERDATA, 0) if User32.IsWindow(@window) != 0
     end
   end
 end

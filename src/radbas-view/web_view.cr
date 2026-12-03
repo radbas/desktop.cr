@@ -2,11 +2,13 @@ require "http/status"
 require "log"
 require "mime"
 require "uri"
+require "./event_loop"
 
 module RadbasView
-  # The native window with the web view in it (WebKitGTK, WKWebView,
+  # One native window with the web view in it (WebKitGTK, WKWebView,
   # WebView2), created hidden: configure it (see `NativeWindow`), then `show`,
-  # or `show_when_ready` after `load`.
+  # or `show_when_ready` after `load`. There can be any number of them; they
+  # all live in the process's `EventLoop`, which has to be started first.
   #
   # The page calls Crystal with `__call(action, payload)` (installed by
   # `BRIDGE` before any page script): it posts a string, which arrives in
@@ -16,12 +18,14 @@ module RadbasView
   # answered with `finish`.
   #
   # Layers: `platform/*` (C bindings and the FFI helpers they need) <
-  # `WebView` (window, browser, event loop) < `NativeWindow` (window chrome,
-  # only through `window`) < `Api` and the handlers < `App`.
+  # `EventLoop` and `WebView` (event loop, window, browser) < `NativeWindow`
+  # (window chrome, only through `window`) < `Api` and the handlers < `App`.
   #
   # Platform files implement:
-  #   initialize(title, debug, state_dir)  raises `Error`; *state_dir* is where
-  #                       the web view may keep its profile (only WebView2 does);
+  #   initialize(title, debug, state_dir, owner)  raises `Error`; *state_dir* is
+  #                       where the web view may keep its profile (only WebView2
+  #                       does); *owner*: the window stays above that one;
+  #                       `track`s the native objects its callbacks get;
   #                       adds `WebView.bridge(POST, ORIGIN, shared)` as an init script
   #   window              the native window (GtkWindow* / NSWindow* / HWND), for `NativeWindow`
   #   browser             protected, the native web view (WebKitWebView* / WKWebView* /
@@ -32,16 +36,18 @@ module RadbasView
   #   background=(rgb)    the web view's background until the page paints and around
   #                       its last frame while a resize renders
   #   disable_zoom        switch off the web view's own zoom (Ctrl + wheel, pinch)
-  #   min_size=, size=, add_init_script, eval, show, run, terminate, destroy
+  #   min_size=, size=, add_init_script, eval, show, focus
   #   navigate(url)       private, open *url* in the web view
   #   reload              private, load the page again (after its process crashed)
-  #   wake                private, make the UI thread call `drain` soon, from any thread
+  #   destroy_window      private, destroy the native window, which ends in `closed`
+  #   release             private, let go of the native objects once the window is gone
   #   complete(native, resource)  private, answer a call `answer` or `take_call`
   #                       deferred, or with nil only let go of it (UI thread)
-  # and call `drain`, `receive` (what the page posted), `answer` (a request
-  # to `ORIGIN`), `stopped` (the page gave up on a call, where the web view
-  # tells), `close_requested` (the OS asks the window to close) and
-  # `process_gone` (a web view process crashed) from their callbacks; `destroy` calls `drop_requests` first. Only on one platform:
+  # and call `receive` (what the page posted), `answer` (a request to
+  # `ORIGIN`), `stopped` (the page gave up on a call, where the web view
+  # tells), `close_requested` (the OS asks the window to close), `closed`
+  # (the native window is gone), `focused` (it became the active window) and
+  # `process_gone` (a web view process crashed) from their callbacks. Only on one platform:
   # `on_zoom` / `zoom_requested` (macOS, AppKit's zoom goes to
   # `NativeWindow`), `show_maximized=` (Windows, `show` maximizes), calls
   # through shared buffers (Windows, `take_call`).
@@ -57,8 +63,9 @@ module RadbasView
       # WebKitGTK and WKWebView: the script message handler the page posts to
       private HANDLER = "radbas"
       private POST    = "(message) => window.webkit.messageHandlers.#{HANDLER}.postMessage(message)"
-      # the page and its files are served from here, see `load`
-      private SCHEME = "radbas"
+      # the page and its files are served from here, see `load`; registered
+      # once per process (`EventLoop`)
+      SCHEME         = "radbas"
       private ORIGIN = "#{SCHEME}://app/"
     {% end %}
 
@@ -156,36 +163,6 @@ module RadbasView
       end
     end
 
-    # Procs to run on the UI thread. Only the first push after a `drain`
-    # needs to wake the UI thread, later ones run in the same `drain`.
-    class DispatchQueue
-      @queue = Deque(Proc(Nil)).new
-      @lock = Mutex.new
-
-      # Adds *block*, true if the UI thread has to be woken.
-      def push(block : Proc(Nil)) : Bool
-        @lock.synchronize do
-          @queue << block
-          @queue.size == 1
-        end
-      end
-
-      # Runs everything pushed so far, in order. Blocks pushed meanwhile run
-      # in the next `drain`. Nothing raises out of it.
-      def drain : Nil
-        blocks = @lock.synchronize do
-          taken = @queue
-          @queue = Deque(Proc(Nil)).new
-          taken
-        end
-        blocks.each do |block|
-          block.call
-        rescue ex
-          Log.error(exception: ex) { "dispatched block failed" } rescue nil
-        end
-      end
-    end
-
     # the same on every platform, `MIME` would ask the system first
     MIME.register(".html", "text/html")
     MIME.register(".js", "application/javascript")
@@ -227,10 +204,17 @@ module RadbasView
       io.to_slice
     end
 
-    # Called instead of closing on the close button, Alt+F4, Cmd+W, Cmd+Q and
-    # Dock "Quit". Has to quit via `terminate`. Without it the window closes
-    # and `run` ends.
+    # Called instead of closing on the close button, Alt+F4 and Cmd+W. Closes
+    # the window with `close`, or doesn't. Without it the window closes.
     property on_close_request : Proc(Nil)?
+
+    # Called on the UI thread once the native window is gone, however it was
+    # closed (`close`, or by the OS without an `on_close_request`). The view
+    # does nothing any more after that.
+    property on_closed : Proc(Nil)?
+
+    # Called on the UI thread when the window becomes the active one.
+    property on_focus : Proc(Nil)?
 
     # Called (on the UI thread, outside any web view callback) with what
     # happened when the web view can't go on: its browser process is gone,
@@ -248,7 +232,9 @@ module RadbasView
     # reloaded again, see `process_gone`.
     private RELOAD_GUARD = 10.seconds
 
-    @queue = DispatchQueue.new
+    # the views by the native objects their callbacks get, see `track`
+    @@views = {} of Void* => WebView
+
     @on_message : Proc(String, Nil)?
     @on_request : Proc(Request, Nil)?
     # calls `answer` handed to `on_request`, by `Request#native`, until `finish`
@@ -261,6 +247,7 @@ module RadbasView
     # `show_when_ready` waits for the page
     @show_pending = false
     @on_shown : Proc(Bool, Nil)?
+    @closed = false
 
     # The script that defines `__call` for the page, see `BRIDGE`. *post*: a
     # JS function that sends a string to Crystal. *origin*: where the page
@@ -359,21 +346,76 @@ module RadbasView
 
     # The first call shows the window, see `show_when_ready`. UI thread.
     private def show_once(ready : Bool) : Nil
-      return unless @show_pending
+      return if !@show_pending || @closed
       @show_pending = false
       show
       @on_shown.try &.call(ready)
     end
 
-    # Runs *block* on the UI thread, soon. Safe to call from any thread,
-    # nothing may raise out of *block* (it's logged).
+    # Runs *block* on the UI thread, soon, see `EventLoop#dispatch`. Safe to
+    # call from any thread, nothing may raise out of *block* (it's logged).
     def dispatch(&block : ->) : Nil
-      wake if @queue.push(block)
+      EventLoop.instance?.try &.dispatch(&block)
     end
 
-    # :nodoc: platform code calls it on the UI thread after `wake`
-    def drain : Nil
-      @queue.drain
+    # The view whose native window, browser or other native object (as the
+    # platform `track`ed it) is *native*, nil if none (any more). UI thread.
+    def self.find(native : Void*) : WebView?
+      @@views[native]?
+    end
+
+    # Platform code registers the native objects its callbacks get, so they
+    # find the view with `find`. This also keeps the view alive until
+    # `closed`, which callbacks with the view as their data rely on.
+    protected def track(native : Void*) : Nil
+      @@views[native] = self
+    end
+
+    # Whether the window is gone, see `on_closed`.
+    def closed? : Bool
+      @closed
+    end
+
+    # Closes the window: the page is gone, `on_closed` is called. No question
+    # asked (see `request_close`). Does nothing once it's closed. UI thread.
+    def close : Nil
+      return if @closed
+      destroy_window
+      # in case the platform didn't report it (yet)
+      closed
+    end
+
+    # Like the window's close button: asks `on_close_request`, or closes.
+    def request_close : Nil
+      close if !@closed && close_requested
+    end
+
+    # Platform code calls it once the native window is gone (or going): lets
+    # go of the page's calls and the native objects, then `on_closed`.
+    # Nothing raises out of it.
+    protected def closed : Nil
+      return if @closed
+      @closed = true
+      @show_pending = false
+      # `eval`, `receive` and `take_call` do nothing without an origin
+      @origin = nil
+      drop_requests
+      @@views.reject! { |_, view| view.same?(self) }
+      begin
+        release
+      rescue ex
+        Log.error(exception: ex) { "can't release the web view" } rescue nil
+      end
+      @on_closed.try &.call
+    rescue ex
+      Log.error(exception: ex) { "close handler failed" } rescue nil
+    end
+
+    # Platform code calls it when the window became the active one.
+    protected def focused : Nil
+      @on_focus.try &.call unless @closed
+    rescue ex
+      Log.error(exception: ex) { "focus handler failed" } rescue nil
     end
 
     # Platform code calls it with what the page at *source* (its URL)
@@ -424,9 +466,8 @@ module RadbasView
       handler.call
       false
     rescue ex
-      Log.error(exception: ex) { "close request failed, quitting" } rescue nil
-      terminate rescue nil
-      false
+      Log.error(exception: ex) { "close request failed, closing" } rescue nil
+      true
     end
 
     # Whether *path* (percent-encoded, may start with `/`) is a call
@@ -511,7 +552,7 @@ module RadbasView
     end
 
     # Lets go of every call not answered yet: a new page started (`PAGE`),
-    # or platform code calls it in `destroy`.
+    # or the window is `closed`.
     protected def drop_requests : Nil
       @requests.each do |native, request|
         request.cancel

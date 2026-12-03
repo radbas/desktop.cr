@@ -167,6 +167,7 @@ module RadbasView
     ) : Void*
     fun DestroyWindow(hwnd : Void*) : Int32
     fun IsWindow(hwnd : Void*) : Int32
+    fun SetForegroundWindow(hwnd : Void*) : Int32
     fun IsWindowVisible(hwnd : Void*) : Int32
     fun IsIconic(hwnd : Void*) : Int32
     fun GetClientRect(hwnd : Void*, rect : RECT*) : Int32

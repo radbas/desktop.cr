@@ -11,8 +11,7 @@ module RadbasView
     private BACKING_STORE_BUFFERED    =      2_u64
     private VIEW_WIDTH_HEIGHT_SIZABLE = 2_u64 | 16_u64
     private INJECT_AT_DOCUMENT_START  =  0_i64
-    private TERMINATE_CANCEL          =  0_u64
-    private EVENT_APPLICATION_DEFINED = 15_u64
+    private WINDOW_ABOVE              =  1_i64
 
     # NSWindow*
     getter window : Void* = Pointer(Void).null
@@ -23,11 +22,8 @@ module RadbasView
     # click on the native title bar), see `NativeWindow#maximize`.
     property on_zoom : Proc(Nil)?
 
-    # the Objective-C methods are plain C functions, they find the view here
-    # (one per process)
-    @@instance : WebView?
-
-    @app_delegate : Void* = Pointer(Void).null
+    # the window stays above it, see `show`
+    @owner : WebView?
     @window_delegate : Void* = Pointer(Void).null
     @container : Void* = Pointer(Void).null
     @configuration : Void* = Pointer(Void).null
@@ -36,24 +32,9 @@ module RadbasView
     @script_handler : Void* = Pointer(Void).null
     @scheme_handler : Void* = Pointer(Void).null
     @navigation_delegate : Void* = Pointer(Void).null
-    # what the setup autoreleases, until `run`
-    @setup_pool : Void* = Pointer(Void).null
-    # CFRunLoopSourceRef, see `wake`
-    @wake_source : Void* = Pointer(Void).null
 
-    def initialize(title : String, debug : Bool, state_dir : Path)
-      @setup_pool = LibObjC.objc_autoreleasePoolPush
-      @@instance = self
+    def initialize(title : String, debug : Bool, state_dir : Path, @owner : WebView? = nil)
       WebView.define_classes
-
-      app = ObjC.app
-      @app_delegate = ObjC.new("RadbasAppDelegate")
-      ObjC.send(Nil, app, "setDelegate:", @app_delegate)
-      # an app bundle gets the Dock icon and menu bar from Launch Services, a
-      # plain binary has to ask for them
-      ObjC.send(UInt8, app, "setActivationPolicy:", ObjC::ACTIVATION_POLICY_REGULAR) unless WebView.bundled?
-      ObjC.send(Nil, app, "finishLaunching")
-      add_wake_source
 
       # hidden until `show`, `size=` sets the real size
       frame = LibObjC::NSRect.new(size: LibObjC::NSSize.new(width: 800, height: 600))
@@ -93,16 +74,10 @@ module RadbasView
       # Safari's Develop menu (macOS 13.3+)
       ObjC.send(Nil, @browser, "setInspectable:", ObjC::YES) if debug && ObjC.responds?(@browser, "setInspectable:")
       ObjC.send(UInt8, @window, "makeFirstResponder:", @browser)
+      # what the delegates and handlers get, see `define_classes`
+      {@window, @browser, @manager}.each { |native| track(native) }
 
       add_init_script(WebView.bridge(POST, ORIGIN))
-    rescue ex
-      pop_setup_pool
-      raise ex
-    end
-
-    # :nodoc:
-    def self.instance : WebView?
-      @@instance
     end
 
     # in an `.app` bundle (otherwise a plain binary, e.g. `crystal run`)
@@ -113,61 +88,56 @@ module RadbasView
     end
 
     # Our delegate and handler classes. Their methods run inside AppKit and
-    # WebKit, nothing may raise out of them.
+    # WebKit, nothing may raise out of them. They find their view with
+    # `find`, by the window, web view or content controller they get.
     protected def self.define_classes : Nil
-      ObjC.define_class("RadbasAppDelegate", "NSResponder", {"NSApplicationDelegate"}) do |cls|
-        # Cmd+Q, Dock "Quit", logout: cancelled, `terminate` ends `run`
-        # instead of AppKit calling exit() (this also cancels a logout)
-        should_terminate = ->(_self : Void*, _cmd : Void*, _sender : Void*) : UInt64 {
-          view = WebView.instance
-          view.terminate if view && view.close_requested
-          TERMINATE_CANCEL
-        }
-        ObjC.add_method(cls, "applicationShouldTerminate:", should_terminate, "Q@:@")
-      end
-
       ObjC.define_class("RadbasWindowDelegate", "NSObject", {"NSWindowDelegate"}) do |cls|
         # close button, Cmd+W
-        should_close = ->(_self : Void*, _cmd : Void*, _sender : Void*) : UInt8 {
-          WebView.instance.try(&.close_requested) ? ObjC::YES : ObjC::NO
+        should_close = ->(_self : Void*, _cmd : Void*, sender : Void*) : UInt8 {
+          WebView.find(sender).try(&.close_requested) ? ObjC::YES : ObjC::NO
         }
-        will_close = ->(_self : Void*, _cmd : Void*, _notification : Void*) {
-          WebView.instance.try &.terminate
+        will_close = ->(_self : Void*, _cmd : Void*, notification : Void*) {
+          WebView.find(ObjC.send(Pointer(Void), notification, "object")).try &.closed
+          nil
+        }
+        became_key = ->(_self : Void*, _cmd : Void*, notification : Void*) {
+          WebView.find(ObjC.send(Pointer(Void), notification, "object")).try &.focused
           nil
         }
         # the NSRect argument (the frame AppKit would zoom to) is left out
-        should_zoom = ->(_self : Void*, _cmd : Void*, _window : Void*) : UInt8 {
-          WebView.instance.try(&.zoom_requested) ? ObjC::YES : ObjC::NO
+        should_zoom = ->(_self : Void*, _cmd : Void*, window : Void*) : UInt8 {
+          WebView.find(window).try(&.zoom_requested) == false ? ObjC::NO : ObjC::YES
         }
         ObjC.add_method(cls, "windowShouldClose:", should_close, "c@:@")
         ObjC.add_method(cls, "windowShouldZoom:toFrame:", should_zoom, "c@:@{CGRect={CGPoint=dd}{CGSize=dd}}")
         ObjC.add_method(cls, "windowWillClose:", will_close, "v@:@")
+        ObjC.add_method(cls, "windowDidBecomeKey:", became_key, "v@:@")
       end
 
       ObjC.define_class("RadbasScriptHandler", "NSObject", {"WKScriptMessageHandler"}) do |cls|
-        received = ->(_self : Void*, _cmd : Void*, _controller : Void*, message : Void*) {
-          ObjC.autoreleasepool { WebView.instance.try &.script_message(message) }
+        received = ->(_self : Void*, _cmd : Void*, controller : Void*, message : Void*) {
+          ObjC.autoreleasepool { WebView.find(controller).try &.script_message(message) }
           nil
         }
         ObjC.add_method(cls, "userContentController:didReceiveScriptMessage:", received, "v@:@@")
       end
 
       ObjC.define_class("RadbasNavigationDelegate", "NSObject", {"WKNavigationDelegate"}) do |cls|
-        terminated = ->(_self : Void*, _cmd : Void*, _web_view : Void*) {
-          WebView.instance.try &.process_gone(true, "the web content process ended")
+        terminated = ->(_self : Void*, _cmd : Void*, web_view : Void*) {
+          WebView.find(web_view).try &.process_gone(true, "the web content process ended")
           nil
         }
         ObjC.add_method(cls, "webViewWebContentProcessDidTerminate:", terminated, "v@:@")
       end
 
       ObjC.define_class("RadbasSchemeHandler", "NSObject", {"WKURLSchemeHandler"}) do |cls|
-        start = ->(_self : Void*, _cmd : Void*, _web_view : Void*, task : Void*) {
-          ObjC.autoreleasepool { WebView.instance.try &.start_task(task) }
+        start = ->(_self : Void*, _cmd : Void*, web_view : Void*, task : Void*) {
+          ObjC.autoreleasepool { WebView.start_task(WebView.find(web_view), task) }
           nil
         }
         # the page is gone or aborted a call
-        stop = ->(_self : Void*, _cmd : Void*, _web_view : Void*, task : Void*) {
-          ObjC.autoreleasepool { WebView.instance.try &.stop_task(task) }
+        stop = ->(_self : Void*, _cmd : Void*, web_view : Void*, task : Void*) {
+          ObjC.autoreleasepool { WebView.find(web_view).try &.stop_task(task) }
           nil
         }
         ObjC.add_method(cls, "webView:startURLSchemeTask:", start, "v@:@@")
@@ -199,6 +169,18 @@ module RadbasView
       Log.error(exception: ex) { "can't read a script message" } rescue nil
     end
 
+    # A `radbas:` request (WKURLSchemeTask) of *view*'s page, which may be
+    # closed already (nil): a task that was started has to get a response.
+    protected def self.start_task(view : WebView?, task : Void*) : Nil
+      if view
+        view.start_task(task)
+      else
+        send_response(task, Resource.text(410, "the window is closed"))
+      end
+    rescue ex
+      Log.error(exception: ex) { "can't answer a #{SCHEME}: request" } rescue nil
+    end
+
     # a `radbas:` request (WKURLSchemeTask): answered right away, or kept
     # (retained) until `complete` if it's a call
     protected def start_task(task : Void*) : Nil
@@ -215,7 +197,7 @@ module RadbasView
       end
       return unless resource
       begin
-        send_response(task, resource)
+        WebView.send_response(task, resource)
       ensure
         ObjC.release(task)
       end
@@ -229,7 +211,7 @@ module RadbasView
     end
 
     private def complete(task : Void*, resource : Resource?) : Nil
-      ObjC.autoreleasepool { send_response(task, resource) if resource }
+      ObjC.autoreleasepool { WebView.send_response(task, resource) if resource }
     ensure
       ObjC.release(task)
     end
@@ -259,7 +241,7 @@ module RadbasView
       end
     end
 
-    private def send_response(task : Void*, resource : Resource) : Nil
+    protected def self.send_response(task : Void*, resource : Resource) : Nil
       url = ObjC.send(Pointer(Void), ObjC.send(Pointer(Void), task, "request"), "URL")
       body = resource.body
       headers = ObjC.send(Pointer(Void), ObjC.class("NSMutableDictionary"), "dictionary")
@@ -343,79 +325,47 @@ module RadbasView
     end
 
     def show : Nil
+      # a child window moves with its owner and stays above it; added only
+      # now, `addChildWindow:` would show it
+      if (owner = @owner) && !owner.closed?
+        ObjC.send(Nil, owner.window, "addChildWindow:ordered:", @window, WINDOW_ABOVE)
+      end
       ObjC.send(Nil, @window, "makeKeyAndOrderFront:", Pointer(Void).null)
       # Launch Services activates a bundle, a plain binary started from a
       # terminal would open behind it
       ObjC.send(Nil, ObjC.app, "activateIgnoringOtherApps:", ObjC::YES) unless WebView.bundled?
     end
 
-    # Runs the event loop until `terminate`.
-    def run : Nil
-      pop_setup_pool
-      ObjC.send(Nil, ObjC.app, "run")
+    def focus : Nil
+      ObjC.send(Nil, @window, "makeKeyAndOrderFront:", Pointer(Void).null)
+      ObjC.send(Nil, ObjC.app, "activateIgnoringOtherApps:", ObjC::YES)
     end
 
-    # Ends `run`, safe from any thread.
-    def terminate : Nil
-      dispatch do
-        app = ObjC.app
-        ObjC.send(Nil, app, "stop:", Pointer(Void).null)
-        # `stop:` only takes effect after the next event
-        event = ObjC.send(Pointer(Void), ObjC.class("NSEvent"),
-          "otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:",
-          EVENT_APPLICATION_DEFINED, 0.0, 0.0, 0_u64, 0.0, 0_i64, Pointer(Void).null, 0_i16, 0_i64, 0_i64)
-        ObjC.send(Nil, app, "postEvent:atStart:", event, ObjC::YES)
-      end
+    # `windowWillClose:` calls `closed`
+    private def destroy_window : Nil
+      ObjC.autoreleasepool { ObjC.send(Nil, @window, "close") }
     end
 
-    def destroy : Nil
-      pop_setup_pool
-      drop_requests
-      ObjC.autoreleasepool do
-        # nothing calls back into a view that's gone
-        ObjC.send(Nil, @window, "setDelegate:", Pointer(Void).null)
-        ObjC.send(Nil, @browser, "setNavigationDelegate:", Pointer(Void).null)
-        ObjC.send(Nil, @manager, "removeScriptMessageHandlerForName:", ObjC.string(HANDLER))
-        ObjC.send(Nil, @browser, "removeFromSuperview")
-        ObjC.send(Nil, @window, "close")
-        {@browser, @container, @script_handler, @manager, @scheme_handler, @configuration,
-         @navigation_delegate, @window_delegate, @window}.each { |object| ObjC.release(object) }
-        ObjC.send(Nil, ObjC.app, "setDelegate:", Pointer(Void).null)
-        ObjC.release(@app_delegate)
-      end
-      # Not released: a late `wake` from another thread may still signal
-      # it, which does nothing once it's invalid. One per process.
-      LibCF.CFRunLoopSourceInvalidate(@wake_source) unless @wake_source.null?
-      # `eval` from a block dispatched before the teardown does nothing
+    # Called from `windowWillClose:`, while AppKit is still closing the
+    # window: the objects are released on the next loop iteration. The
+    # delegates don't find the view any more already.
+    private def release : Nil
+      window, browser, manager = @window, @browser, @manager
+      objects = {@browser, @container, @script_handler, @manager, @scheme_handler, @configuration,
+                 @navigation_delegate, @window_delegate, @window}
+      # `eval` from a block dispatched before does nothing
       @browser = @window = Pointer(Void).null
-    end
-
-    private def pop_setup_pool : Nil
-      pool = @setup_pool
-      return if pool.null?
-      @setup_pool = Pointer(Void).null
-      LibObjC.objc_autoreleasePoolPop(pool)
-    end
-
-    # A run loop source in the common modes, so `drain` also runs during
-    # modal loops (dialogs), live resizes and menu tracking, and nests: a
-    # dialog opened by a dispatched block doesn't hold up the blocks
-    # dispatched while it's open (a main queue block would). The view stays
-    # in `@@instance`, so the callback doesn't need a pointer the GC can't see.
-    private def add_wake_source : Nil
-      context = LibCF::RunLoopSourceContext.new(perform: ->(_info : Void*) {
-        ObjC.autoreleasepool { WebView.instance.try &.drain }
-        nil
-      })
-      @wake_source = LibCF.CFRunLoopSourceCreate(nil, 0, pointerof(context))
-      raise Error.new("can't create the run loop source") if @wake_source.null?
-      LibCF.CFRunLoopAddSource(LibCF.CFRunLoopGetMain, @wake_source, LibCF.kCFRunLoopCommonModes)
-    end
-
-    # Signal and wake are thread safe.
-    private def wake : Nil
-      LibCF.CFRunLoopSourceSignal(@wake_source)
-      LibCF.CFRunLoopWakeUp(LibCF.CFRunLoopGetMain)
+      dispatch do
+        ObjC.autoreleasepool do
+          ObjC.send(Nil, window, "setDelegate:", Pointer(Void).null)
+          ObjC.send(Nil, browser, "setNavigationDelegate:", Pointer(Void).null)
+          ObjC.send(Nil, manager, "removeScriptMessageHandlerForName:", ObjC.string(HANDLER))
+          ObjC.send(Nil, browser, "removeFromSuperview")
+          parent = ObjC.send(Pointer(Void), window, "parentWindow")
+          ObjC.send(Nil, parent, "removeChildWindow:", window) unless parent.null?
+          objects.each { |object| ObjC.release(object) }
+        end
+      end
     end
   end
 end

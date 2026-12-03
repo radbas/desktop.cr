@@ -40,10 +40,13 @@ module RadbasView
     fun webkit_javascript_result_get_js_value(result : Void*) : Void*
     fun jsc_value_to_string(value : Void*) : LibC::Char*
 
+    fun webkit_web_context_get_default : Void*
     fun webkit_web_context_register_uri_scheme(context : Void*, scheme : LibC::Char*, callback : Void*, data : Void*, destroy : Void*)
     fun webkit_web_context_get_security_manager(context : Void*) : Void*
     fun webkit_security_manager_register_uri_scheme_as_secure(manager : Void*, scheme : LibC::Char*)
     fun webkit_security_manager_register_uri_scheme_as_cors_enabled(manager : Void*, scheme : LibC::Char*)
+    # the WebKitWebView the request is from, transfer none
+    fun webkit_uri_scheme_request_get_web_view(request : Void*) : Void*
     fun webkit_uri_scheme_request_get_path(request : Void*) : LibC::Char*
     fun webkit_uri_scheme_request_get_http_method(request : Void*) : LibC::Char*
     fun webkit_uri_scheme_request_get_http_headers(request : Void*) : Void*
