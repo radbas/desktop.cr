@@ -65,7 +65,7 @@ module RadbasView
       private POST    = "(message) => window.webkit.messageHandlers.#{HANDLER}.postMessage(message)"
       # the page and its files are served from here, see `load`; registered
       # once per process (`EventLoop`)
-      SCHEME         = "radbas"
+      SCHEME = "radbas"
       private ORIGIN = "#{SCHEME}://app/"
     {% end %}
 

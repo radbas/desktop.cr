@@ -1,10 +1,10 @@
 import type { DirEntry } from '../lib/fs';
 import { batch, computed, signal } from '@preact/signals-core';
-import { dialog, win } from '@radbas/view';
+import { dialog, win, windows } from '@radbas/view';
 import { basename, joinPath, listDir, readFile, writeFile } from '../lib/fs';
 
 // The open note and folder, shared by the title bar, the panels and the status
-// bar. Plain module state: there is one window with one note.
+// bar. Plain module state: each window has its own page, with one note.
 
 const WELCOME = `# Welcome to Notes
 
@@ -22,9 +22,14 @@ A small sample app: open a folder of notes in the left sidebar, edit one here, a
 - the toolbar drops its labels when it gets narrow
 - the status bar shows the page size
 
+## Windows
+
+- New window (Ctrl+Shift+N) opens another one, each with its own note
+- closing a window with unsaved changes asks first, quitting asks in each
+
 ## Shortcuts
 
-- Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as
+- Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+Shift+N new window
 - Ctrl+B folder sidebar, Ctrl+Alt+B outline sidebar
 - Cmd instead of Ctrl on macOS
 `;
@@ -201,10 +206,25 @@ export const save = async (): Promise<boolean> => {
 };
 
 /**
- * Quits, after the user decided about the unsaved changes: the title bar's
- * close button, and the OS's (Alt+F4, Cmd+Q, ...) through `onCloseRequest`
+ * Closes this window after the user decided about the unsaved changes: the
+ * title bar's close button, and the OS's (Alt+F4, Cmd+W, and Cmd+Q for every
+ * window) through `onCloseRequest`. The app quits with its last window.
  */
-export const quit = () => guard(async () => void await win.close());
+export const closeWindow = () => guard(async () => void await win.close());
+
+/**
+ * Opens another window with an empty note. The label names the file its
+ * placement is kept in, so it takes the lowest free one: a window opened later
+ * comes back where that one was.
+ */
+export const newWindow = () => run(async () => {
+  const open = new Set((await windows.list()).map(w => w.label));
+  let n = 2;
+  while (open.has(`notes-${n}`)) {
+    n += 1;
+  }
+  await windows.open(`notes-${n}`);
+});
 
 /** answers the unsaved changes banner, saving can still fail or be cancelled */
 export const resolvePending = async (choice: 'save' | 'discard' | 'cancel') => {

@@ -10,8 +10,8 @@ module RadbasView
     private STYLE_MASK                = 0b1111_u64
     private BACKING_STORE_BUFFERED    =      2_u64
     private VIEW_WIDTH_HEIGHT_SIZABLE = 2_u64 | 16_u64
-    private INJECT_AT_DOCUMENT_START  =  0_i64
-    private WINDOW_ABOVE              =  1_i64
+    private INJECT_AT_DOCUMENT_START  = 0_i64
+    private WINDOW_ABOVE              = 1_i64
 
     # NSWindow*
     getter window : Void* = Pointer(Void).null

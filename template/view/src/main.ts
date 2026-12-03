@@ -1,16 +1,16 @@
 import { installDefaults, onCloseRequest } from '@radbas/view';
 import { App } from './components/app.component';
 import { mount } from './lib/mount';
-import { quit } from './state/notes';
+import { closeWindow } from './state/notes';
 import 'the-new-css-reset/css/reset.css';
 import './theme.css';
 import './global.css';
 
 const start = () => {
   installDefaults();
-  // the OS's close button, Alt+F4, Cmd+Q: ask about unsaved changes first
-  // (`confirm_close` in src/main.cr)
-  onCloseRequest(quit);
+  // the OS's close button, Alt+F4, Cmd+W, Cmd+Q: ask about unsaved changes
+  // first (`confirm_close` in src/main.cr)
+  onCloseRequest(closeWindow);
   mount(document.body, App, {});
 };
 

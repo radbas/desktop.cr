@@ -3,7 +3,7 @@ import { onWindowState, win } from '@radbas/view';
 import { Copy, Minus, NotebookPen, Square, X } from 'lucide';
 import { component, h } from '../../lib/component';
 import { fromSubscription } from '../../lib/interop';
-import { dirty, name, quit } from '../../state/notes';
+import { closeWindow, dirty, name } from '../../state/notes';
 import { Button } from '../button.component';
 import { Icon } from '../icon.component';
 import styles from './titlebar.module.css';
@@ -88,7 +88,7 @@ export const Titlebar = component(() => {
           class: `${styles.control} ${styles.close}`,
           title: 'Close',
           // asks about unsaved changes first
-          onClick: quit,
+          onClick: closeWindow,
         }, h(Icon, { node: X, size: 14 })),
       ]),
       topResize && [

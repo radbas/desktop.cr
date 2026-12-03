@@ -51,11 +51,11 @@ module RadbasView
       getter min_size : {Int32, Int32}?
       getter frameless : Bool?
       getter color : {UInt8, UInt8, UInt8}?
-      getter owner : String | Bool | Nil
+      getter owner : (String | Bool)?
       @[JSON::Field(key: "confirmClose")]
       getter confirm_close : Bool?
 
-      def initialize(@label : String, @path : String? = nil, @title : String? = nil, @owner : String | Bool | Nil = nil)
+      def initialize(@label : String, @path : String? = nil, @title : String? = nil, @owner : (String | Bool)? = nil)
       end
     end
 

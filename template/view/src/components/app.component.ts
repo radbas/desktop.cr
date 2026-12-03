@@ -1,6 +1,6 @@
 import { component, h, onRemove } from '../lib/component';
 import { clampWidth, left, right } from '../state/layout';
-import { openFile, save, saveAs } from '../state/notes';
+import { newWindow, openFile, save, saveAs } from '../state/notes';
 import styles from './app.module.css';
 import { Editor } from './editor/editor.component';
 import { FolderPanel } from './panels/folder-panel.component';
@@ -16,6 +16,7 @@ const shortcut = (e: KeyboardEvent): (() => unknown) | null => {
   }
   switch (e.code) {
     case 'KeyO': return openFile;
+    case 'KeyN': return e.shiftKey ? newWindow : null;
     case 'KeyS': return e.shiftKey ? saveAs : save;
     case 'KeyB': return e.altKey ? right.toggle : left.toggle;
     default: return null;

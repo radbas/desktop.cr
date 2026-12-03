@@ -62,11 +62,11 @@ app.handle("fs/list", String, mode: :async) do |dir|
 end
 
 # Background work needs its own execution context, `publish` is thread safe:
-# app.on_start do |api|
+# app.on_start do
 #   Fiber::ExecutionContext::Isolated.new("clock") do
 #     loop do
 #       sleep 1.second
-#       api.publish("time", Time.utc.to_s("%H:%M:%S")) # onTopic('time', ...) in the page
+#       app.publish("time", Time.utc.to_s("%H:%M:%S")) # onTopic('time', ...) in every window
 #     end
 #   end
 # end
