@@ -14,6 +14,8 @@ module RadbasView
     @@cursor_event_proc : Proc(Void*, UInt32, Void*, Int32, Int32, UInt32, UInt32, Nil)?
     @@cursor_hook = Pointer(Void).null
     @@sizing_cursor = Pointer(Void).null
+    # the window in the move/size loop
+    @@sizing_window = Pointer(Void).null
 
     @background_brush = Pointer(Void).null
     # filters of the open file dialog, it may only point into them, see `with_file_dialog`
@@ -52,22 +54,32 @@ module RadbasView
       @view.background = rgb
     end
 
-    # Whatever WebView2 hasn't rendered yet after a resize or maximize: the
-    # class brush makes the default WM_ERASEBKGND fill it with the color right
-    # away, before WebView2's next frame (black without a brush).
+    # Whatever WebView2 hasn't rendered yet after a resize or maximize:
+    # WM_ERASEBKGND fills it with the color right away, before WebView2's next
+    # frame (black without a brush). The window's own brush, not the class's:
+    # every window shares the class.
     private def fill_window(colorref : UInt32)
       brush = Gdi32.CreateSolidBrush(colorref)
       if brush.null?
         Log.warn { "can't create the window background brush" }
         return
       end
-
-      # GDI handles are sign extended 32 bit values, the address can be above Int64::MAX
-      User32.SetClassLongPtrW(@handle, User32::GCLP_HBRBACKGROUND, brush.address.to_i64!)
-
-      # only now that no class uses it anymore
-      Gdi32.DeleteObject(@background_brush) unless @background_brush.null?
+      free_brush
       @background_brush = brush
+    end
+
+    protected def free_brush : Nil
+      Gdi32.DeleteObject(@background_brush) unless @background_brush.null?
+      @background_brush = Pointer(Void).null
+    end
+
+    # WM_ERASEBKGND with the window's brush, nil without one (the default)
+    protected def erase_background(hwnd : Void*, hdc : Void*) : Int64?
+      return if @background_brush.null?
+      rect = User32::RECT.new
+      User32.GetClientRect(hwnd, pointerof(rect))
+      User32.FillRect(hdc, pointerof(rect), @background_brush)
+      1_i64
     end
 
     def frameless!
@@ -277,7 +289,7 @@ module RadbasView
       @view.show_maximized = maximized == 1 if hidden
     end
 
-    def install_menu(app_name : String)
+    def self.install_menu(app_name : String)
     end
 
     # Installed in `initialize`, the messages are handled per feature (the
@@ -303,10 +315,13 @@ module RadbasView
         return nc_calc_size(hwnd, w, l) if window.frameless? && w != 0
       when User32::WM_NCHITTEST
         return nc_hit_test(hwnd, w, l) if window.frameless?
+      when User32::WM_ERASEBKGND
+        window.erase_background(hwnd, Pointer(Void).new(w)).try { |result| return result }
       when User32::WM_ENTERSIZEMOVE, User32::WM_SIZING, User32::WM_EXITSIZEMOVE
-        size_move(msg, w)
+        size_move(hwnd, msg, w)
       when User32::WM_NCDESTROY
-        size_move(User32::WM_EXITSIZEMOVE, 0_u64)
+        size_move(hwnd, User32::WM_EXITSIZEMOVE, 0_u64)
+        window.free_brush
         @@subclass_proc.try { |proc| Comctl32.RemoveWindowSubclass(hwnd, proc.pointer, SUBCLASS_ID) }
       end
       Comctl32.DefSubclassProc(hwnd, msg, w, l)
@@ -320,16 +335,18 @@ module RadbasView
     # sharing our input queue) sets the page's cursor there, which the loop
     # never takes back. Until the loop ends, cursor changes from other
     # processes are undone.
-    private def self.size_move(msg : UInt32, w : UInt64) : Nil
+    private def self.size_move(hwnd : Void*, msg : UInt32, w : UInt64) : Nil
       case msg
       when User32::WM_ENTERSIZEMOVE
+        @@sizing_window = hwnd
         hold_sizing_cursor
       when User32::WM_SIZING
         # the first one arrives with the first mouse move, a move loop sends none
         @@sizing_cursor = sizing_cursor(w)
         User32.SetCursor(@@sizing_cursor) unless @@sizing_cursor.null?
       else
-        release_sizing_cursor
+        # another window closing doesn't end this one's loop
+        release_sizing_cursor if hwnd == @@sizing_window
       end
     end
 
@@ -352,6 +369,7 @@ module RadbasView
       User32.UnhookWinEvent(@@cursor_hook) unless @@cursor_hook.null?
       @@cursor_hook = Pointer(Void).null
       @@sizing_cursor = Pointer(Void).null
+      @@sizing_window = Pointer(Void).null
     end
 
     # the cursor the move/size loop shows for a WM_SIZING edge

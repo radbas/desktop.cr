@@ -7,6 +7,7 @@ module RadbasView
     WM_SIZE          = 0x0005_u32
     WM_ACTIVATE      = 0x0006_u32
     WM_CLOSE         = 0x0010_u32
+    WM_ERASEBKGND    = 0x0014_u32
     WM_QUIT          = 0x0012_u32
     WM_GETMINMAXINFO = 0x0024_u32
     WM_NCCREATE      = 0x0081_u32
@@ -24,7 +25,6 @@ module RadbasView
     WS_OVERLAPPEDWINDOW = 0x00CF0000_u32
     CW_USEDEFAULT       = Int32::MIN
     GWLP_USERDATA       = -21
-    GCLP_HBRBACKGROUND  = -10
     # (HWND)-3, parent of message-only windows
     HWND_MESSAGE = Pointer(Void).new(-3_i64.to_u64!)
     # (DPI_AWARENESS_CONTEXT)-4
@@ -220,11 +220,7 @@ module RadbasView
     fun IsZoomed(hwnd : Void*) : Int32
     fun GetDpiForWindow(hwnd : Void*) : UInt32
     fun GetSystemMetricsForDpi(index : Int32, dpi : UInt32) : Int32
-    fun SetClassLongPtrW(
-      hwnd : Void*,
-      index : Int32,
-      new_long : Int64,
-    ) : Int64
+    fun FillRect(hdc : Void*, rect : RECT*, brush : Void*) : Int32
   end
 
   @[Link("gdi32")]

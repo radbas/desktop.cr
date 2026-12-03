@@ -143,6 +143,7 @@ module RadbasView
     private def open_window(started : Time::Instant) : Nil
       NativeWindow.app_id = @info.id
       event_loop = EventLoop.start
+      NativeWindow.install_menu(@info.name)
       view = nil
       api = nil
       begin
@@ -185,7 +186,6 @@ module RadbasView
       # after `size=`: Windows and macOS shrink the hidden window by the title bar, so the page keeps its size
       window.frameless! if @frameless
       @icon.try { |icon| window.icon = icon }
-      window.install_menu(@info.name)
       window.restore_placement(placement_file)
       window
     end

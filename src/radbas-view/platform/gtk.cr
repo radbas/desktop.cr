@@ -115,6 +115,7 @@ module RadbasView
     fun gtk_style_context_new : Void*
     fun gtk_style_context_set_path(context : Void*, path : Void*)
     fun gtk_style_context_add_provider(context : Void*, provider : Void*, priority : UInt32)
+    fun gtk_style_context_remove_provider(context : Void*, provider : Void*)
     fun gtk_style_context_has_class(context : Void*, name : LibC::Char*) : Gboolean
     fun gtk_css_provider_new : Void*
     fun gtk_css_provider_load_from_data(provider : Void*, data : LibC::Char*, length : LibC::SSizeT, error : GError**) : Gboolean

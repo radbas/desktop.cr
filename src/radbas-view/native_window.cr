@@ -25,7 +25,7 @@ module RadbasView
   #                     .desktop file provide it elsewhere)
   #   placement         size, position and maximized state as an opaque string, nil if unknown
   #   placement=(str)   restore it
-  #   install_menu(app_name)  application menu (macOS only, a no-op elsewhere)
+  #   self.install_menu(app_name)  application menu, once (macOS only, a no-op elsewhere)
   #   self.app_id=(id)  set before the window exists (Linux only, a no-op elsewhere)
   #   self.alert(title, message)  modal error dialog, works without a window
   #
@@ -80,16 +80,17 @@ module RadbasView
 
     Log = ::Log.for("window")
 
-    # Raised by `open_dialog` / `save_dialog` while one of them is open: calls
-    # keep arriving during the dialog's event loop, a second dialog would
-    # stack on top of the first.
+    # Raised by `open_dialog` / `save_dialog` while one of them is open, in
+    # any window: calls keep arriving during the dialog's event loop, a second
+    # dialog would stack on top of the first (app modal on macOS and Linux).
     class DialogOpen < Exception
     end
 
     getter? frameless = false
     # NSWindow* / GtkWindow* / HWND
     @handle : Void*
-    @dialog_open = false
+    # one dialog at a time in the whole app, see `DialogOpen`
+    @@dialog_open = false
 
     def initialize(@view : WebView)
       @handle = @view.window
@@ -110,7 +111,7 @@ module RadbasView
     #
     # Runs a nested event loop on the UI thread: call it from a sync handler
     # or a `WebView#dispatch` block, never from inside a web view callback.
-    # Raises `DialogOpen` while another dialog is open.
+    # Raises `DialogOpen` while another dialog is open, in any window.
     def open_dialog(*, title : String? = nil, default_path : String? = nil,
                     filters : Array(FileFilter) = [] of FileFilter,
                     multiple : Bool = false, directory : Bool = false) : Array(String)?
@@ -131,12 +132,12 @@ module RadbasView
     end
 
     private def modal_dialog(&)
-      raise DialogOpen.new("a dialog is already open") if @dialog_open
-      @dialog_open = true
+      raise DialogOpen.new("a dialog is already open") if @@dialog_open
+      @@dialog_open = true
       begin
         yield
       ensure
-        @dialog_open = false
+        @@dialog_open = false
       end
     end
 

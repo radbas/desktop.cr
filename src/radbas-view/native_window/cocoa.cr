@@ -122,7 +122,7 @@ module RadbasView
 
     # Without a main menu Cmd+C / Cmd+V / Cmd+Q etc. do nothing: WKWebView gets
     # them through the Edit menu. Items with a nil target go to the first responder.
-    def install_menu(app_name : String)
+    def self.install_menu(app_name : String)
       bar = ObjC.send(Pointer(Void), ObjC.class("NSMenu"), "new")
       submenu(bar, app_name, [
         {"Hide #{app_name}", "hide:", "h"},
@@ -146,7 +146,7 @@ module RadbasView
     end
 
     # nil items are separators, an uppercase key implies Shift
-    private def submenu(bar : Void*, title : String, items : Array({String, String, String}?))
+    private def self.submenu(bar : Void*, title : String, items : Array({String, String, String}?))
       menu = ObjC.send(Pointer(Void), ObjC.send(Pointer(Void), ObjC.class("NSMenu"), "alloc"), "initWithTitle:", ObjC.string(title))
       items.each do |item|
         if item

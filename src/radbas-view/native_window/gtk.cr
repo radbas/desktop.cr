@@ -13,6 +13,8 @@ module RadbasView
     # position and size the window last had on its own (not maximized,
     # tiled or fullscreen), see `track_normal`
     @normal : {Int32, Int32, Int32, Int32}?
+    # GtkCssProvider* of `background=`
+    @background_provider = Pointer(Void).null
 
     def initialize(@view : WebView)
       previous_def
@@ -67,19 +69,28 @@ module RadbasView
     def background=(rgb : RGB)
       @view.background = rgb
       r, g, b = rgb
+      style = LibGtk.gtk_widget_get_style_context(@handle)
+      # the style context holds a reference to the provider it has
+      LibGtk.gtk_style_context_remove_provider(style, @background_provider) unless @background_provider.null?
       provider = LibGtk.gtk_css_provider_new
       LibGtk.gtk_css_provider_load_from_data(provider, "window { background-color: rgb(#{r}, #{g}, #{b}); }", -1, nil)
-      LibGtk.gtk_style_context_add_provider(LibGtk.gtk_widget_get_style_context(@handle), provider,
-        LibGtk::STYLE_PROVIDER_PRIORITY_APPLICATION)
+      LibGtk.gtk_style_context_add_provider(style, provider, LibGtk::STYLE_PROVIDER_PRIORITY_APPLICATION)
       LibGtk.g_object_unref(provider)
+      @background_provider = provider
     end
 
     # Window style classes GTK sets when the corners have to be square: the
     # window touches screen edges, or there is no compositor (no alpha).
     SQUARE_CLASSES = %w[maximized fullscreen tiled tiled-top tiled-right tiled-bottom tiled-left solid-csd]
 
-    # read by the web view's draw handler, which gets no user data
+    # read by the web views' draw handler, which gets no user data; the
+    # theme's, the same for every window
     @@corner_radius = 0
+    @@draw_overridden = false
+
+    # set on the GtkWindow of a frameless window, the draw handler only
+    # clips the web view in those
+    private FRAMELESS_KEY = "radbas-frameless"
 
     # Replaces the title bar with an empty widget that is never shown. GTK
     # keeps drawing its client side decorations (shadow, resize borders) but
@@ -96,6 +107,7 @@ module RadbasView
         LibGtk.gtk_widget_unrealize(@handle)
       end
       LibGtk.gtk_window_set_titlebar(@handle, LibGtk.gtk_box_new(0, 0))
+      LibGtk.g_object_set_data(@handle, FRAMELESS_KEY, Pointer(Void).new(1))
       round_corners
       LibGtk.gtk_widget_show(@handle) if shown
     end
@@ -121,11 +133,22 @@ module RadbasView
         LibGtk::STYLE_PROVIDER_PRIORITY_APPLICATION)
       LibGtk.g_object_unref(provider)
 
-      # class wide, there is only one web view
+      NativeWindow.override_draw
+    end
+
+    # Clips the web view of a frameless window to the rounded corners. A
+    # class handler, it replaces `draw` for every WebKitWebView in the
+    # process: installed once, other windows are drawn as they are.
+    protected def self.override_draw : Nil
+      return if @@draw_overridden
+      @@draw_overridden = true
+
       draw = ->(widget : Void*, cr : Void*) : LibGtk::Gboolean {
         result = 0
-        style = LibGtk.gtk_widget_get_style_context(LibGtk.gtk_widget_get_toplevel(widget))
-        if SQUARE_CLASSES.any? { |name| LibGtk.gtk_style_context_has_class(style, name) != 0 }
+        toplevel = LibGtk.gtk_widget_get_toplevel(widget)
+        style = LibGtk.gtk_widget_get_style_context(toplevel)
+        if LibGtk.g_object_get_data(toplevel, FRAMELESS_KEY).null? ||
+           SQUARE_CLASSES.any? { |name| LibGtk.gtk_style_context_has_class(style, name) != 0 }
           LibGtk.g_signal_chain_from_overridden_handler(widget, cr, pointerof(result))
           return result
         end
@@ -335,7 +358,7 @@ module RadbasView
       maximize if maximized == 1
     end
 
-    def install_menu(app_name : String)
+    def self.install_menu(app_name : String)
     end
 
     private def current_geometry : {Int32, Int32, Int32, Int32}
