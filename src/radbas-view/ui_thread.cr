@@ -8,7 +8,7 @@ end
 RadbasView.ui_thread = Thread.current
 
 # The UI thread runs the event loop and the sync handlers on the main fiber,
-# with native frames (`WebView#run` → C → callback) on its stack. If the
+# with native frames (`EventLoop#run` → C → callback) on its stack. If the
 # monitor thread detached its scheduler during a blocking syscall (e.g.
 # `File.open` in a sync handler), the fiber, native frames included, would
 # resume on another thread and AppKit / GTK / WebView2 crash. On the UI thread

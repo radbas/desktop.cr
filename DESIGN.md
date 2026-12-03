@@ -18,22 +18,25 @@ the starter app, which is also the test app (`template/`). The shard and the pac
 | Layer    | Files                                           | What                                                                                     |
 | -------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | platform | `platform/*.cr`                                 | C bindings (GTK, WebKitGTK, AppKit / ObjC, Win32, COM, WebView2) and the FFI helpers they need (`ObjC.send`, `Com.callback`), no app logic |
-| web view | `web_view.cr`, `web_view/*.cr`                  | creates the window and the browser: event loop, dispatch, serves the page, takes calls, bridge script, close requests from the OS |
+| web view | `event_loop.cr`, `event_loop/*.cr`, `web_view.cr`, `web_view/*.cr` | `EventLoop`, one per process: the toolkit, the event loop, dispatch, what all windows share. `WebView`, one per window: creates the window and the browser, serves the page, takes calls, bridge script, close requests from the OS |
 | window   | `native_window.cr`, `native_window/*.cr`        | window chrome on `WebView#window`: frameless, drag / resize, placement, dialogs; never the browser |
-| bridge   | `api.cr`, `api_router.cr`, `call.cr`, `handler/*.cr` | calls, replies, `publish` and typed handlers on `WebView`; the built-in handlers on `NativeWindow` |
-| app      | `app.cr`, `app_*.cr`, `page*.cr`, `ui_thread.cr` | puts it together: `App#run`                                                              |
+| bridge   | `api.cr`, `api_router.cr`, `call.cr`            | calls, replies, `publish` and typed handlers on one `WebView`; the router and worker threads all windows share |
+| app      | `app.cr`, `window.cr`, `close_prompt.cr`, `handler/*.cr`, `app_*.cr`, `page*.cr`, `ui_thread.cr` | puts it together: `Window` (a `WebView`, its `NativeWindow` and `Api`), `App` (the windows, `App#run`), the built-in handlers |
 
-Ownership follows from who creates what. `WebView` creates the native window and the browser in it, so it owns
-everything that comes from them: the event loop, the OS close event, the browser's background and zoom, the
-page and the calls. `NativeWindow` only gets `WebView#window` (a `GtkWindow*`, `NSWindow*` or `HWND`) and adds the
-chrome around the browser. It never touches the browser itself. `Api` sits on `WebView`'s message and request
-callbacks and doesn't know about the window. The built-in handlers get the `NativeWindow` they need from `App`.
+Ownership follows from who creates what. `EventLoop` initializes the toolkit and runs the loop, so it owns what is
+there once per process: dispatch, the app's quit and reopen events (macOS), the custom scheme (Linux), the WebView2
+environment and the message-only window (Windows). `WebView` creates one native window and the browser in it, so it
+owns everything that comes from them: the OS close event, the browser's background and zoom, the page and the calls.
+`NativeWindow` only gets `WebView#window` (a `GtkWindow*`, `NSWindow*` or `HWND`) and adds the chrome around the
+browser. It never touches the browser itself. `Api` sits on `WebView`'s message and request callbacks and doesn't
+know about the window. It hands the `Window` it belongs to to every `Call` (`Call#window`), the one place the bridge
+holds something of the app layer, and never calls it. The built-in handlers take the window from the call.
 
-The platform split is the same in both middle layers. `web_view.cr` and `native_window.cr` hold the shared part
-and, in their header comment, the list of what a platform file implements. Below them is one file per platform
+The platform split is the same in both middle layers. `event_loop.cr`, `web_view.cr` and `native_window.cr` hold
+the shared part and, in their header comment, the list of what a platform file implements. Below them is one file per platform
 (`gtk.cr`, `cocoa.cr`, `win32.cr`), picked at compile time by `flag?`. Shared code calls platform code only through
 that list. Platform code calls back into a few protected methods (`drain`, `receive`, `answer`, `stopped`,
-`close_requested`). The rules that must be the same everywhere live in those shared methods: which origin may talk
+`close_requested`, `closed`, `focused`). The rules that must be the same everywhere live in those shared methods: which origin may talk
 to Crystal, what a request for a file gets, when a call is complete. A backend only does the native plumbing.
 
 `platform/` holds bindings and the FFI helpers that make them usable (calling through a vtable or `objc_msgSend`, a
@@ -49,23 +52,28 @@ One exception stays on purpose. On Linux, the rounded corners of a frameless win
 | ---------------------- | ----------------------------------------- | ---------------------------------------------- | ----------------------------------------------- |
 | window / browser       | `GtkWindow` / `WebKitWebView`             | `NSWindow` / `WKWebView`                       | `HWND` / `ICoreWebView2Controller`              |
 | event loop             | `g_main_loop_run`                         | `[NSApp run]`                                  | `GetMessageW` loop                              |
+| once per process       | the `radbas` scheme on WebKit's default context | app delegate, wake source              | COM, DPI awareness, window classes, message-only window, WebView2 environment |
+| callbacks find the view | signal data, the request's web view      | `WebView.find(window / web view / controller)` | window data (`GWLP_USERDATA`)                   |
 | page origin            | `radbas://app/` (custom scheme)           | `radbas://app/` (`WKURLSchemeHandler`)         | `https://radbas.localhost/` (`WebResourceRequested`) |
 | page posts with        | `webkit.messageHandlers.radbas`           | `webkit.messageHandlers.radbas`                | `chrome.webview.postMessage`                    |
 | large and binary calls | `fetch` to the scheme                     | `fetch` to the scheme                          | shared buffers (`ICoreWebView2_17`), else `fetch` |
 | `wake` (any thread)    | `g_idle_add_full`                         | `CFRunLoopSource` in the common modes          | `WM_APP` to a message-only window               |
-| OS close event         | `delete-event`                            | `windowShouldClose:`, `applicationShouldTerminate:` | `WM_CLOSE`                                 |
+| OS close event         | `delete-event`                            | `windowShouldClose:` (quit: `applicationShouldTerminate:`) | `WM_CLOSE`                          |
+| window gone            | `destroy`                                 | `windowWillClose:`                             | `WM_DESTROY`                                    |
+| owner                  | `gtk_window_set_transient_for`            | `addChildWindow:ordered:` in `show`            | owner `HWND` in `CreateWindowExW`               |
 | profile                | WebKit's default, under `$XDG_DATA_HOME` / `$XDG_CACHE_HOME` | `~/Library/WebKit/<bundle id or binary>` | `<state dir>\WebView2`                      |
 
 ## Threads
 
 All UI work happens on the main thread, the UI thread. AppKit only works there, so `ui_thread.cr` records the
 thread while it loads, before any of the app's code runs, and `App#run` raises anywhere else. The event loop
-runs on the main fiber with native frames on its stack (`WebView#run` → C → callback). If Crystal's monitor
+runs on the main fiber with native frames on its stack (`EventLoop#run` → C → callback). If Crystal's monitor
 detached the scheduler during a blocking syscall, that fiber would resume on another thread and the toolkit would
 crash. So the `Fiber.syscall` override in `ui_thread.cr` lets the UI thread simply block. That costs nothing,
 since it doesn't run other fibers while inside the event loop anyway.
 
-Other threads reach the UI thread through `WebView#dispatch`. It pushes a proc onto the `DispatchQueue`. The first
+Other threads reach the UI thread through `EventLoop#dispatch` (`WebView#dispatch` and `App#dispatch` call it). It
+pushes a proc onto the `DispatchQueue`. The first
 push after a `drain` calls the platform's `wake`, and the UI thread then runs everything queued in one `drain`.
 Async handlers run on a `Fiber::ExecutionContext::Parallel` (`workers:` threads). Plain `spawn` doesn't run while
 the window is open, which is why `show_when_ready`'s timeout and the app's background work use their own
@@ -77,25 +85,36 @@ callback. WebView2 warns about that reentrancy, and every handler author would h
 affected. That costs one loop iteration per call (1,000 sequential calls took ~70 ms either way on macOS).
 
 A dialog runs a nested event loop, and calls and `publish` keep arriving during it. A second file dialog would
-stack on top of the first, so `NativeWindow` refuses it (`DialogOpen`, an `ApiError` in the page). macOS needs
+stack on top of the first, so `NativeWindow` refuses it (`DialogOpen`, an `ApiError` in the page), in any window:
+the dialogs are app modal on macOS and Linux, and on Windows a second window's dialog loop would run inside the
+first's, which can't return before it. macOS needs
 the run loop source in the common modes for this: main-queue blocks (`dispatch_async_f`, used at first) don't nest,
 so every call and `publish` waited until the dialog closed.
 
 ## Startup and quitting
 
-`App#run` creates the `WebView` hidden and sets everything up before the first frame: size, zoom, background,
-frameless style, icon, menu, restored placement. Then it registers the handlers, loads the page and calls
-`show_when_ready`. The bridge posts `WebView::READY` once the page's `load` event fired and `document.fonts.ready`
-resolved, and `receive` shows the window then. If the page never loads, the window is shown after
-`App::SHOW_TIMEOUT` (3 s) anyway. Showing it right after `load` gave an empty frame in the app color until the
-page's scripts had run. Waiting for the first paint isn't possible, because a hidden web view doesn't paint on any
-platform (`requestAnimationFrame` doesn't run). Debug logs give the startup times since `App#run`.
+`App#run` starts the `EventLoop`, installs the menu (once, macOS) and opens the main window. `App#open_window`
+creates a `WebView` hidden and sets everything up before the first frame: size, zoom, background, frameless style,
+icon, restored placement. Then it runs the hooks, loads the page and calls `show_when_ready`. The bridge posts
+`WebView::READY` once the page's `load` event fired and `document.fonts.ready` resolved, and `receive` shows the
+window then. If the page never loads, the window is shown after `App::SHOW_TIMEOUT` (3 s) anyway. Showing it right
+after `load` gave an empty frame in the app color until the page's scripts had run. Waiting for the first paint isn't
+possible, because a hidden web view doesn't paint on any platform (`requestAnimationFrame` doesn't run). Debug logs
+give the startup times since `App#run`.
 
-Every way to quit runs the same path. The OS close event (see the table) goes to `WebView#close_requested`, which
-calls `on_close_request`. `App` sets that to its quit, as it does for the `window` handler's `close`. The quit
-saves the placement while the window still exists, then calls `WebView#terminate`. After `run` returns, `Api#close`
-closes the outbox, so nothing reaches the view any more: async results and `publish` are dropped. Then `destroy`
-lets go of every call not answered yet (`drop_requests`) and tears the window down.
+Every way to close a window runs the same path. The OS close event (see the table) goes to
+`WebView#close_requested`, which calls `on_close_request`: `Window#close_now`, or the `ClosePrompt` with
+`confirm_close`. `close_now` closes the windows it owns, saves the placement while the window still exists, closes
+the `Api` (nothing reaches the view any more: async results and `publish` are dropped) and calls `WebView#close`.
+That destroys the native window, and the platform's "window gone" event (see the table) calls `WebView#closed`:
+it lets go of every call not answered yet (`drop_requests`) and of the native objects, and calls `on_closed`, where
+`App` forgets the window. The same `closed` runs when the OS destroys a window on its own (without an
+`on_close_request`), so `App` never keeps a window that's gone. When the last one is gone, `App` ends the loop,
+unless `on_all_closed` keeps the app running.
+
+Quitting (Cmd+Q, Dock "Quit", `App#quit`) asks every window to close, the way its close button does; the app ends
+once the last one closed. A page that keeps its window open stops the quit. After `run` returns, the windows still
+open are closed the same way and `EventLoop#destroy` runs what's still dispatched and lets go of the toolkit.
 
 ## Crashes
 
@@ -103,8 +122,9 @@ A web view runs the page in a process of its own, which can crash or be killed (
 injected overlay). Every backend reports it to `WebView#process_gone` (WebKitGTK: `web-process-terminated`,
 WKWebView: `webViewWebContentProcessDidTerminate:`, WebView2: `ProcessFailed`), and the shared code decides: the
 page is reloaded once; a second crash within 10 s, or a browser that's gone altogether (WebView2's browser
-process), goes to `on_crash`. `App` logs it, shows an error dialog and quits the normal way, so the placement is
-saved. Without that, the window stayed empty, and a frameless one couldn't even be closed.
+process), goes to `on_crash`. `App` logs it, shows an error dialog (one at a time: WebView2's browser process takes
+every window with it) and closes that window the normal way, so the placement is saved; the others stay. Without
+that, the window stayed empty, and a frameless one couldn't even be closed.
 
 ## The page
 
@@ -196,13 +216,48 @@ different machines, so compare within a column:
 
 Crystal's own parse / generate of the 6.5 MB `Array(Row)` is about 90 / 55 ms of the JSON times on Windows and Linux.
 
+## Windows
+
+`App` keeps the open windows by label. The label names the placement file too (`window` for `main`, as before there
+were more, `window-<label>` otherwise), which is why it is limited to letters, digits, `_` and `-`. Opening an open
+label focuses it, as Tauri does, so a page can open "the settings window" without tracking whether it is open.
+Every window loads the same embedded page, at the path it was opened with: a hash route or another page of a Vite
+multi-page build. There is one `ApiRouter` and one worker context for all of them, and one `Api` (outbox, stash,
+calls) per window, so a window's replies and messages are ordered among themselves and closing one doesn't touch
+another. `App#publish` reads the windows under a lock, so it can run on a worker thread and its messages still
+arrive before the handler's result.
+
+Native callbacks find their view on every platform without a global "the view": GTK gets it as signal data, and the
+`radbas` scheme, registered once on WebKit's default context, routes each request by its web view; on macOS every
+delegate and handler looks it up with `WebView.find` by the window, web view or content controller it gets; Win32
+keeps it in the window's data. `WebView#track` also keeps each view alive until its window is gone, which the
+pointers handed to C relied on before without anything holding them.
+
+A few things were per process while there was one window, and broke with a second one:
+
+- GTK's rounded corners override WebKitWebView's class `draw` handler. It's installed once, and clips only web views
+  whose toplevel a frameless window marked (`g_object_set_data`).
+- Windows took the background brush from the window class, which all windows share: the last `background=` colored
+  every window. Each window now fills `WM_ERASEBKGND` with its own brush and frees it in `WM_NCDESTROY`.
+- The sizing cursor hook (Windows) was released by any window's `WM_NCDESTROY`, also while another window was in its
+  move/size loop. Only that window releases it now.
+- The macOS menu bar was set per window. `NativeWindow.install_menu` runs once; Close and Minimize go to the key
+  window anyway.
+
+Owner windows map to what each platform has: transient windows on Linux, child windows on macOS (added in `show`:
+`addChildWindow:ordered:` shows a hidden window), owned windows on Windows (`hWndParent`, which also minimizes them
+with the owner). Closing an owner closes its windows first, without asking their pages: the owner's page already
+agreed, and Windows destroys owned windows with their owner anyway. Modal windows (input to the owner blocked until
+the child closes) are left out, see below.
+
 ## Not in it, on purpose
 
 These are left out until an app needs them, not forgotten. Each is a feature of its own with platform code on all
 three sides, and the first apps don't need it:
 
-- More than one window. `App` has one `WebView` and one `NativeWindow`; the web view's custom scheme and
-  `WebView.instance` on macOS assume one per process.
+- Modal windows: a window that blocks its owner until it closes. Each platform does it differently (sheets or
+  `runModalForWindow:`, disabling the owner `HWND`, `gtk_window_set_modal`) and the page's calls would have to keep
+  working in a nested loop. Owner windows and the page deciding what to show cover the first apps.
 - Tray icons, notifications, a single instance (a second start focusing the first), file associations and
   "open with", deep links.
 - Installers and signing: a WebView2 Runtime bootstrapper, macOS notarization, AppImage / Flatpak. `bin/radbas-view
@@ -227,16 +282,23 @@ three sides, and the first apps don't need it:
   first would be the flash `show_when_ready` avoids.
 - `NativeWindow#frameless!` only does the hide / unrealize dance on a window that's already shown. `App` calls it
   before `show`, so normally it doesn't.
+- A custom scheme can be registered only once per `WebKitWebContext`, and every web view uses the default one, so
+  `EventLoop` registers it and `WebView.scheme_request` finds the view with `webkit_uri_scheme_request_get_web_view`.
+  A request from a view that's closed already gets a 410.
 
 ## macOS
 
-- The launch is the simple one: `WebView.new` sets the app delegate and, for a plain binary, the activation policy,
+- The launch is the simple one: `EventLoop.new` sets the app delegate and, for a plain binary, the activation policy,
   then calls `[NSApp finishLaunching]`. `show` activates a plain binary. There's no "run until launched" and no
   `applicationDidFinishLaunching:`. Both a plain binary and a bundle come to the front, the page has key focus and
   the menu works with it.
-- The delegate classes (`RadbasAppDelegate`, `RadbasWindowDelegate`) live in `web_view/cocoa.cr`.
-  `applicationShouldTerminate:` always answers `NSTerminateCancel` and quits through `terminate`, because otherwise
-  AppKit calls `exit()` before the teardown. This also cancels a logout. Protocols are only added when the runtime
+- The app delegate (`RadbasAppDelegate`) lives in `event_loop/cocoa.cr`, the window delegate and the WebKit handlers
+  in `web_view/cocoa.cr`. A Dock click with no window open (`applicationShouldHandleReopen:hasVisibleWindows:`) goes
+  to `EventLoop#on_reopen`, which opens `main` again when `on_all_closed` kept the app running.
+- `windowWillClose:` arrives while AppKit is still closing the window, so `WebView#release` only stops the callbacks
+  from finding the view and releases the objects on the next loop iteration.
+- `applicationShouldTerminate:` always answers `NSTerminateCancel` and asks the windows to close instead
+  (`EventLoop#on_quit_request`, `App#quit`), because otherwise AppKit calls `exit()` before the teardown. This also cancels a logout. Protocols are only added when the runtime
   has them: `objc_getProtocol` returns nil for `WKScriptMessageHandler`, and WebKit doesn't check.
 - `ObjC.send` calls `objc_msgSend` through a proc, which gets no C ABI struct lowering. `NSSize` and `NSPoint` go as
   two `Float64`, which matches the C ABI on arm64 and x86_64. Calls that pass or return an `NSRect` use typed lib
@@ -250,8 +312,8 @@ three sides, and the first apps don't need it:
   remember the frame before maximizing. Without one (started maximized), `restore` goes to 3/4 of the screen,
   centered. AppKit's own zoom (Option + green button, double click on a native title bar) is redirected there
   through `windowShouldZoom:toFrame:` → `WebView#on_zoom`, so both agree on the frame to go back to.
-- `state_dir` is unused: WKWebView keeps its data in `~/Library/WebKit`. The wake source is invalidated in `destroy`
-  but not released, because a late `wake` from a worker may still signal it.
+- `state_dir` is unused: WKWebView keeps its data in `~/Library/WebKit`. The wake source is invalidated in
+  `EventLoop#destroy` but not released, because a late `wake` from a worker may still signal it.
 
 ## Windows
 
@@ -261,6 +323,10 @@ three sides, and the first apps don't need it:
   architecture, too much to vendor, and fetching it at install time wasn't wanted. If Microsoft changes the
   internal export, a `WebView2Loader.dll` in the exe's folder is used instead (`LOAD_LIBRARY_SEARCH_APPLICATION_DIR`,
   not PATH).
+- There is one environment for all windows (`EventLoop#environment`, created with the first one), so they share a
+  browser process; each window creates only its controller. Creating either pumps messages until WebView2 is done
+  (`EventLoop#pump_until`), like a dialog's loop. A `WM_QUIT` in there fails the window and is posted again, so the
+  app still quits.
 - Creating the environment or the controller isn't retried (upstream retries 60 × 200 ms). A failure raises
   `WebView::Error` with the HRESULT, and `ERROR_INVALID_STATE` gets a hint about the shared user data folder.
 - The profile goes to `AppDirs.state(id) / "WebView2"` under `%LOCALAPPDATA%`, not upstream's `%APPDATA%\<exe>`:
@@ -268,8 +334,8 @@ three sides, and the first apps don't need it:
 - The page comes from `https://radbas.localhost/` through `WebResourceRequested`, with `Cache-Control: no-store`,
   because WebView2 may cache intercepted responses. A custom scheme would need `ICoreWebView2EnvironmentOptions4`
   and scheme registration objects.
-- The top-level window hosts the controller directly, with no host child window like upstream's. A message-only
-  window's `WM_APP` runs `drain`. `WebView`'s window proc handles `WM_CLOSE`. `NativeWindow#initialize` installs a
+- The top-level window hosts the controller directly, with no host child window like upstream's. The event loop's
+  message-only window's `WM_APP` runs `drain`. `WebView`'s window proc handles `WM_CLOSE` and `WM_DESTROY`. `NativeWindow#initialize` installs a
   subclass for the window chrome (the frameless frame, the sizing cursor).
 - COM handlers are one generic `Com.callback(iid) { |a, b| }` (IUnknown + `Invoke(a, b)`), allocated with
   `GC.malloc` and kept in a class-level set until the last `Release`, because Crystal binds no

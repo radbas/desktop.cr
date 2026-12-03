@@ -14,8 +14,8 @@ This repo has three parts:
 
 | Path        | What                                                                                                   |
 | ----------- | ------------------------------------------------------------------------------------------------------ |
-| `/`         | the `radbas-view` shard: window, JS bridge, built-in handlers, build script (`bin/radbas-view`)        |
-| `js/`       | the `@radbas/view` npm package: `call()`, window controls, error forwarding, dev bridge, Vite plugin |
+| `/`         | the `radbas-view` shard: windows, JS bridge, built-in handlers, build script (`bin/radbas-view`)       |
+| `js/`       | the `@radbas/view` npm package: `call()`, windows, error forwarding, dev bridge, Vite plugin          |
 | `template/` | the starter app (Mithril page with its own title bar), copy it to start a new app                      |
 
 An app only contains its own code: `src/main.cr`, its handlers, the page in `view/` and `radbas-view.env`. Updating
@@ -48,8 +48,9 @@ app = RadbasView::App.new(
 app.handle("greet", String) { |name| "hello #{name}" }      # sync, payload parsed as a String
 app.handle("thumbnail", Bytes, mode: :async) { |png| ... }  # async, raw bytes in (and out)
 app.handle("inspect", JSON::Any) { |payload| ... }          # any JSON
-app.on_start { |api, window| ... }  # UI thread, once the window exists
-app.run                             # blocks until the app quits
+app.handle("where", Nil) { |_, call| call.window.label }    # the window that called
+app.on_start { |window| ... }  # UI thread, once the main window exists
+app.run                        # blocks until the app quits
 ```
 
 The paths given to `app_info` and `embed_page` are relative to the calling file. Both read their files at compile
@@ -57,12 +58,15 @@ time, so build the page before the app. `app_info` checks the file and fails the
 missing or unknown, or the id isn't usable as a file name. The file has one `KEY=value` per line (`NAME`, `ID`,
 `BUNDLE_ID`): no quotes, no spaces around `=`, everything after the first `=` is the value, `#` starts a comment line.
 
-`App#run` sets up logging, creates the window, restores its placement, registers the built-in handlers and yours,
-and runs the page. The window appears once the page has loaded (its `load` event and the fonts it uses), so its first
-frame shows the rendered page; if the page doesn't load within 3 seconds, the window appears anyway. If startup fails, the error is logged and shown in a native dialog, and the process exits with 1.
+`App#run` sets up logging and opens the main window (label `main`): it restores its placement and runs the page. The
+window appears once the page has loaded (its `load` event and the fonts it uses), so its first frame shows the
+rendered page; if the page doesn't load within 3 seconds, the window appears anyway. More windows open the same way,
+see [Windows](#windows). If startup fails, the error is logged and shown in a native dialog, and the process exits
+with 1.
 `debug:` (default: on unless built with `--release`) enables the dev tools and debug logging. `workers:` (default 4)
-is the number of threads for async handlers. `confirm_close: true` lets the page decide about quitting, see
-[Quitting](#quitting).
+is the number of threads for async handlers. `confirm_close: true` lets the page decide about closing its window,
+see [Quitting](#quitting). The window options (`size:`, `min_size:`, `frameless:`, `color:`, `icon:`,
+`confirm_close:`) are the main window's and the defaults for the others.
 
 ### Handlers
 
@@ -82,8 +86,8 @@ app.handle("length", Point) { |point| Math.sqrt(point.x ** 2 + point.y ** 2) }
 app.handle("read", String, mode: :async) { |path| File.read(path).to_slice }  # an ArrayBuffer in the page
 ```
 
-A second block parameter gets the `RadbasView::Call`: `call.emit(data)` sends messages to the page's `onMessage`
-for this call (in order, before the result; thread safe, ignored once the handler returned), and `call.cancelled?`
+A second block parameter gets the `RadbasView::Call`: `call.window` is the window whose page called (see
+[Windows](#windows)), `call.emit(data)` sends messages to the page's `onMessage` for this call (in order, before the result; thread safe, ignored once the handler returned), and `call.cancelled?`
 is true once the page aborted the call (`signal`). The page doesn't wait for an aborted call, so the handler may
 stop early; what it returns is dropped.
 
@@ -102,55 +106,91 @@ end
 `mode:` (a `RadbasView::HandlerMode`) sets where it runs:
 
 - **sync** (default): runs on the UI thread, in the order the calls arrived, and blocks the UI while running. Keep it
-  short. Anything touching the view or `NativeWindow` must be sync, including dialogs: handlers never run inside the
-  web view's message callback, so a modal loop is fine.
+  short. Anything touching a window must be sync, including dialogs and `App#open_window`: handlers never run inside
+  the web view's message callback, so a modal loop is fine.
 - **async**: runs on a worker thread (`Fiber::ExecutionContext::Parallel`), and the UI stays responsive. Must not touch
-  the view or `NativeWindow`; use `api.publish` for side effects (thread safe).
+  a window; use `publish` for side effects, and `focus`, `close` or `request_close` of a `Window` (all thread safe).
 
 Raise `RadbasView::ApiError` for expected failures; its message reaches JS. Any other exception is logged and passed
-on with its message. Handlers that need the window are registered in `on_start` with `api.handle`:
+on with its message. One handler serves every window; one that needs the window takes it from the call:
 
 ```crystal
-app.on_start do |api, window|
-  api.handle("import", Nil) do
-    csv = RadbasView::NativeWindow::FileFilter.new("CSV", ["csv"])
-    paths = window.open_dialog(title: "Import", filters: [csv])
-    paths.try { |chosen| File.read_lines(chosen.first).size }
-  end
+app.handle("import", Nil) do |_, call|
+  csv = RadbasView::NativeWindow::FileFilter.new("CSV", ["csv"])
+  paths = call.window.open_dialog(title: "Import", filters: [csv]) # modal to the window that called
+  paths.try { |chosen| File.read_lines(chosen.first).size }
 end
 ```
 
-`run` blocks the main thread inside C, so plain `spawn` does not run while the window is open. Background work
-needs its own execution context:
+`run` blocks the main thread inside C, so plain `spawn` does not run while the app runs. Background work needs its
+own execution context:
 
 ```crystal
-app.on_start do |api|
+app.on_start do
   Fiber::ExecutionContext::Isolated.new("clock") do
     loop do
       sleep 1.second
-      api.publish("time", Time.utc.to_s("%H:%M:%S")) # onTopic('time', ...) in the page
+      app.publish("time", Time.utc.to_s("%H:%M:%S")) # onTopic('time', ...) in every window
     end
   end
 end
 ```
 
-After the window closes, `publish` and async results are dropped.
+`app.publish` goes to every window, `window.publish` to one. After a window closes, what goes to it (`publish`, the
+results of its calls) is dropped.
+
+### Windows
+
+A window has a label, which identifies it while it's open and names the file its placement is kept in. `run` opens
+`main`; `App#open_window` (UI thread: `on_start`, a sync handler, `app.dispatch { }`) or `windows.open()` in the page
+open more. Opening a label that is open already brings that window to the front.
+
+```crystal
+app.handle("settings", Nil) do |_, call|
+  app.open_window("settings", path: "index.html#/settings", size: {480, 360}, owner: call.window).label
+end
+app.on_window_open { |window| Log.info { "#{window.label} opened" } }  # before its page loads
+app.on_window_close { |label| Log.info { "#{label} closed" } }
+app.on_all_closed { }  # keep running without a window (default: quit)
+app.window("settings").try &.focus
+app.windows.each(&.request_close)
+```
+
+- Every window shows the embedded page. `path:` (default `index.html`) picks where: a hash route
+  (`index.html#/settings`) or another page of a Vite multi-page build (`settings.html`). With `RADBAS_VIEW_DEV_URL`, the
+  path is resolved against it.
+- `title:` defaults to the app's name. `size:`, `min_size:`, `frameless:`, `color:` and `confirm_close:` default to
+  those of `App.new`.
+- An `owner:` window keeps this one above it (minimized with it on Windows, moved with it on macOS), and closing the
+  owner closes it first, without asking its page.
+- `Window#close` closes without asking, `#request_close` asks like the close button does (with `confirm_close`, the
+  page decides), `#focus` brings it to the front. All three are thread safe.
+- Each page gets the other windows' `window/opened`, `window/closed` and `window/focused` (`onWindowEvent()`).
+- Closing the last window quits the app, unless `on_all_closed` is set: then the app keeps running without a window
+  (on macOS, a click on the Dock icon opens `main` again) until `app.quit`.
 
 ## JS API
 
 ```ts
-import { call, dialog, installDefaults, log, onAnyTopic, onCloseRequest, onTopic, onWindowState, openUrl, win } from '@radbas/view';
+import { call, dialog, emit, emitTo, installDefaults, log, onAnyTopic, onCloseRequest, onTopic, onWindowEvent, onWindowState, openUrl, quit, win, windows } from '@radbas/view';
 
 installDefaults(); // once at startup, see below
 await win.minmax();
 const stop = onWindowState(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
 onCloseRequest(() => askToSave().then(ok => ok && win.close())); // with confirm_close, see Quitting
+win.label; // 'main', or the label the window was opened with
+await windows.open('settings', { path: 'index.html#/settings', size: [480, 360], owner: true }); // focuses an open one
+await windows.list(); // [{ label, title, focused, owner }]
+await windows.close('settings'); // like its close button; windows.focus(label) too
+await emitTo('main', 'saved', { id: 1 }); // onTopic('saved', ...) in that window; emit() to every window
+onWindowEvent(e => console.log(e.kind, e.label)); // 'opened' | 'closed' | 'focused'
+await quit(); // asks every window to close, see Quitting
 const name = await call<string>('greet', 'you'); // rejects with ApiError
 const png = await call<ArrayBuffer>('thumbnail', await file.arrayBuffer()); // bytes both ways, no base64
 const importing = new AbortController(); // importing.abort() rejects with an AbortError, the handler sees call.cancelled?
 await call('import', path, { onMessage: p => console.log(p.done), signal: importing.signal });
-onTopic<string>('time', t => console.log(t)); // api.publish("time", ...), returns the unsubscribe function too
-onAnyTopic((topic, data) => console.log(topic, data)); // every api.publish
+onTopic<string>('time', t => console.log(t)); // app.publish("time", ...), returns the unsubscribe function too
+onAnyTopic((topic, data) => console.log(topic, data)); // every publish to this window
 await openUrl('https://example.com'); // system browser
 const files = await dialog.open({ multiple: true, filters: [{ name: 'Images', extensions: ['png', 'jpg'] }] });
 const target = await dialog.save({ defaultPath: '~/Documents/report.pdf' }); // null when cancelled
@@ -176,7 +216,8 @@ and set `config.onUnhandledError = console.error`, so `forwardErrors()` logs RxJ
 ### Dev server
 
 `pnpm dev` runs the page in a normal browser. There is no Crystal side there, so `@radbas/view/dev-bridge` stands
-in for `__call` with the `window` handler (maximize and restore are faked). Import it first and only in dev:
+in for `__call` with the `window` handlers (maximize and restore are faked, `emit` reaches this page, opening a window
+fails). Import it first and only in dev:
 
 ```ts
 if (import.meta.env.DEV) {
@@ -242,14 +283,14 @@ and uncaught errors arrive with their details. Options:
   the web view parses that much faster than a large JS literal.
 - `call.emit` calls `__channel(id, data)` in the same batches, so a call's messages also arrive before its result.
   Aborting a call's `signal` posts `{ cancel: id }`.
-- `window.__debug` is true in debug builds, `window.__radbasView` is the shard's version. `@radbas/view` warns
-  (console and app log) when its own version differs.
+- `window.__debug` is true in debug builds, `window.__radbasView` is the shard's version, `window.__radbasWindow` the
+  window's label. `@radbas/view` warns (console and app log) when its own version differs.
 
 ## Built-in handlers
 
 ### `window`
 
-Payload is one of:
+Controls the window that called. Payload is one of:
 
 | Payload              | Description                                                 |
 | -------------------- | ----------------------------------------------------------- |
@@ -259,11 +300,25 @@ Payload is one of:
 | `minimize`           |                                                             |
 | `maximize`           |                                                             |
 | `restore`            |                                                             |
-| `close`              | quit the app                                                |
+| `close`              | close the window, no question asked (the last one quits)     |
 | `state`              | `{ frameless, maximized, platform }`                        |
 
 The window doesn't push state changes. `onWindowState` asks for `state` again after every page `resize`,
 which every maximize / restore causes, including ones done by the OS.
+
+### `window/*`, `app/quit`
+
+| Action         | Payload                                                     | Result                     |
+| -------------- | ----------------------------------------------------------- | -------------------------- |
+| `window/open`  | `{ label, path?, title?, size?, minSize?, frameless?, color?, owner?, confirmClose? }`, `owner` a label or `true` (the caller) | `{ label }` |
+| `window/close` | a label, null for the caller: another window is asked like with its close button, the caller closes | null |
+| `window/focus` | a label, null for the caller                                 | null                       |
+| `window/list`  | none                                                        | `[{ label, title, focused, owner }]`, in the order they opened |
+| `window/emit`  | `{ to?, topic, data }`: `__message(topic, data)` in window `to`, or every window | null |
+| `app/quit`     | none: asks every window to close, see [Quitting](#quitting) | null                       |
+
+An unknown label or an invalid option is an `ApiError`. The app publishes `window/opened`, `window/closed` and
+`window/focused` with `{ label }` to every window.
 
 ### `log`
 
@@ -272,7 +327,8 @@ are cut to 8000 characters.
 
 ### `dialog/open`, `dialog/save`
 
-Native file dialogs (`dialog.open()`, `dialog.save()`), modal to the app window. Payload (all optional):
+Native file dialogs (`dialog.open()`, `dialog.save()`), modal to the window that called; one at a time in the whole
+app (a second one is an `ApiError`). Payload (all optional):
 `{ title, defaultPath, filters: [{ name, extensions }], multiple, directory }`; `multiple` and `directory` (pick
 folders) only for `open`, `save` rejects them. `defaultPath` is a directory to start in, or a file: start in its
 directory, and `save` suggests its name. `~` is expanded. Extensions may start with a dot and otherwise only contain
@@ -280,7 +336,7 @@ letters, digits, `_`, `+` and `-`.
 
 `open` returns the absolute paths, `save` the path (it asks before overwriting), both null when cancelled. The page
 only gets the path: reading or writing the file is up to the app's own handlers, there is no built-in file access.
-In Crystal, the same dialogs are `NativeWindow#open_dialog` and `#save_dialog` (with the same options as keyword
+In Crystal, the same dialogs are `Window#open_dialog` and `#save_dialog` (with the same options as keyword
 arguments), called from a sync handler, see [Handlers](#handlers).
 
 | Platform | Dialog                                                                                    |
@@ -345,14 +401,14 @@ and exits.
 
 ## Logs and state
 
-Logs and the window placement go to `$XDG_STATE_HOME/<id>` (`~/.local/state/<id>`) on Linux,
+Logs and the window placements go to `$XDG_STATE_HOME/<id>` (`~/.local/state/<id>`) on Linux,
 `~/Library/Application Support/<id>` on macOS and `%LOCALAPPDATA%\<id>` on Windows (`App#state_dir`):
 
 - `app.log`: Crystal `Log` output, plus page errors (via `forwardErrors()`). Moved to `app.log.1` on start once it's
   over 1 MB; the size is only checked then. The page can add at most 100 errors per run. Also on stderr, except in
   Windows release builds.
-- `window`: size, position and maximized state, restored on start. Wayland doesn't let apps place windows, so only
-  the size is restored there.
+- `window`, `window-<label>`: size, position and maximized state of the main window and the others, restored when a
+  window with that label opens. Wayland doesn't let apps place windows, so only the size is restored there.
 - `WebView2` (Windows): the web view's profile (cache, localStorage).
 
 On Linux and macOS the web view keeps its profile where WebKit puts it: `~/Library/WebKit/<bundle id>` on macOS
@@ -361,12 +417,14 @@ On Linux and macOS the web view keeps its profile where WebKit puts it: `~/Libra
 
 ## Quitting
 
-Every way out (close button, Alt+F4, Cmd+W, Cmd+Q, Dock "Quit", `win.close()`, a crash) goes through the same quit
-in `App#run`, which saves the window placement first. Once the window is gone, `Api#close` stops async handlers from
-talking to the view.
+A window closes through the close button, Alt+F4, Cmd+W, `win.close()`, `windows.close()` and `Window#close`; its
+placement is saved first. Once it's gone, its async handlers can't talk to it any more. The app quits when the last
+window closed (unless `on_all_closed` keeps it running), and when asked to quit: Cmd+Q, Dock "Quit", `quit()` in the
+page, `App#quit`. Quitting asks every window to close, the way its close button does, and ends once all closed.
 
-With `confirm_close: true`, the ways out the OS offers ask the page first, e.g. about unsaved changes. The page
-subscribes with `onCloseRequest` and quits with `win.close()` when it's fine with it:
+With `confirm_close: true` (for one window: `confirmClose` of `windows.open()`), closing asks the page first, e.g.
+about unsaved changes. The page subscribes with `onCloseRequest` and closes its window with `win.close()` when it's
+fine with it:
 
 ```ts
 onCloseRequest(() => {
@@ -377,12 +435,14 @@ onCloseRequest(() => {
 ```
 
 `onCloseRequest` tells the app at once that the page is asking. A page that doesn't answer within 2 seconds (it
-hangs, or never subscribed) is closed anyway, so a broken page can't keep the window open. If the page crashes, the
-app shows an error and quits without asking (see DESIGN.md, Crashes).
+hangs, or never subscribed) is closed anyway, so a broken page can't keep its window open. A page that keeps its
+window open stops a quit. If a page crashes, the app shows an error and closes its window without asking (see
+DESIGN.md, Crashes).
 
 ## macOS menu
 
-`NativeWindow#install_menu` adds the app, Edit and Window menus. Without an Edit menu, Cmd+C / Cmd+V etc. don't
+`NativeWindow.install_menu` adds the app, Edit and Window menus, once for the app (Close and Minimize act on the
+focused window). Without an Edit menu, Cmd+C / Cmd+V etc. don't
 reach the web view.
 
 ## Frameless window
@@ -414,6 +474,7 @@ shards build ameba && bin/ameba
 pnpm typecheck && pnpm lint # both packages
 pnpm test                   # js/: the Vite plugin and the bridge script (js/inject/bridge.js)
 crystal run spec/manual/bridge_smoke.cr   # needs a display: the bridge in a real window
+crystal run spec/manual/windows_smoke.cr  # needs a display: opening, closing and talking between windows
 
 cd template
 shards install

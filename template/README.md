@@ -4,8 +4,9 @@ A [radbas View](https://github.com/radbas/desktop.cr) app: a Crystal backend (`s
 
 It starts out as a small sample, "Notes": a text / Markdown editor with a title bar, a folder sidebar, an outline
 sidebar and a status bar, to see how the layout behaves when the window is resized. It opens and saves files with the
-native file dialogs and reads, writes and lists them through the `fs/*` handlers in `src/main.cr`. Replace it with
-your app.
+native file dialogs and reads, writes and lists them through the `fs/*` handlers in `src/main.cr`. New window
+(Ctrl+Shift+N) opens another window with a note of its own (`windows.open()` in `view/src/state/notes.ts`); each asks
+about unsaved changes before it closes. Replace it with your app.
 
 | File                        | What                                                                       |
 | --------------------------- | -------------------------------------------------------------------------- |
