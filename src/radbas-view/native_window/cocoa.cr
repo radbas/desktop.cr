@@ -118,38 +118,35 @@ module RadbasView
 
     # `setFrameFromString:` keeps the frame's place on its screen, but on the
     # screen the window is on, the main screen for a new one: a window closed
-    # on another display would open on this one. While that display is there,
-    # the frame is set as it was.
+    # on another display would open on this one. While that display is there
+    # (`NativeWindow.restored_frame`), the frame is set as it was.
     def placement=(value : String)
-      if frame = NativeWindow.saved_frame(value)
-        LibObjC.msg_send_set_frame(@handle, LibObjC.sel_registerName("setFrame:display:"), frame, ObjC::NO)
+      if frame = saved_frame(value)
+        ns_frame = LibObjC::NSRect.new(origin: LibObjC::NSPoint.new(x: frame.x, y: frame.y),
+          size: LibObjC::NSSize.new(width: frame.width, height: frame.height))
+        LibObjC.msg_send_set_frame(@handle, LibObjC.sel_registerName("setFrame:display:"), ns_frame, ObjC::NO)
       else
         ObjC.send(Nil, @handle, "setFrameFromString:", ObjC.string(value))
       end
     end
 
-    # The frame in a `stringWithSavedFrame` string (the frame, then its
-    # screen's visible frame), if a screen still contains that visible
-    # frame's center and the frame overlaps the screen's visible frame.
-    protected def self.saved_frame(value : String) : LibObjC::NSRect?
+    # A `stringWithSavedFrame` string is the frame, then its screen's visible
+    # frame.
+    private def saved_frame(value : String) : Rect?
       numbers = value.split.compact_map(&.to_f?)
       return unless numbers.size == 8
-      x, y, width, height, screen_x, screen_y, screen_width, screen_height = numbers
-      center_x, center_y = screen_x + screen_width / 2, screen_y + screen_height / 2
+      frame = Rect.new(numbers[0], numbers[1], numbers[2], numbers[3])
+      screen = Rect.new(numbers[4], numbers[5], numbers[6], numbers[7])
       screens = ObjC.send(Pointer(Void), ObjC.class("NSScreen"), "screens")
-      (0_u64...ObjC.send(UInt64, screens, "count")).each do |i|
-        screen = ObjC.send(Pointer(Void), screens, "objectAtIndex:", i)
-        bounds = ObjC.rect(screen, "frame")
-        next unless bounds.origin.x <= center_x < bounds.origin.x + bounds.size.width &&
-                    bounds.origin.y <= center_y < bounds.origin.y + bounds.size.height
-        visible = ObjC.rect(screen, "visibleFrame")
-        overlaps = x < visible.origin.x + visible.size.width && visible.origin.x < x + width &&
-                   y < visible.origin.y + visible.size.height && visible.origin.y < y + height
-        return unless overlaps
-        return LibObjC::NSRect.new(origin: LibObjC::NSPoint.new(x: x, y: y),
-          size: LibObjC::NSSize.new(width: width, height: height))
+      displays = (0_u64...ObjC.send(UInt64, screens, "count")).map do |i|
+        ns_screen = ObjC.send(Pointer(Void), screens, "objectAtIndex:", i)
+        {NativeWindow.rect(ObjC.rect(ns_screen, "frame")), NativeWindow.rect(ObjC.rect(ns_screen, "visibleFrame"))}
       end
-      nil
+      NativeWindow.restored_frame(frame, screen, displays)
+    end
+
+    protected def self.rect(rect : LibObjC::NSRect) : Rect
+      Rect.new(rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
     end
 
     # Without a main menu Cmd+C / Cmd+V / Cmd+Q etc. do nothing: WKWebView gets

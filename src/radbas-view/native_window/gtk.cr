@@ -342,20 +342,59 @@ module RadbasView
       LibGtk.g_object_unref(loader)
     end
 
-    # "x y width height maximized", the position is ignored on Wayland
+    # "x y width height maximized", then the work area of the monitor the
+    # window is on "x y width height". Wayland reports no position.
     def placement : String?
       maximized = maximized?
       # fullscreen or tiled: the size the window had on its own, too
       x, y, width, height = (@normal if managed?) || current_geometry
-      "#{x} #{y} #{width} #{height} #{maximized ? 1 : 0}"
+      value = "#{x} #{y} #{width} #{height} #{maximized ? 1 : 0}"
+      area = work_area || return value
+      "#{value} #{area.x} #{area.y} #{area.width} #{area.height}"
     end
 
+    # Back where it was while its monitor is there (`NativeWindow.restored_frame`),
+    # otherwise the window manager places it: root coordinates span all
+    # monitors on X11, but nothing keeps a window on one that's gone. Wayland
+    # ignores the position. Older placements have no work area.
     def placement=(value : String)
-      x, y, width, height, maximized = value.split.map(&.to_i)
+      numbers = value.split.map(&.to_i)
+      raise ArgumentError.new("invalid placement '#{value}'") unless numbers.size.in?(5, 9)
+      x, y, width, height, maximized = numbers[0], numbers[1], numbers[2], numbers[3], numbers[4]
+      display = Rect.new(numbers[5].to_f, numbers[6].to_f, numbers[7].to_f, numbers[8].to_f) if numbers.size == 9
+      if frame = NativeWindow.restored_frame(Rect.new(x.to_f, y.to_f, width.to_f, height.to_f), display, displays)
+        x, y, width, height = frame.x.to_i, frame.y.to_i, frame.width.to_i, frame.height.to_i
+        LibGtk.gtk_window_move(@handle, x, y)
+      end
       @normal = {x, y, width, height}
       LibGtk.gtk_window_resize(@handle, width, height) if width > 0 && height > 0
-      LibGtk.gtk_window_move(@handle, x, y)
       maximize if maximized == 1
+    end
+
+    # `{bounds, work area}` of every monitor
+    private def displays : Array({Rect, Rect})
+      display = LibGtk.gtk_widget_get_display(@handle)
+      (0...LibGtk.gdk_display_get_n_monitors(display)).compact_map do |i|
+        monitor = LibGtk.gdk_display_get_monitor(display, i)
+        next if monitor.null?
+        LibGtk.gdk_monitor_get_geometry(monitor, out bounds)
+        LibGtk.gdk_monitor_get_workarea(monitor, out area)
+        {NativeWindow.rect(bounds), NativeWindow.rect(area)}
+      end
+    end
+
+    # of the monitor the window is on, nil before it's shown
+    private def work_area : LibGtk::GdkRectangle?
+      gdk_window = LibGtk.gtk_widget_get_window(@handle)
+      return if gdk_window.null?
+      monitor = LibGtk.gdk_display_get_monitor_at_window(LibGtk.gtk_widget_get_display(@handle), gdk_window)
+      return if monitor.null?
+      LibGtk.gdk_monitor_get_workarea(monitor, out area)
+      area
+    end
+
+    protected def self.rect(rect : LibGtk::GdkRectangle) : Rect
+      Rect.new(rect.x.to_f, rect.y.to_f, rect.width.to_f, rect.height.to_f)
     end
 
     def self.install_menu(app_name : String)

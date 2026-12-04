@@ -17,6 +17,13 @@ module RadbasView
       alpha : Float64
     end
 
+    struct GdkRectangle
+      x : Int32
+      y : Int32
+      width : Int32
+      height : Int32
+    end
+
     struct GSList
       data : Void*
       next : GSList*
@@ -142,6 +149,11 @@ module RadbasView
 
     fun gdk_display_get_default : Void*
     fun gdk_display_get_default_seat(display : Void*) : Void*
+    fun gdk_display_get_n_monitors(display : Void*) : Int32
+    fun gdk_display_get_monitor(display : Void*, monitor_num : Int32) : Void*
+    fun gdk_display_get_monitor_at_window(display : Void*, window : Void*) : Void*
+    fun gdk_monitor_get_geometry(monitor : Void*, geometry : GdkRectangle*)
+    fun gdk_monitor_get_workarea(monitor : Void*, workarea : GdkRectangle*)
     fun gdk_seat_get_pointer(seat : Void*) : Void*
     fun gdk_device_get_position(device : Void*, screen : Void**, x : Int32*, y : Int32*)
     fun gdk_pixbuf_loader_new : Void*

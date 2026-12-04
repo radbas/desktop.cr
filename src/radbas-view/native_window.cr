@@ -24,7 +24,9 @@ module RadbasView
   #   icon=(png)        window icon on X11 (the exe resource, app bundle or
   #                     .desktop file provide it elsewhere)
   #   placement         size, position and maximized state as an opaque string, nil if unknown
-  #   placement=(str)   restore it
+  #   placement=(str)   restore it, on the display it was saved on while that display
+  #                     is there (`restored_frame`; Windows: SetWindowPlacement; Wayland
+  #                     can't place windows)
   #   self.install_menu(app_name)  application menu, once (macOS only, a no-op elsewhere)
   #   self.app_id=(id)  set before the window exists (Linux only, a no-op elsewhere)
   #   self.alert(title, message)  modal error dialog, works without a window
@@ -74,6 +76,36 @@ module RadbasView
         parent = path.parent
         {Dir.exists?(parent) ? parent.to_s : nil, path.basename.presence}
       end
+    end
+
+    # :nodoc: a rectangle in the platform's screen coordinates (points on
+    # macOS, y up; root window pixels on X11), see `restored_frame`
+    record Rect, x : Float64, y : Float64, width : Float64, height : Float64 do
+      def contains?(px : Float64, py : Float64) : Bool
+        x <= px < x + width && y <= py < y + height
+      end
+
+      def overlaps?(other : Rect) : Bool
+        x < other.x + other.width && other.x < x + width &&
+          y < other.y + other.height && other.y < y + height
+      end
+    end
+
+    # :nodoc: Where a saved *frame* goes back to, nil to let the OS place the
+    # window. *displays* are `{bounds, work area}` of the displays there are
+    # now. The display the frame was saved on (*display*, its work area then)
+    # is the one that contains that work area's center; without one (an
+    # older placement), any display. The frame comes back where it was if it
+    # overlaps that display's work area, no larger than the work area.
+    def self.restored_frame(frame : Rect, display : Rect?, displays : Enumerable({Rect, Rect})) : Rect?
+      work_area = if display
+                    center_x, center_y = display.x + display.width / 2, display.y + display.height / 2
+                    displays.find { |bounds, _| bounds.contains?(center_x, center_y) }.try(&.[1])
+                  else
+                    displays.find { |_, area| area.overlaps?(frame) }.try(&.[1])
+                  end
+      return unless work_area && work_area.overlaps?(frame)
+      frame.copy_with(width: Math.min(frame.width, work_area.width), height: Math.min(frame.height, work_area.height))
     end
 
     PLATFORM = {% if flag?(:windows) %}"windows"{% elsif flag?(:darwin) %}"macos"{% else %}"linux"{% end %}

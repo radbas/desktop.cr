@@ -272,8 +272,11 @@ module RadbasView
       "#{r.left} #{r.top} #{r.right} #{r.bottom} #{maximized ? 1 : 0}"
     end
 
-    # SetWindowPlacement moves the window back onto a monitor if it's off screen.
-    # A hidden window stays hidden, `WebView#show` maximizes it if needed.
+    # Workspace coordinates span all monitors, so the window comes back on the
+    # monitor it was saved on, and maximized there by `WebView#show`. With
+    # that monitor gone, SetWindowPlacement moves it onto one that's there:
+    # what `NativeWindow.restored_frame` does elsewhere. A hidden window
+    # stays hidden.
     def placement=(value : String)
       left, top, right, bottom, maximized = value.split.map(&.to_i)
       hidden = User32.IsWindowVisible(@handle) == 0
