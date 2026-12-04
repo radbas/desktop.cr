@@ -96,6 +96,8 @@ module RadbasView
     SW_MINIMIZE      = 6
     SW_RESTORE       = 9
 
+    MONITOR_DEFAULTTONEAREST = 2_u32
+
     SM_CYFRAME        = 33
     SM_CXPADDEDBORDER = 92
     SM_CXSMICON       = 49
@@ -111,6 +113,13 @@ module RadbasView
     struct POINT
       x : Int32
       y : Int32
+    end
+
+    struct MONITORINFO
+      size : UInt32
+      monitor : RECT
+      work : RECT
+      flags : UInt32
     end
 
     struct WINDOWPLACEMENT
@@ -224,6 +233,8 @@ module RadbasView
     fun ShowWindow(hwnd : Void*, nCmdShow : Int32) : Int32
     fun IsZoomed(hwnd : Void*) : Int32
     fun GetDpiForWindow(hwnd : Void*) : UInt32
+    fun MonitorFromWindow(hwnd : Void*, flags : UInt32) : Void*
+    fun GetMonitorInfoW(monitor : Void*, info : MONITORINFO*) : Int32
     fun GetSystemMetricsForDpi(index : Int32, dpi : UInt32) : Int32
     fun FillRect(hdc : Void*, rect : RECT*, brush : Void*) : Int32
   end

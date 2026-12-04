@@ -30,6 +30,10 @@ module RadbasView
   #   icon=(png)        window icon on X11 (the exe resource, app bundle or
   #                     .desktop file provide it elsewhere)
   #   placement         size, position and maximized state as an opaque string, nil if unknown
+  #   center_on(near)   center the hidden window on the display *near* (a `NativeWindow`)
+  #                     is on, without one where the OS puts new windows (Windows: where
+  #                     it created it, macOS: the main screen; Linux leaves it to the
+  #                     window manager). After the frame changes, before `placement=`
   #   placement=(str)   restore it, on the display it was saved on while that display
   #                     is there (`restored_frame`; Windows: SetWindowPlacement; Wayland
   #                     can't place windows). A fixed-size window keeps its size and

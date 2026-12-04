@@ -65,6 +65,9 @@ On Linux and macOS, the web view keeps its profile where WebKit puts it:
 
 Wayland doesn't let apps place windows, so only the size is restored there.
 
+A window without a saved placement opens centered on the display of its owner, or of the focused window, on
+Windows and macOS. On Linux the window manager places it.
+
 ## Frameless windows
 
 | Platform | Title bar                                                     | Resizing                                              |

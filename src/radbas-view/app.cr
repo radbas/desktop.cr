@@ -229,7 +229,9 @@ module RadbasView
     # multi-page build: `settings.html`), or brings the open window with
     # *label* to the front and returns it. *label* names the window (letters,
     # digits, `_` and `-`, see `Window::LABEL`): its placement is saved for
-    # the next time a window with that label opens. The other options default
+    # the next time a window with that label opens. Until then it opens
+    # centered on the display of its owner, or of the focused window (not on
+    # Linux, where the window manager places it). The other options default
     # to those of `App.new`; *title* to the app's name. An *owner* window
     # keeps the new one above it and closes it when it closes (on macOS the
     # new one also moves with it); *on_top* keeps it above every window.
@@ -256,10 +258,11 @@ module RadbasView
       started = @main_opened ? Time.instant : @started
 
       title ||= @info.name
+      near = owner || focused_window
       view = WebView.new(title, @debug, state_dir, owner.try(&.view))
       native = begin
         configure(view, label, size, min_size, color, frameless: frameless, fixed_size: fixed_size, on_top: on_top,
-          first_mouse: first_mouse)
+          first_mouse: first_mouse, near: near.try(&.native))
       rescue ex
         view.close
         raise ex
@@ -369,7 +372,8 @@ module RadbasView
     # Everything up to `show` configures the hidden window, so its first
     # frame is already right.
     private def configure(view : WebView, label : String, size : Size?, min_size : Size?, color : RGB?, *,
-                          frameless : Bool?, fixed_size : Bool?, on_top : Bool?, first_mouse : Bool?) : NativeWindow
+                          frameless : Bool?, fixed_size : Bool?, on_top : Bool?, first_mouse : Bool?,
+                          near : NativeWindow?) : NativeWindow
       size ||= @size
       fixed_size = @fixed_size if fixed_size.nil?
       view.size = size
@@ -386,6 +390,8 @@ module RadbasView
       # sizes a window that can't be resized to this.
       view.min_size = fixed_size ? size : min_size || @min_size
       @icon.try { |icon| native.icon = icon }
+      # after the frame changes, which change the window's size; a saved placement then wins
+      native.center_on(near)
       # after `fixed_size!`: a fixed-size window only gets its position back
       native.restore_placement(placement_file(label))
       native

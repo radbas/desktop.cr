@@ -121,6 +121,10 @@ module RadbasView
       LibGtk.gtk_window_set_resizable(@handle, 0)
     end
 
+    # The window manager places a new window (Wayland doesn't let apps).
+    def center_on(near : NativeWindow?)
+    end
+
     # A hint to the window manager: X11 ones keep the window above the
     # others, Wayland has no protocol for it and ignores it.
     def on_top!

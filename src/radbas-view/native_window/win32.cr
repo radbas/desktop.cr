@@ -223,6 +223,41 @@ module RadbasView
       @view.show_maximized = maximized == 1 if hidden
     end
 
+    # Centers the hidden window on the work area of *near*'s monitor, or of
+    # the monitor Windows created it on (`CW_USEDEFAULT`, the primary one).
+    # Moving onto a monitor with another DPI sends WM_DPICHANGED, which
+    # scales the window by its suggested rect, so the page's size is set
+    # again at that monitor's DPI.
+    def center_on(near : NativeWindow?)
+      monitor = User32.MonitorFromWindow(near.try(&.handle) || @handle, User32::MONITOR_DEFAULTTONEAREST)
+      info = User32::MONITORINFO.new
+      info.size = sizeof(User32::MONITORINFO)
+      return if User32.GetMonitorInfoW(monitor, pointerof(info)) == 0
+      work = info.work
+
+      if User32.MonitorFromWindow(@handle, User32::MONITOR_DEFAULTTONEAREST) != monitor
+        dpi = User32.GetDpiForWindow(@handle)
+        width, height = client_size
+        page = {NativeWindow.unscale(width, dpi), NativeWindow.unscale(height, dpi)}
+        User32.SetWindowPos(@handle, nil, work.left, work.top, 0, 0,
+          User32::SWP_NOSIZE | User32::SWP_NOZORDER | User32::SWP_NOACTIVATE)
+        @view.size = page unless User32.GetDpiForWindow(@handle) == dpi
+      end
+
+      window = User32::RECT.new
+      User32.GetWindowRect(@handle, pointerof(window))
+      width, height = window.right - window.left, window.bottom - window.top
+      # larger than the work area: its top left corner stays on it, the title bar reachable
+      x = work.left + Math.max((work.right - work.left - width) // 2, 0)
+      y = work.top + Math.max((work.bottom - work.top - height) // 2, 0)
+      User32.SetWindowPos(@handle, nil, x, y, 0, 0, User32::SWP_NOSIZE | User32::SWP_NOZORDER | User32::SWP_NOACTIVATE)
+    end
+
+    # physical pixels at *dpi* to CSS pixels, the inverse of `WebView.scale`
+    protected def self.unscale(value : Int32, dpi : UInt32) : Int32
+      ((value.to_i64 * User32::USER_DEFAULT_SCREEN_DPI + dpi // 2) // dpi).to_i32
+    end
+
     def self.install_menu(app_name : String)
     end
 

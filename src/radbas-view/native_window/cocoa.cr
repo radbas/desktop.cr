@@ -154,6 +154,21 @@ module RadbasView
     def icon=(png : Bytes)
     end
 
+    # Centers the hidden window on the visible frame of *near*'s screen, or
+    # of the main screen (NSWindow's `center` always takes that one). Sizes
+    # are points on every screen, so the window keeps its size.
+    def center_on(near : NativeWindow?)
+      screen = near ? ObjC.send(Pointer(Void), near.handle, "screen") : Pointer(Void).null
+      screen = ObjC.send(Pointer(Void), ObjC.class("NSScreen"), "mainScreen") if screen.null?
+      return if screen.null?
+      visible = ObjC.rect(screen, "visibleFrame")
+      size = ObjC.rect(@handle, "frame").size
+      # larger than the visible frame: its top left corner stays on it, the title bar reachable
+      x = visible.origin.x + Math.max((visible.size.width - size.width) / 2, 0.0)
+      top = visible.origin.y + visible.size.height - Math.max((visible.size.height - size.height) / 2, 0.0)
+      ObjC.send(Nil, @handle, "setFrameTopLeftPoint:", x, top)
+    end
+
     # NSWindow's own frame string, restored with `setFrameFromString:`
     def placement : String?
       ObjC.to_s(ObjC.send(Pointer(Void), @handle, "stringWithSavedFrame"))

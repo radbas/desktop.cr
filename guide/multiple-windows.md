@@ -5,7 +5,8 @@ How to open more windows, from Crystal or from the page, and how to keep track o
 ## Labels
 
 A window has a label. The label identifies the window while it's open and names the file its placement is kept in,
-so a window with the same label opens where it was last time. `run` opens `main`. Labels may contain letters,
+so a window with the same label opens where it was last time. The first time, it opens centered on the display of
+its owner, or of the focused window (on Linux the window manager places it). `run` opens `main`. Labels may contain letters,
 digits, `_` and `-`.
 
 Opening a label that is open already brings that window to the front instead.

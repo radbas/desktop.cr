@@ -115,9 +115,11 @@ so every call and `publish` waited until the dialog closed.
 
 `App#run` starts the `EventLoop`, installs the menu (once, macOS) and opens the main window. `App#open_window`
 creates a `WebView` hidden and sets everything up before the first frame: size, zoom, background, frameless style,
-fixed size, on top, min size, icon, restored placement. The min size comes after the frame changes, which Windows
-measures it with, and a fixed-size window's min size is its size. Placement comes last: a fixed-size window only
-gets its position back. Then it runs the hooks, loads the page and calls `show_when_ready`. The bridge posts
+fixed size, on top, min size, icon, centered, restored placement. The min size comes after the frame changes, which
+Windows measures it with, and a fixed-size window's min size is its size. Centering comes after the frame changes
+too, which change the window's size: on the display of the owner, else of the focused window, so a window opened
+from one on a second display opens there; the OS alone would put it on the primary one (Windows) or the main screen
+(macOS). Placement comes last and wins: a fixed-size window only gets its position back. Then it runs the hooks, loads the page and calls `show_when_ready`. The bridge posts
 `WebView::READY` once the page's `load` event fired and `document.fonts.ready` resolved, and `receive` shows the
 window then. If the page never loads, the window is shown after `App::SHOW_TIMEOUT` (3 s) anyway. Showing it right
 after `load` gave an empty frame in the app color until the page's scripts had run. Waiting for the first paint isn't
@@ -335,7 +337,8 @@ three sides, and the first apps don't need it:
   funs that are linker aliases of `objc_msgSend` (`-Wl,-alias,...` in `platform/cocoa.cr`), because Crystal allows
   one declaration per C symbol. On x86_64 the rect getter aliases `objc_msgSend_stret`.
 - `frameless!` keeps the content size, so the page keeps the size `size=` gave it and the window loses the title
-  bar's height. `size=` centers the hidden window, and `placement=` then moves it.
+  bar's height. `center_on` sets the top left corner on the screen of the `near` window (`screen`), not with
+  `center`, which always takes the main screen.
 - A frameless window keeps the traffic lights for its native resizing. A frameless window that's also fixed-size
   hides them (`standardWindowButton:` → `setHidden:`), so it has no native buttons, like on the other platforms.
   `frameless!` and `fixed_size!` both check, so either order works. `isZoomed` is true for any window without the
@@ -378,7 +381,9 @@ three sides, and the first apps don't need it:
   on arm64, since procs don't get C ABI struct lowering.
 - DPI awareness is `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`, linked directly with no fallbacks
   (Windows 10 1703; the runtime needs 10 anyway). `WM_DPICHANGED` applies the suggested rect. `placement=` calls
-  `SetWindowPlacement` twice, so a placement on a monitor with another DPI isn't scaled a second time.
+  `SetWindowPlacement` twice, so a placement on a monitor with another DPI isn't scaled a second time. `center_on`
+  moves the window onto the other monitor first, and if `WM_DPICHANGED` changed its DPI, sets the page's size again
+  at the new one.
 - `size=` / `min_size=` are CSS pixels, scaled by the window's DPI, plus the measured frame (window minus client
   rect, so frameless counts). The frame is measured only in the restored state (`WM_SIZE` `SIZE_RESTORED`, `size=`,
   `min_size=`), never in `WM_GETMINMAXINFO`: during a restore from maximized that one arrives with the maximized

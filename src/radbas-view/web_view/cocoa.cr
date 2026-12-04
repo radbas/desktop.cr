@@ -309,12 +309,6 @@ module RadbasView
     # The page's size in points.
     def size=(size : {Int32, Int32})
       ObjC.send(Nil, @window, "setContentSize:", size[0].to_f, size[1].to_f)
-      # `NativeWindow#placement=` moves it where it was last time
-      ObjC.send(Nil, @window, "center") unless visible?
-    end
-
-    private def visible? : Bool
-      ObjC.send(UInt8, @window, "isVisible") != 0
     end
 
     # Runs *js* in every page at document start, before its own scripts.
