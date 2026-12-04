@@ -26,11 +26,11 @@ module RadbasView
     # Unique among the open windows, see `App#window`.
     getter label : String
     getter title : String
-    # The window chrome: maximize, minimize, dialogs, placement.
-    getter native : NativeWindow
     # The window this one stays above, nil for a top-level window.
     getter owner : Window?
 
+    # the window chrome (maximize, minimize, dialogs, placement), UI thread only
+    protected getter native : NativeWindow
     protected getter view : WebView
     protected getter api : Api
     protected property close_prompt : ClosePrompt?
