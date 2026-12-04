@@ -88,6 +88,7 @@ See [Page defaults](../page-defaults.md) for what each one does.
 | `interceptLinks(open?)`          | links don't navigate; web and mail links go to `open`                 |
 | `disableHotkeys()`               | no history navigation, reload, find or print                          |
 | `disableContextMenu()`           | no right click menu                                                   |
+| `enableWindowAttributes()`       | `data-window-drag`, `data-window-minmax` and `data-window-resize="<edge>"` move, maximize and resize the window, see [Custom title bar](../custom-title-bar.md#moving-the-window) |
 
 ### Other
 

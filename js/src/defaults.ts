@@ -1,4 +1,6 @@
+import type { Edge } from './window.ts';
 import { log } from './log.ts';
+import { win } from './window.ts';
 
 // with Ctrl / Cmd: find, find next, reload, print
 const MOD_KEYS = new Set(['f', 'g', 'r', 'p']);
@@ -109,6 +111,62 @@ export const disableDrop = () => {
   window.addEventListener('drop', e => e.preventDefault());
 };
 
+const attribute = (target: EventTarget | null, name: string) =>
+  (target as Element | null)?.getAttribute?.(name) ?? null;
+
+/**
+ * Window controls in the markup, each one a `win` call. They act on presses
+ * on the element itself, not its children: make children that should act
+ * too `pointer-events: none`.
+ *
+ * - `data-window-drag`: `win.drag()` once the pointer moves while pressed
+ * - `data-window-minmax`: `win.minmax()` on double click, not after a drag
+ * - `data-window-resize="n"`: `win.resize(edge)` on press
+ *
+ * ```html
+ * <header data-window-drag data-window-minmax>…</header>
+ * ```
+ */
+export const enableWindowAttributes = () => {
+  // On Linux the page gets the button release as soon as a drag starts, two
+  // quick drags would be a double click.
+  let dragged = false;
+  // of the last press, a release outside the window can be missing
+  let listeners = new AbortController();
+
+  window.addEventListener('pointerdown', (e) => {
+    dragged = false;
+    listeners.abort();
+    if (e.button !== 0) {
+      return;
+    }
+    const edge = attribute(e.target, 'data-window-resize');
+    if (edge !== null) {
+      win.resize(edge as Edge).catch(console.error);
+      return;
+    }
+    if (attribute(e.target, 'data-window-drag') === null) {
+      return;
+    }
+    listeners = new AbortController();
+    const { signal } = listeners;
+    const stop = () => listeners.abort();
+    window.addEventListener('pointermove', () => {
+      stop();
+      dragged = true;
+      win.drag().catch(console.error);
+    }, { signal });
+    window.addEventListener('pointerup', stop, { signal });
+    window.addEventListener('pointercancel', stop, { signal });
+  });
+
+  window.addEventListener('dblclick', (e) => {
+    if (!dragged && attribute(e.target, 'data-window-minmax') !== null) {
+      win.minmax().catch(console.error);
+    }
+  });
+};
+
 const MAX_FORWARDED = 100;
 
 const format = (value: unknown): string => {
@@ -160,7 +218,8 @@ export type DefaultsOptions = {
 
 /**
  * What every app wants: page errors in the app log, no zoom, no navigating
- * away by links or drops, and no browser shortcuts or context menu. Debug
+ * away by links or drops, no browser shortcuts or context menu, and the
+ * `data-window-*` attributes (`enableWindowAttributes`). Debug
  * builds (`window.__debug`) keep the shortcuts and the context menu for the
  * dev tools. Followed links go nowhere unless `openUrl` is given:
  *
@@ -178,4 +237,5 @@ export const installDefaults = (options: DefaultsOptions = {}) => {
   }
   disableDrop();
   interceptLinks(options.openUrl);
+  enableWindowAttributes();
 };

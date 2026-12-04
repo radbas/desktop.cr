@@ -13,40 +13,10 @@ const APP_NAME = document.title;
 
 export const Titlebar = component(() => {
   const state = fromSubscription(onWindowState);
-  let windowDragged = false;
 
-  const handlePointerdown = async (e: PointerEvent) => {
-    windowDragged = false;
-    if (e.target !== e.currentTarget || e.button !== 0) {
-      return;
-    }
-    const listeners = new AbortController();
-    const { signal } = listeners;
-    window.addEventListener('pointermove', async () => {
-      listeners.abort();
-      // before the call: the release can reach the page first and end a dblclick
-      windowDragged = true;
-      await win.drag();
-    }, { signal });
-    window.addEventListener('pointerup', () => listeners.abort(), { signal });
-  };
-
-  const handleDblClick = async (e: MouseEvent) => {
-    if (e.target !== e.currentTarget || windowDragged) {
-      return;
-    }
-    await win.minmax();
-  };
-
+  // `installDefaults` handles the data-window-* attributes
   const resizeHandle = (edge: Edge, cls: string | undefined) =>
-    h('div', {
-      class: cls,
-      onpointerdown: async (e: PointerEvent) => {
-        if (e.button === 0) {
-          await win.resize(edge);
-        }
-      },
-    });
+    h('div', { 'class': cls, 'data-window-resize': edge });
 
   return () => {
     const s = state.value;
@@ -58,9 +28,9 @@ export const Titlebar = component(() => {
     document.title = title;
 
     return h('div', {
-      class: s?.platform === 'macos' ? `${styles.titlebar} ${styles.macos}` : styles.titlebar,
-      onpointerdown: handlePointerdown,
-      ondblclick: handleDblClick,
+      'class': s?.platform === 'macos' ? `${styles.titlebar} ${styles.macos}` : styles.titlebar,
+      'data-window-drag': '',
+      'data-window-minmax': '',
     }, [
       // not hit-testable, so a press on them still drags the window
       h('div', { class: styles.title }, [

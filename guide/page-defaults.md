@@ -14,7 +14,8 @@ import { openUrl } from '@radbas/view/shell';
 installDefaults({ openUrl });
 ```
 
-It calls `forwardErrors()`, `disableZoom()`, `disableDrop()` and `interceptLinks(openUrl)`. Release builds also get
+It calls `forwardErrors()`, `disableZoom()`, `disableDrop()`, `interceptLinks(openUrl)` and
+`enableWindowAttributes()`. Release builds also get
 `disableHotkeys()` and `disableContextMenu()`; debug builds keep the hotkeys and the context menu for the dev tools.
 Each one is also exported on its own:
 
@@ -26,6 +27,7 @@ Each one is also exported on its own:
 | `interceptLinks(open?)` | drops every navigation by a link and hands web and mail links to `open`           |
 | `disableHotkeys()`      | blocks history navigation (Alt+Left / Right, the mouse back and forward buttons), reload, find and print |
 | `disableContextMenu()`  | removes the right click menu                                                     |
+| `enableWindowAttributes()` | `data-window-drag`, `data-window-minmax` and `data-window-resize` move, maximize and resize the window, see [Custom title bar](custom-title-bar.md#moving-the-window) |
 
 The window also turns off the web view's own zoom in every build (WebView2 zoom and pinch, WebKitGTK touchpad
 pinch).

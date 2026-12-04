@@ -23,39 +23,35 @@ What's left of the native frame differs per platform:
 
 ## Moving the window
 
-Call `win.drag()` once the mouse moves while the button is pressed on the title bar. The OS then takes over and
-moves the window until the button is released.
+Mark the title bar with attributes, `installDefaults()` does the rest:
 
-```ts
-import { win } from '@radbas/view';
-
-let dragged = false;
-titlebar.addEventListener('pointerdown', (e) => {
-  dragged = false;
-  if (e.target !== titlebar || e.button !== 0) {
-    return;
-  }
-  const listeners = new AbortController();
-  window.addEventListener('pointermove', () => {
-    listeners.abort();
-    dragged = true;
-    win.drag();
-  }, { signal: listeners.signal });
-  window.addEventListener('pointerup', () => listeners.abort(), { signal: listeners.signal });
-});
-titlebar.addEventListener('dblclick', () => dragged || win.minmax());
+```html
+<header class="titlebar" data-window-drag data-window-minmax>
+  <span class="title">Notes</span>
+</header>
 ```
 
-On Linux, the page gets `pointerup` as soon as the drag starts, so two quick drags can end in a `dblclick`. `dragged` keeps
-those from maximizing the window.
+| Attribute                  | What it does                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| `data-window-drag`         | moves the window once the pointer moves while the left button is pressed: `win.drag()` |
+| `data-window-minmax`       | maximizes or restores the window on double click, not after a drag: `win.minmax()` |
+| `data-window-resize="n"`   | resizes from that edge on press: `win.resize(edge)`                           |
+
+They are independent: leave out `data-window-minmax` where a double click shouldn't maximize, a drag handle of a
+small tool window, say. They act on presses on the element itself, not on its children, so buttons in the title bar
+stay buttons. Make children that should drag too, like the title text, `pointer-events: none`.
+
+Without `installDefaults()`, call `enableWindowAttributes()`. To build your own, call `win.drag()` once the pointer
+moves while pressed; the OS then moves the window until the button is released. On Linux the page gets the
+`pointerup` as soon as the drag starts, so two quick drags can end in a `dblclick`.
 
 ## Resizing from the top on Windows
 
-On Windows, only the top edge has no native resize. Put thin handles along it (not while maximized) and call
-`win.resize(edge)` on `pointerdown`, with `'n'`, `'ne'` or `'nw'`:
+On Windows, only the top edge has no native resize. Put thin handles along it (not while maximized) with
+`data-window-resize` set to `n`, `ne` or `nw`:
 
-```ts
-handle.addEventListener('pointerdown', e => e.button === 0 && win.resize('n'));
+```html
+<div class="resize-n" data-window-resize="n"></div>
 ```
 
 ## Buttons

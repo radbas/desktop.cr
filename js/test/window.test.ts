@@ -112,3 +112,79 @@ describe('quit', () => {
     expect(sent).toEqual([{ action: 'app/quit', payload: undefined }]);
   });
 });
+
+describe('enableWindowAttributes', () => {
+  // stands in for both `window` and the pressed element: the page listens
+  // on `window`, events dispatched here have it as their target
+  class FakeElement extends EventTarget {
+    attributes: Record<string, string> = {};
+    getAttribute(name: string) {
+      return this.attributes[name] ?? null;
+    }
+  }
+  const element = new FakeElement();
+  const press = (type: string, button = 0) =>
+    element.dispatchEvent(Object.assign(new Event(type), { button }));
+  const settle = () => new Promise(resolve => setTimeout(resolve));
+
+  beforeAll(() => {
+    page.addEventListener = element.addEventListener.bind(element);
+    api.enableWindowAttributes();
+  });
+
+  beforeEach(() => {
+    element.attributes = {};
+  });
+
+  it('drags once the pointer moves while pressed', async () => {
+    element.attributes = { 'data-window-drag': '' };
+    press('pointerdown');
+    press('pointermove');
+    press('pointermove');
+    press('pointerup');
+    await settle();
+    expect(sent).toEqual([{ action: 'window', payload: 'drag' }]);
+  });
+
+  it('doesn\'t drag on a click, another button or another element', async () => {
+    element.attributes = { 'data-window-drag': '' };
+    press('pointerdown');
+    press('pointerup');
+    press('pointermove');
+    press('pointerdown', 2);
+    press('pointermove');
+    element.attributes = {};
+    press('pointerdown');
+    press('pointermove');
+    await settle();
+    expect(sent).toEqual([]);
+  });
+
+  it('resizes from the edge on press', async () => {
+    element.attributes = { 'data-window-resize': 'ne' };
+    press('pointerdown');
+    await settle();
+    expect(sent).toEqual([{ action: 'window', payload: 'resize:ne' }]);
+  });
+
+  it('toggles maximized on double click, not after a drag', async () => {
+    element.attributes = { 'data-window-drag': '', 'data-window-minmax': '' };
+    press('pointerdown');
+    press('dblclick');
+    press('pointerdown');
+    press('pointermove');
+    press('dblclick');
+    await settle();
+    expect(sent).toEqual([
+      { action: 'window', payload: 'minmax' },
+      { action: 'window', payload: 'drag' },
+    ]);
+  });
+
+  it('doesn\'t maximize without the attribute', async () => {
+    element.attributes = { 'data-window-drag': '' };
+    press('dblclick');
+    await settle();
+    expect(sent).toEqual([]);
+  });
+});
