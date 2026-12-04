@@ -115,7 +115,9 @@ so every call and `publish` waited until the dialog closed.
 
 `App#run` starts the `EventLoop`, installs the menu (once, macOS) and opens the main window. `App#open_window`
 creates a `WebView` hidden and sets everything up before the first frame: size, zoom, background, frameless style,
-icon, restored placement. Then it runs the hooks, loads the page and calls `show_when_ready`. The bridge posts
+fixed size, on top, min size, icon, restored placement. The min size comes after the frame changes, which Windows
+measures it with, and a fixed-size window's min size is its size. Placement comes last: a fixed-size window only
+gets its position back. Then it runs the hooks, loads the page and calls `show_when_ready`. The bridge posts
 `WebView::READY` once the page's `load` event fired and `document.fonts.ready` resolved, and `receive` shows the
 window then. If the page never loads, the window is shown after `App::SHOW_TIMEOUT` (3 s) anyway. Showing it right
 after `load` gave an empty frame in the app color until the page's scripts had run. Waiting for the first paint isn't
@@ -302,6 +304,9 @@ three sides, and the first apps don't need it:
   first would be the flash `show_when_ready` avoids.
 - `NativeWindow#frameless!` only does the hide / unrealize dance on a window that's already shown. `App` calls it
   before `show`, so normally it doesn't.
+- `fixed_size!` is `gtk_window_set_resizable(FALSE)`, which sizes the window to its size request: `App` sets the min
+  size to the size. `on_top!` is `gtk_window_set_keep_above`, a hint X11 window managers follow. Wayland has no
+  protocol for it, and GNOME ignores it.
 - A custom scheme can be registered only once per `WebKitWebContext`, and every web view uses the default one, so
   `EventLoop` registers it and `WebView.scheme_request` finds the view with `webkit_uri_scheme_request_get_web_view`.
   A request from a view that's closed already gets a 410.
@@ -326,6 +331,11 @@ three sides, and the first apps don't need it:
   one declaration per C symbol. On x86_64 the rect getter aliases `objc_msgSend_stret`.
 - `frameless!` keeps the content size, so the page keeps the size `size=` gave it and the window loses the title
   bar's height. `size=` centers the hidden window, and `placement=` then moves it.
+- A frameless window keeps the traffic lights for its native resizing. A frameless window that's also fixed-size
+  hides them (`standardWindowButton:` → `setHidden:`), so it has no native buttons, like on the other platforms.
+  `frameless!` and `fixed_size!` both check, so either order works. `isZoomed` is true for any window without the
+  resizable style, so `maximized?` is false for a fixed-size window. `on_top!` uses `NSFloatingWindowLevel`, which a
+  plain `NSWindow` keeps while the app is inactive (only panels hide on deactivate).
 - `maximize` / `restore` don't use `zoom:`. Its animation is a blocking loop in which the web content process
   can't deliver frames, so the page got one `resize` at the end and the window grew around the old frame. They
   animate `setFrame:display:` through the window's `animator` instead (the page gets a `resize` every frame) and
@@ -367,8 +377,12 @@ three sides, and the first apps don't need it:
 - `size=` / `min_size=` are CSS pixels, scaled by the window's DPI, plus the measured frame (window minus client
   rect, so frameless counts). The frame is measured only in the restored state (`WM_SIZE` `SIZE_RESTORED`, `size=`,
   `min_size=`), never in `WM_GETMINMAXINFO`: during a restore from maximized that one arrives with the maximized
-  frame and made the window 12 px taller each time. `frameless!` on the hidden window shrinks it by the caption, so
-  the page keeps its size.
+  frame and made the window 12 px taller each time. `frameless!` and `fixed_size!` change the frame of the hidden
+  window, and `frame_changed` then fits the window around it, so the page keeps its size.
+- `fixed_size!` removes `WS_THICKFRAME` and `WS_MAXIMIZEBOX`: no sizing border, snapping or Win+Up. Frameless, the
+  remaining thin border keeps the DWM shadow, and the top edge has no resize hit test. Its `placement=` takes only
+  the saved position and calls `SetWindowPlacement` once, so `WM_DPICHANGED` scales the window on a monitor with
+  another DPI and the page keeps its size. `on_top!` is `HWND_TOPMOST`.
 - `placement=` on the hidden window uses `SW_HIDE` and sets `show_maximized`, so the window first appears in
   `show`, already placed and maximized.
 - The dark caption (`DWMWA_USE_IMMERSIVE_DARK_MODE`) follows the app color's luminance, not the system theme: on

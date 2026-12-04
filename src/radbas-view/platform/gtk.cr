@@ -132,6 +132,8 @@ module RadbasView
     fun gtk_window_unmaximize(window : Void*)
     fun gtk_window_is_maximized(window : Void*) : Gboolean
     fun gtk_window_set_transient_for(window : Void*, parent : Void*)
+    fun gtk_window_set_resizable(window : Void*, resizable : Gboolean)
+    fun gtk_window_set_keep_above(window : Void*, setting : Gboolean)
     fun gtk_window_present(window : Void*)
     fun gtk_window_begin_move_drag(window : Void*, button : Int32, root_x : Int32, root_y : Int32, timestamp : UInt32)
     fun gtk_window_begin_resize_drag(window : Void*, edge : WindowEdge, button : Int32, root_x : Int32, root_y : Int32, timestamp : UInt32)

@@ -39,8 +39,8 @@ module RadbasView
     end
 
     # `window/open`'s payload, see `App#open_window`: `{ label, path?, title?,
-    # size?: [w, h], minSize?: [w, h], frameless?, color?: [r, g, b],
-    # owner?: label | true (the caller), confirmClose? }`
+    # size?: [w, h], minSize?: [w, h], frameless?, fixedSize?, onTop?,
+    # color?: [r, g, b], owner?: label | true (the caller), confirmClose? }`
     struct OpenOptions
       include JSON::Serializable
       include JSON::Serializable::Strict
@@ -52,6 +52,10 @@ module RadbasView
       @[JSON::Field(key: "minSize")]
       getter min_size : {Int32, Int32}?
       getter frameless : Bool?
+      @[JSON::Field(key: "fixedSize")]
+      getter fixed_size : Bool?
+      @[JSON::Field(key: "onTop")]
+      getter on_top : Bool?
       getter color : {UInt8, UInt8, UInt8}?
       getter owner : (String | Bool)?
       @[JSON::Field(key: "confirmClose")]
@@ -115,8 +119,8 @@ module RadbasView
               in Nil    then nil
               end
       window = @app.open_window(options.label, path: options.path, title: options.title, size: options.size,
-        min_size: options.min_size, frameless: options.frameless, color: options.color, owner: owner,
-        confirm_close: options.confirm_close)
+        min_size: options.min_size, frameless: options.frameless, fixed_size: options.fixed_size,
+        on_top: options.on_top, color: options.color, owner: owner, confirm_close: options.confirm_close)
       Opened.new(window.label)
     rescue ex : ArgumentError
       raise ApiError.new(ex.message)

@@ -73,6 +73,41 @@ const stop = onWindowState(s => maxButton.classList.toggle('restore', s.maximize
 The window doesn't push state changes. `onWindowState` fetches the state again after every page `resize`, which
 every maximize and restore causes.
 
+## A widget window
+
+A small window that floats above everything, without native buttons, moved by a handle the page draws: add
+`fixed_size:` and `on_top:` to `frameless:`.
+
+```ts
+import { windows } from '@radbas/view';
+
+await windows.open('widget', {
+  path: 'index.html#/widget',
+  size: [240, 96],
+  frameless: true,
+  fixedSize: true, // no resizing or maximizing, and no native buttons
+  onTop: true,     // above other apps' windows
+});
+```
+
+```html
+<div class="handle" data-window-drag></div>
+```
+
+Leave out `data-window-minmax` and any resize handles. A fixed-size window ignores `win.maximize()`,
+`win.minmax()` and `win.resize()` anyway, and `size` is also its smallest size, whatever `min_size:` says. It comes
+back where it was last time, at the size it asks for.
+
+| Platform | Native buttons            | Resizing | On top                                         |
+| -------- | ------------------------- | -------- | ---------------------------------------------- |
+| Windows  | none                      | none     | yes                                            |
+| Linux    | none                      | none     | X11 yes, Wayland no (no protocol for it)        |
+| macOS    | none, the traffic lights are hidden | none | yes, also while another app is active |
+
+Without buttons, the page closes the window: `win.close()`, on Escape say. The template's `Widget` component
+(`template/view/src/components/widget/`) is a complete example. Use `owner:` instead of `on_top:` for a window that
+belongs to another one and only stays above that, see [Owned windows](multiple-windows.md#owned-windows).
+
 ## The background color
 
 `color:` sets the window and web view background, and on Windows 11 also the caption and border color. Keep it in

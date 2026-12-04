@@ -11,10 +11,10 @@ Controls the window that called (`win` in `@radbas/view`). The payload is one of
 | Payload         | Description                                                    |
 | --------------- | -------------------------------------------------------------- |
 | `drag`          | start moving the window, call once the mouse moves while pressed |
-| `resize:<edge>` | start resizing, `<edge>` is `n s e w ne nw se sw`              |
-| `minmax`        | toggle maximized                                               |
+| `resize:<edge>` | start resizing, `<edge>` is `n s e w ne nw se sw`; nothing on a `fixedSize` window |
+| `minmax`        | toggle maximized, nothing on a `fixedSize` window              |
 | `minimize`      |                                                                |
-| `maximize`      |                                                                |
+| `maximize`      | nothing on a `fixedSize` window                                |
 | `restore`       |                                                                |
 | `close`         | close the window, no question asked (the last one quits)       |
 | `state`         | `{ frameless, maximized, platform }`                           |
@@ -26,7 +26,7 @@ maximize and restore causes, including the ones the OS does.
 
 | Action           | Payload                                                     | Result                     |
 | ---------------- | ----------------------------------------------------------- | -------------------------- |
-| `window/open`    | `{ label, path?, title?, size?, minSize?, frameless?, color?, owner?, confirmClose? }`, `owner` a label or `true` (the caller) | `{ label }` |
+| `window/open`    | `{ label, path?, title?, size?, minSize?, frameless?, fixedSize?, onTop?, color?, owner?, confirmClose? }`, `owner` a label or `true` (the caller) | `{ label }` |
 | `window/close`   | a label, or null for the caller. Another window is asked like with its close button; the caller closes | null |
 | `window/focus`   | a label, or null for the caller                             | null                       |
 | `window/list`    | none                                                        | `[{ label, title, focused, owner }]`, in the order they opened |

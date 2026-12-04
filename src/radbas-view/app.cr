@@ -76,6 +76,11 @@ module RadbasView
     # - *min_size*: the user can't make the window smaller
     # - *frameless*: hide the native title bar, the page draws its own
     #   (see the `win` API in `@radbas/view`)
+    # - *fixed_size*: the user can't resize or maximize the window, and it
+    #   can't get smaller than *size*. Frameless, it has no native buttons
+    #   on any platform (no traffic lights on macOS): a widget
+    # - *on_top*: the window stays above other apps' windows (not on
+    #   Wayland, which has no way to ask for it)
     # - *color*: window and web view background. Keep it in sync with the page
     #   background: on a resize or maximize every web view briefly shows its
     #   last frame at the old size and fills the rest with this color. A
@@ -94,8 +99,8 @@ module RadbasView
     # - *workers*: threads for async handlers
     def initialize(@info : AppInfo, @page : Page, *,
                    @size : Size = {800, 600}, @min_size : Size = {640, 480},
-                   @frameless : Bool = false, @color : RGB = {255_u8, 255_u8, 255_u8},
-                   @icon : Bytes? = nil, @debug : Bool = DEBUG, workers : Int32 = 4,
+                   @frameless : Bool = false, @fixed_size : Bool = false, @on_top : Bool = false,
+                   @color : RGB = {255_u8, 255_u8, 255_u8}, @icon : Bytes? = nil, @debug : Bool = DEBUG, workers : Int32 = 4,
                    @confirm_close : Bool = false)
       @workers = Api::Workers.new(workers)
       register_builtins
@@ -222,13 +227,15 @@ module RadbasView
     # digits, `_` and `-`, see `Window::LABEL`): its placement is saved for
     # the next time a window with that label opens. The other options default
     # to those of `App.new`; *title* to the app's name. An *owner* window
-    # keeps the new one above it and closes it when it closes.
+    # keeps the new one above it and closes it when it closes (on macOS the
+    # new one also moves with it); *on_top* keeps it above every window.
     #
     # UI thread, once the app runs: in `on_start`, a sync handler or a
     # `dispatch` block. The window appears once its page has loaded.
     def open_window(label : String, *, path : String? = nil, title : String? = nil, size : Size? = nil,
-                    min_size : Size? = nil, frameless : Bool? = nil, color : RGB? = nil,
-                    owner : Window? = nil, confirm_close : Bool? = nil) : Window
+                    min_size : Size? = nil, frameless : Bool? = nil, fixed_size : Bool? = nil,
+                    on_top : Bool? = nil, color : RGB? = nil, owner : Window? = nil,
+                    confirm_close : Bool? = nil) : Window
       ui_thread!("open_window")
       event_loop = @event_loop || raise "#{self.class}#open_window needs the app to run (on_start, a handler)"
       raise ArgumentError.new("invalid window label '#{label}'") unless Window.valid_label?(label)
@@ -247,7 +254,7 @@ module RadbasView
       title ||= @info.name
       view = WebView.new(title, @debug, state_dir, owner.try(&.view))
       native = begin
-        configure(view, label, size, min_size, frameless, color)
+        configure(view, label, size, min_size, color, frameless: frameless, fixed_size: fixed_size, on_top: on_top)
       rescue ex
         view.close
         raise ex
@@ -352,16 +359,24 @@ module RadbasView
 
     # Everything up to `show` configures the hidden window, so its first
     # frame is already right.
-    private def configure(view : WebView, label : String, size : Size?, min_size : Size?, frameless : Bool?,
-                          color : RGB?) : NativeWindow
-      view.min_size = min_size || @min_size
-      view.size = size || @size
+    private def configure(view : WebView, label : String, size : Size?, min_size : Size?, color : RGB?, *,
+                          frameless : Bool?, fixed_size : Bool?, on_top : Bool?) : NativeWindow
+      size ||= @size
+      fixed_size = @fixed_size if fixed_size.nil?
+      view.size = size
       view.disable_zoom
       native = NativeWindow.new(view)
       native.background = color || @color
-      # after `size=`: Windows and macOS shrink the hidden window by the title bar, so the page keeps its size
+      # after `size=`: Windows and macOS fit the hidden window to the new frame, so the page keeps its size
       native.frameless! if frameless.nil? ? @frameless : frameless
+      native.fixed_size! if fixed_size
+      native.on_top! if on_top.nil? ? @on_top : on_top
+      # after the frame changed, Windows measures it here. A fixed size is
+      # also the smallest: the OS can't shrink the window either, and GTK
+      # sizes a window that can't be resized to this.
+      view.min_size = fixed_size ? size : min_size || @min_size
       @icon.try { |icon| native.icon = icon }
+      # after `fixed_size!`: a fixed-size window only gets its position back
       native.restore_placement(placement_file(label))
       native
     end

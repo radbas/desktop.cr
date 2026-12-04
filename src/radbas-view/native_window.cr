@@ -17,15 +17,21 @@ module RadbasView
   #                     around the web view's last frame while a resize renders;
   #                     match the page background
   #   frameless!        remove the native title bar, keep resizing
+  #   fixed_size!       no resizing and no maximizing by the user or the OS (snapping,
+  #                     shortcuts); a frameless window also loses its native buttons.
+  #                     Either order with `frameless!`, both before `placement=`
+  #   on_top!           stay above other apps' windows
   #   drag              start moving the window (call while a mouse button is down)
-  #   resize(edge)      start resizing from an edge (call while a mouse button is down)
-  #   minimize, maximize, restore, maximized?
+  #   resize(edge)      start resizing from an edge (call while a mouse button is down),
+  #                     nothing on a fixed-size window
+  #   minimize, maximize, restore, maximized?   (`maximize`: nothing on a fixed-size window)
   #   icon=(png)        window icon on X11 (the exe resource, app bundle or
   #                     .desktop file provide it elsewhere)
   #   placement         size, position and maximized state as an opaque string, nil if unknown
   #   placement=(str)   restore it, on the display it was saved on while that display
   #                     is there (`restored_frame`; Windows: SetWindowPlacement; Wayland
-  #                     can't place windows)
+  #                     can't place windows). A fixed-size window keeps its size and
+  #                     only gets its position back, never maximized
   #   self.install_menu(app_name)  application menu, once (macOS only, a no-op elsewhere)
   #   self.app_id=(id)  set before the window exists (Linux only, a no-op elsewhere)
   #   self.alert(title, message)  modal error dialog, works without a window
@@ -79,6 +85,8 @@ module RadbasView
     Log = ::Log.for("window")
 
     getter? frameless = false
+    getter? fixed_size = false
+    getter? on_top = false
     # NSWindow* / GtkWindow* / HWND, see `Window#native_handle`
     getter handle : Void*
 

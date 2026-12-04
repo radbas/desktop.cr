@@ -50,6 +50,9 @@ An `owner:` window keeps this one above it. Closing the owner closes the owned w
 On Windows the owned window is also minimized with its owner, and on macOS it moves with it. In the page,
 `owner: true` means the calling window.
 
+Owned windows suit dialogs and tool windows that belong to one window. A widget that stays above every window and
+where it was put wants `on_top:` instead, see [A widget window](custom-title-bar.md#a-widget-window).
+
 ## Find and control windows
 
 ```crystal

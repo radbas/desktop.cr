@@ -112,6 +112,23 @@ module RadbasView
       LibGtk.gtk_widget_show(@handle) if shown
     end
 
+    # The decoration drops its resize borders and keeps the shadow, the
+    # window manager doesn't maximize or tile it. Its size is the size
+    # request, which `App` sets to the page's size (`WebView#min_size=`).
+    def fixed_size!
+      return if @fixed_size
+      @fixed_size = true
+      LibGtk.gtk_window_set_resizable(@handle, 0)
+    end
+
+    # A hint to the window manager: X11 ones keep the window above the
+    # others, Wayland has no protocol for it and ignores it.
+    def on_top!
+      return if @on_top
+      @on_top = true
+      LibGtk.gtk_window_set_keep_above(@handle, 1)
+    end
+
     # Themes only round the top of the decoration (a header bar carries the
     # same radius), and the web view paints a rectangle over the corners.
     # Rounds all four corners of the decoration and the window background
@@ -225,6 +242,7 @@ module RadbasView
     end
 
     def resize(edge : Edge)
+      return if @fixed_size
       gtk_edge = case edge
                  in .n?  then LibGtk::WindowEdge::North
                  in .s?  then LibGtk::WindowEdge::South
@@ -245,7 +263,7 @@ module RadbasView
     end
 
     def maximize
-      LibGtk.gtk_window_maximize(@handle)
+      LibGtk.gtk_window_maximize(@handle) unless @fixed_size
     end
 
     def restore
@@ -279,17 +297,23 @@ module RadbasView
     # Back where it was while its monitor is there (`NativeWindow.restored_frame`),
     # otherwise the window manager places it: root coordinates span all
     # monitors on X11, but nothing keeps a window on one that's gone. Wayland
-    # ignores the position. Older placements have no work area.
+    # ignores the position. Older placements have no work area. A fixed-size
+    # window keeps its size and only gets its position back.
     def placement=(value : String)
       numbers = value.split.map(&.to_i)
       raise ArgumentError.new("invalid placement '#{value}'") unless numbers.size.in?(5, 9)
       x, y, width, height, maximized = numbers[0], numbers[1], numbers[2], numbers[3], numbers[4]
+      if @fixed_size
+        LibGtk.gtk_window_get_size(@handle, out fixed_width, out fixed_height)
+        width, height = fixed_width, fixed_height
+      end
       display = Rect.new(numbers[5].to_f, numbers[6].to_f, numbers[7].to_f, numbers[8].to_f) if numbers.size == 9
       if frame = NativeWindow.restored_frame(Rect.new(x.to_f, y.to_f, width.to_f, height.to_f), display, displays)
         x, y, width, height = frame.x.to_i, frame.y.to_i, frame.width.to_i, frame.height.to_i
         LibGtk.gtk_window_move(@handle, x, y)
       end
       @normal = {x, y, width, height}
+      return if @fixed_size
       LibGtk.gtk_window_resize(@handle, width, height) if width > 0 && height > 0
       maximize if maximized == 1
     end

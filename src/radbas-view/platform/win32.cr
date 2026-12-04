@@ -23,8 +23,13 @@ module RadbasView
     WM_APP           = 0x8000_u32
 
     WS_OVERLAPPEDWINDOW = 0x00CF0000_u32
+    WS_THICKFRAME       = 0x00040000_u32
+    WS_MAXIMIZEBOX      = 0x00010000_u32
     CW_USEDEFAULT       = Int32::MIN
+    GWL_STYLE           = -16
     GWLP_USERDATA       = -21
+    # (HWND)-1, the z-order above every non-topmost window
+    HWND_TOPMOST = Pointer(Void).new(-1_i64.to_u64!)
     # (HWND)-3, parent of message-only windows
     HWND_MESSAGE = Pointer(Void).new(-3_i64.to_u64!)
     # (DPI_AWARENESS_CONTEXT)-4

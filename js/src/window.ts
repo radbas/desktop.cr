@@ -29,6 +29,13 @@ export type OpenWindowOptions = {
   size?: [width: number, height: number];
   minSize?: [width: number, height: number];
   frameless?: boolean;
+  /**
+   * can't be resized or maximized, nor made smaller than `size`; frameless,
+   * it has no native buttons on any platform (a widget)
+   */
+  fixedSize?: boolean;
+  /** stays above other apps' windows (not on Wayland) */
+  onTop?: boolean;
   /** window and web view background, keep it in sync with the page */
   color?: [r: number, g: number, b: number];
   /** stays above this window (`true`: the calling one) and closes with it */

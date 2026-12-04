@@ -75,10 +75,31 @@ Wayland doesn't let apps place windows, so only the size is restored there.
 
 `color:` also sets the caption and border color on Windows 11.
 
+## Fixed-size windows
+
+`fixed_size:` leaves no way to resize or maximize the window: no resize borders or cursors, no snapping or
+maximize shortcuts, and `win.maximize()` and `win.resize()` do nothing. Its placement only keeps the position, so a
+new `size:` takes effect next time.
+
+| Platform | How                                                  | Frameless                                        |
+| -------- | ---------------------------------------------------- | ------------------------------------------------ |
+| Windows  | no `WS_THICKFRAME` and `WS_MAXIMIZEBOX`              | a thin border keeps the shadow and, on Windows 11, the rounded corners |
+| Linux    | `gtk_window_set_resizable`                           | the GTK shadow and rounded corners stay          |
+| macOS    | no `NSWindowStyleMaskResizable`                      | the traffic lights are hidden too                |
+
+## Windows on top
+
+| Platform | How                                                                                      |
+| -------- | ---------------------------------------------------------------------------------------- |
+| Windows  | `HWND_TOPMOST`                                                                           |
+| Linux    | `gtk_window_set_keep_above`: a hint X11 window managers follow. Wayland has no protocol for it, GNOME ignores it |
+| macOS    | `NSFloatingWindowLevel`, also above other apps while this one isn't active               |
+
 ## Owner windows
 
 An `owner:` window keeps the owned one above it on every platform. On Windows the owned window is also minimized
-with it, and on macOS it moves with it.
+with it, and on macOS it moves with it. A window that should stay where it is, above every window, wants `on_top:`
+instead.
 
 ## File dialogs
 

@@ -79,20 +79,47 @@ module RadbasView
       1_i64
     end
 
+    # The caption area goes to the page, see `nc_calc_size`.
     def frameless!
       return if @frameless
       @frameless = true
+      frame_changed
+    end
 
+    # Without the sizing border and the maximize box: no resizing, no
+    # snapping, no Win+Up. A frameless window keeps the thin fixed border, and
+    # with it the shadow, see `nc_calc_size`.
+    def fixed_size!
+      return if @fixed_size
+      @fixed_size = true
+      style = User32.GetWindowLongPtrW(@handle, User32::GWL_STYLE)
+      User32.SetWindowLongPtrW(@handle, User32::GWL_STYLE,
+        style & ~(User32::WS_THICKFRAME | User32::WS_MAXIMIZEBOX).to_i64)
+      frame_changed
+    end
+
+    # WS_EX_TOPMOST, set through the z-order
+    def on_top!
+      return if @on_top
+      @on_top = true
+      User32.SetWindowPos(
+        @handle, User32::HWND_TOPMOST, 0, 0, 0, 0,
+        User32::SWP_NOMOVE | User32::SWP_NOSIZE | User32::SWP_NOACTIVATE
+      )
+    end
+
+    # Applies a change to the frame (`frameless!`, `fixed_size!`) right away.
+    # Before the window is shown, it then grows or shrinks by what the client
+    # area lost or gained, so the page keeps the size `WebView#size=` gave it.
+    private def frame_changed : Nil
       before = client_size
-      # force WM_NCCALCSIZE so the caption disappears right away
+      # force WM_NCCALCSIZE
       User32.SetWindowPos(
         @handle, Pointer(Void).null, 0, 0, 0, 0,
         User32::SWP_FRAMECHANGED | User32::SWP_NOMOVE | User32::SWP_NOSIZE | User32::SWP_NOZORDER
       )
       return unless User32.IsWindowVisible(@handle) == 0
 
-      # before it's shown: the caption area went to the page, shrink the window
-      # by as much, so the page keeps the size `WebView#size=` gave it
       after = client_size
       window = User32::RECT.new
       User32.GetWindowRect(@handle, pointerof(window))
@@ -114,6 +141,7 @@ module RadbasView
     end
 
     def resize(edge : Edge)
+      return if @fixed_size
       nc_button_down(
         case edge
         in .n?  then User32::HTTOP
@@ -133,7 +161,7 @@ module RadbasView
     end
 
     def maximize
-      User32.ShowWindow(@handle, User32::SW_MAXIMIZE)
+      User32.ShowWindow(@handle, User32::SW_MAXIMIZE) unless @fixed_size
     end
 
     def restore
@@ -165,8 +193,17 @@ module RadbasView
     # that monitor gone, SetWindowPlacement moves it onto one that's there:
     # what `NativeWindow.restored_frame` does elsewhere. A hidden window
     # stays hidden.
+    #
+    # A fixed-size window keeps its size, never maximized: WM_DPICHANGED
+    # scales it on a monitor with another DPI, so the page keeps its size
+    # there.
     def placement=(value : String)
       left, top, right, bottom, maximized = value.split.map(&.to_i)
+      if @fixed_size
+        window = User32::RECT.new
+        User32.GetWindowRect(@handle, pointerof(window))
+        right, bottom, maximized = left + window.right - window.left, top + window.bottom - window.top, 0
+      end
       hidden = User32.IsWindowVisible(@handle) == 0
       wp = User32::WINDOWPLACEMENT.new
       wp.length = sizeof(User32::WINDOWPLACEMENT)
@@ -176,7 +213,7 @@ module RadbasView
       # Moving onto a monitor with another DPI sends WM_DPICHANGED, which
       # scales the size that was already right for that monitor. Now the window
       # is there, so the second time it stays as saved.
-      User32.SetWindowPlacement(@handle, pointerof(wp))
+      User32.SetWindowPlacement(@handle, pointerof(wp)) unless @fixed_size
       @view.show_maximized = maximized == 1 if hidden
     end
 
@@ -205,7 +242,7 @@ module RadbasView
       when User32::WM_NCCALCSIZE
         return nc_calc_size(hwnd, w, l) if window.frameless? && w != 0
       when User32::WM_NCHITTEST
-        return nc_hit_test(hwnd, w, l) if window.frameless?
+        return nc_hit_test(hwnd, w, l) if window.frameless? && !window.fixed_size?
       when User32::WM_ERASEBKGND
         window.erase_background(hwnd, Pointer(Void).new(w)).try { |result| return result }
       when User32::WM_ENTERSIZEMOVE, User32::WM_SIZING, User32::WM_EXITSIZEMOVE

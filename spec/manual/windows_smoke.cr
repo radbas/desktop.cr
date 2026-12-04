@@ -1,5 +1,6 @@
 # Opens real windows and exercises the window manager: the main window's page
-# opens more windows (one with a path, an owned one, one owned by that), they
+# opens more windows (one with a path, an owned one, one owned by that, a
+# frameless fixed-size one on top that doesn't maximize and keeps its size), they
 # talk to each other (`window/publish`), the list and the window events are
 # checked, a close request goes through a page that confirms it, closing an
 # owner closes what it owns, and `app/quit` ends the app. Quits on its own,
@@ -28,6 +29,11 @@ APP_JS = <<-JS
       }
     };
     await publishTo('main', 'hello', [label, location.hash]);
+    if (label === 'widget') {
+      await __call('window', 'maximize');
+      const { maximized } = await __call('window', 'state');
+      await publishTo('main', 'widget', { maximized, size: [innerWidth, innerHeight] });
+    }
   }
   else {
     const topics = {};
@@ -54,8 +60,11 @@ APP_JS = <<-JS
         await __call('window/open', { label: 'second', path: 'index.html#second', confirmClose: true }),
         await __call('window/open', { label: 'child', owner: true, size: [320, 240], frameless: false }),
         await __call('window/open', { label: 'grand', owner: 'second', title: 'Grand' }),
+        // smaller than the app's min_size, which a fixed size replaces
+        await __call('window/open', { label: 'widget', size: [160, 80], fixedSize: true, onTop: true }),
       ];
-      await until(() => count('hello') === 3);
+      await until(() => count('hello') === 4 && count('widget') === 1);
+      out.widget = topics.widget;
       out.hello = sorted(topics.hello);
       out.list = sorted((await __call('window/list', null)).map(w => [w.label, w.title, w.owner]));
       out.again = await __call('window/open', { label: 'second' });
@@ -67,12 +76,14 @@ APP_JS = <<-JS
       ];
       // to every window, this one too
       await __call('window/publish', { topic: 'ping', data: null });
-      await until(() => count('pong') === 3);
+      await until(() => count('pong') === 4);
       out.ping = topics.ping;
       out.pong = sorted(topics.pong);
       // no confirmClose: closes right away
       await __call('window/close', 'child');
       await until(() => events.some(([kind, l]) => kind === 'closed' && l === 'child'));
+      await __call('window/close', 'widget');
+      await until(() => events.some(([kind, l]) => kind === 'closed' && l === 'widget'));
       // its page confirms, and what it owns closes with it
       await __call('window/close', 'second');
       await until(() => events.some(([kind, l]) => kind === 'closed' && l === 'second'));
@@ -104,11 +115,12 @@ INDEX_HTML = <<-HTML
 EXPECTED = JSON.parse(<<-JSON)
   {
     "label": "main",
-    "opened": [{"label": "second"}, {"label": "child"}, {"label": "grand"}],
-    "hello": [["child", ""], ["grand", ""], ["second", "#second"]],
+    "opened": [{"label": "second"}, {"label": "child"}, {"label": "grand"}, {"label": "widget"}],
+    "hello": [["child", ""], ["grand", ""], ["second", "#second"], ["widget", ""]],
+    "widget": [{"maximized": false, "size": [160, 80]}],
     "list": [
       ["child", "Windows Smoke", "main"], ["grand", "Grand", "second"],
-      ["main", "Windows Smoke", null], ["second", "Windows Smoke", null]
+      ["main", "Windows Smoke", null], ["second", "Windows Smoke", null], ["widget", "Windows Smoke", null]
     ],
     "again": {"label": "second"},
     "bad": [
@@ -116,11 +128,11 @@ EXPECTED = JSON.parse(<<-JSON)
       "no window 'nope'"
     ],
     "ping": [null],
-    "pong": ["child", "grand", "second"],
+    "pong": ["child", "grand", "second", "widget"],
     "asked": ["second"],
     "events": [
-      ["opened", "second"], ["opened", "child"], ["opened", "grand"],
-      ["closed", "child"], ["closed", "grand"], ["closed", "second"]
+      ["opened", "second"], ["opened", "child"], ["opened", "grand"], ["opened", "widget"],
+      ["closed", "child"], ["closed", "widget"], ["closed", "grand"], ["closed", "second"]
     ]
   }
   JSON
@@ -151,8 +163,8 @@ end
 app.run
 
 puts result.to_json
-expected_hooks = {["main", "second", "child", "grand"], ["child", "grand", "second", "main"]}
-placements = %w[window window-second window-child window-grand].all? { |name| File.exists?(app.state_dir / name) }
+expected_hooks = {["main", "second", "child", "grand", "widget"], ["child", "widget", "grand", "second", "main"]}
+placements = %w[window window-second window-child window-grand window-widget].all? { |name| File.exists?(app.state_dir / name) }
 if result == EXPECTED && {opened, closed} == expected_hooks && placements
   puts "OK"
 else
