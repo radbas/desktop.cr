@@ -86,6 +86,36 @@ module RadbasView
       LibGtk.g_signal_connect_data(@browser, "event", handler.pointer, nil, nil, 0)
     end
 
+    # Sends the web view a release of the primary button. A native move or
+    # resize drag hands the pointer to the window manager, which then gets the
+    # release instead. WebKit would keep the button pressed until the next
+    # click, and fire `pointermove` instead of `pointerdown` on the next press.
+    def release_button : Nil
+      gdk_window = LibGtk.gtk_widget_get_window(@browser)
+      return if gdk_window.null?
+      seat = LibGtk.gdk_display_get_default_seat(LibGtk.gtk_widget_get_display(@browser))
+      device = LibGtk.gdk_seat_get_pointer(seat)
+      LibGtk.gdk_window_get_device_position_double(gdk_window, device, out x, out y, nil)
+      LibGtk.gdk_device_get_position_double(device, nil, out x_root, out y_root)
+
+      event = LibGtk.gdk_event_new(LibGtk::BUTTON_RELEASE)
+      event.value = LibGtk::GdkEventButton.new(
+        type: LibGtk::BUTTON_RELEASE,
+        # gdk_event_free unrefs it
+        window: LibGtk.g_object_ref(gdk_window),
+        send_event: 1,
+        time: LibGtk.gtk_get_current_event_time,
+        x: x, y: y, x_root: x_root, y_root: y_root,
+        # the buttons held before the release
+        state: LibGtk::BUTTON1_MASK,
+        button: LibGtk::BUTTON_PRIMARY,
+      )
+      # also sets `device`
+      LibGtk.gdk_event_set_device(event, device)
+      LibGtk.gtk_widget_event(@browser, event)
+      LibGtk.gdk_event_free(event)
+    end
+
     def min_size=(size : {Int32, Int32})
       LibGtk.gtk_widget_set_size_request(@window, size[0], size[1])
     end

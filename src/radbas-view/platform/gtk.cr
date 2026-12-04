@@ -33,7 +33,27 @@ module RadbasView
     BUTTON_PRIMARY  = 1
 
     # GdkEventType
+    BUTTON_RELEASE =  7
     TOUCHPAD_PINCH = 42
+
+    # GdkModifierType
+    BUTTON1_MASK = 1 << 8
+
+    # the button members of the GdkEvent union
+    struct GdkEventButton
+      type : Int32
+      window : Void*
+      send_event : Int8
+      time : UInt32
+      x : Float64
+      y : Float64
+      axes : Float64*
+      state : UInt32
+      button : UInt32
+      device : Void*
+      x_root : Float64
+      y_root : Float64
+    end
 
     # GdkWindowState
     WINDOW_STATE_MAXIMIZED    = 1 << 2
@@ -93,6 +113,7 @@ module RadbasView
     fun gtk_widget_get_allocated_width(widget : Void*) : Int32
     fun gtk_widget_get_allocated_height(widget : Void*) : Int32
     fun gtk_widget_get_type : LibC::SizeT
+    fun gtk_widget_event(widget : Void*, event : GdkEventButton*) : Gboolean
     fun gtk_container_add(container : Void*, widget : Void*)
     fun gtk_box_new(orientation : Int32, spacing : Int32) : Void*
 
@@ -156,6 +177,12 @@ module RadbasView
     fun gdk_monitor_get_workarea(monitor : Void*, workarea : GdkRectangle*)
     fun gdk_seat_get_pointer(seat : Void*) : Void*
     fun gdk_device_get_position(device : Void*, screen : Void**, x : Int32*, y : Int32*)
+    fun gdk_device_get_position_double(device : Void*, screen : Void**, x : Float64*, y : Float64*)
+    fun gdk_window_get_device_position_double(window : Void*, device : Void*, x : Float64*, y : Float64*, mask : UInt32*) : Void*
+    # gdk_event_new allocates the whole union, only button events are built
+    fun gdk_event_new(type : Int32) : GdkEventButton*
+    fun gdk_event_set_device(event : GdkEventButton*, device : Void*)
+    fun gdk_event_free(event : GdkEventButton*)
     fun gdk_pixbuf_loader_new : Void*
     fun gdk_pixbuf_loader_write(loader : Void*, buf : UInt8*, count : LibC::SizeT, error : GError**) : Gboolean
     fun gdk_pixbuf_loader_close(loader : Void*, error : GError**) : Gboolean

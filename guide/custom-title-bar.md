@@ -29,31 +29,33 @@ moves the window until the button is released.
 ```ts
 import { win } from '@radbas/view';
 
-titlebar.addEventListener('mousedown', (e) => {
+let dragged = false;
+titlebar.addEventListener('pointerdown', (e) => {
+  dragged = false;
   if (e.target !== titlebar || e.button !== 0) {
     return;
   }
   const listeners = new AbortController();
-  window.addEventListener('mousemove', () => {
+  window.addEventListener('pointermove', () => {
     listeners.abort();
+    dragged = true;
     win.drag();
   }, { signal: listeners.signal });
-  window.addEventListener('mouseup', () => listeners.abort(), { signal: listeners.signal });
+  window.addEventListener('pointerup', () => listeners.abort(), { signal: listeners.signal });
 });
-titlebar.addEventListener('dblclick', () => win.minmax());
+titlebar.addEventListener('dblclick', () => dragged || win.minmax());
 ```
 
-Use mouse events, not pointer events. On Linux, WebKit never sees the button release after a native drag, and keeps
-the button pressed until the next click. Meanwhile, a press fires `pointermove` instead of `pointerdown`, but
-`mousedown` still fires. The same goes for `win.resize()`.
+On Linux, the page gets `pointerup` as soon as the drag starts, so two quick drags can end in a `dblclick`. `dragged` keeps
+those from maximizing the window.
 
 ## Resizing from the top on Windows
 
 On Windows, only the top edge has no native resize. Put thin handles along it (not while maximized) and call
-`win.resize(edge)` on `mousedown`, with `'n'`, `'ne'` or `'nw'`:
+`win.resize(edge)` on `pointerdown`, with `'n'`, `'ne'` or `'nw'`:
 
 ```ts
-handle.addEventListener('mousedown', e => e.button === 0 && win.resize('n'));
+handle.addEventListener('pointerdown', e => e.button === 0 && win.resize('n'));
 ```
 
 ## Buttons

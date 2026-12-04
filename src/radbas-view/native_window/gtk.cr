@@ -216,12 +216,12 @@ module RadbasView
       ((first + 0.5) / scale / (1 - Math.sqrt(0.5))).round.to_i
     end
 
-    # The window manager grabs the pointer, the web view never receives the
-    # button release. WebKit keeps the button pressed until the next click and
-    # fires no `pointerdown` in between, so start drag/resize from mouse events.
+    # The window manager takes the pointer, so the web view gets the button
+    # release right away, see `WebView#release_button`.
     def drag
       x, y = pointer_position
       LibGtk.gtk_window_begin_move_drag(@handle, LibGtk::BUTTON_PRIMARY, x, y, LibGtk.gtk_get_current_event_time)
+      @view.release_button
     end
 
     def resize(edge : Edge)
@@ -237,6 +237,7 @@ module RadbasView
                  end
       x, y = pointer_position
       LibGtk.gtk_window_begin_resize_drag(@handle, gtk_edge, LibGtk::BUTTON_PRIMARY, x, y, LibGtk.gtk_get_current_event_time)
+      @view.release_button
     end
 
     def minimize

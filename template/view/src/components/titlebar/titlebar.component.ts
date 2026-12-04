@@ -15,23 +15,20 @@ export const Titlebar = component(() => {
   const state = fromSubscription(onWindowState);
   let windowDragged = false;
 
-  // Mouse, not pointer events: on Linux WebKit never sees the button release
-  // after a native drag and keeps the button pressed until the next click.
-  // Meanwhile a press fires `pointermove` instead of `pointerdown`, while
-  // `mousedown` still fires. Same applies to `win.resize()`.
-  const handleMousedown = async (e: MouseEvent) => {
+  const handlePointerdown = async (e: PointerEvent) => {
     windowDragged = false;
     if (e.target !== e.currentTarget || e.button !== 0) {
       return;
     }
     const listeners = new AbortController();
     const { signal } = listeners;
-    window.addEventListener('mousemove', async () => {
+    window.addEventListener('pointermove', async () => {
       listeners.abort();
-      await win.drag();
+      // before the call: the release can reach the page first and end a dblclick
       windowDragged = true;
+      await win.drag();
     }, { signal });
-    window.addEventListener('mouseup', () => listeners.abort(), { signal });
+    window.addEventListener('pointerup', () => listeners.abort(), { signal });
   };
 
   const handleDblClick = async (e: MouseEvent) => {
@@ -44,7 +41,7 @@ export const Titlebar = component(() => {
   const resizeHandle = (edge: Edge, cls: string | undefined) =>
     h('div', {
       class: cls,
-      onmousedown: async (e: MouseEvent) => {
+      onpointerdown: async (e: PointerEvent) => {
         if (e.button === 0) {
           await win.resize(edge);
         }
@@ -62,7 +59,7 @@ export const Titlebar = component(() => {
 
     return h('div', {
       class: s?.platform === 'macos' ? `${styles.titlebar} ${styles.macos}` : styles.titlebar,
-      onmousedown: handleMousedown,
+      onpointerdown: handlePointerdown,
       ondblclick: handleDblClick,
     }, [
       // not hit-testable, so a press on them still drags the window
