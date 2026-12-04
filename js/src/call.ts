@@ -18,7 +18,7 @@ export type CallOptions<M = unknown> = {
 };
 
 /**
- * Calls a handler registered with `App#handle` (or `Api#handle`).
+ * Calls a handler registered with `App#handle`.
  * Rejects with `ApiError` when the handler fails.
  *
  * The payload goes as JSON; an `ArrayBuffer` or typed array goes as
