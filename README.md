@@ -173,7 +173,7 @@ app.windows.each(&.request_close)
 ## JS API
 
 ```ts
-import { call, dialog, emit, emitTo, installDefaults, log, onAnyTopic, onCloseRequest, onTopic, onWindowEvent, onWindowState, openUrl, quit, win, windows } from '@radbas/view';
+import { call, dialog, installDefaults, log, onAnyTopic, onCloseRequest, onTopic, onWindowEvent, onWindowState, openUrl, publish, publishTo, quit, win, windows } from '@radbas/view';
 
 installDefaults(); // once at startup, see below
 await win.minmax();
@@ -183,7 +183,7 @@ win.label; // 'main', or the label the window was opened with
 await windows.open('settings', { path: 'index.html#/settings', size: [480, 360], owner: true }); // focuses an open one
 await windows.list(); // [{ label, title, focused, owner }]
 await windows.close('settings'); // like its close button; windows.focus(label) too
-await emitTo('main', 'saved', { id: 1 }); // onTopic('saved', ...) in that window; emit() to every window
+await publishTo('main', 'saved', { id: 1 }); // onTopic('saved', ...) in that window; publish() to every window
 onWindowEvent(e => console.log(e.kind, e.label)); // 'opened' | 'closed' | 'focused'
 await quit(); // asks every window to close, see Quitting
 const name = await call<string>('greet', 'you'); // rejects with ApiError
@@ -217,7 +217,7 @@ and set `config.onUnhandledError = console.error`, so `forwardErrors()` logs RxJ
 ### Dev server
 
 `pnpm dev` runs the page in a normal browser. There is no Crystal side there, so `@radbas/view/dev-bridge` stands
-in for `__call` with the `window` handlers (maximize and restore are faked, `emit` reaches this page, opening a window
+in for `__call` with the `window` handlers (maximize and restore are faked, `publish` reaches this page, opening a window
 fails). Import it first and only in dev:
 
 ```ts
@@ -315,7 +315,7 @@ which every maximize / restore causes, including ones done by the OS.
 | `window/close` | a label, null for the caller: another window is asked like with its close button, the caller closes | null |
 | `window/focus` | a label, null for the caller                                 | null                       |
 | `window/list`  | none                                                        | `[{ label, title, focused, owner }]`, in the order they opened |
-| `window/emit`  | `{ to?, topic, data }`: `__message(topic, data)` in window `to`, or every window | null |
+| `window/publish` | `{ to?, topic, data }`: `__message(topic, data)` in window `to`, or every window | null |
 | `app/quit`     | none: asks every window to close, see [Quitting](#quitting) | null                       |
 
 An unknown label or an invalid option is an `ApiError`. The app publishes `window/opened`, `window/closed` and

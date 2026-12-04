@@ -1,6 +1,6 @@
 # Opens real windows and exercises the window manager: the main window's page
 # opens more windows (one with a path, an owned one, one owned by that), they
-# talk to each other (`window/emit`), the list and the window events are
+# talk to each other (`window/publish`), the list and the window events are
 # checked, a close request goes through a page that confirms it, closing an
 # owner closes what it owns, and `app/quit` ends the app. Quits on its own,
 # prints the result and exits with 1 if it isn't the expected one.
@@ -14,20 +14,20 @@ require "../../src/radbas-view"
 APP_JS = <<-JS
   const label = window.__radbasWindow;
   const failed = promise => promise.then(() => 'resolved', e => e.message);
-  const emitTo = (to, topic, data) => __call('window/emit', { to, topic, data });
+  const publishTo = (to, topic, data) => __call('window/publish', { to, topic, data });
 
   if (label !== 'main') {
     window.__message = (topic) => {
       if (topic === 'ping') {
-        emitTo('main', 'pong', label);
+        publishTo('main', 'pong', label);
       }
       // a close request (`confirmClose`): asked, then closed by the page
       if (topic === 'window/close') {
         __call('window/close_seen', null);
-        emitTo('main', 'asked', label).then(() => __call('window', 'close'));
+        publishTo('main', 'asked', label).then(() => __call('window', 'close'));
       }
     };
-    await emitTo('main', 'hello', [label, location.hash]);
+    await publishTo('main', 'hello', [label, location.hash]);
   }
   else {
     const topics = {};
@@ -62,11 +62,11 @@ APP_JS = <<-JS
       out.bad = [
         await failed(__call('window/open', { label: 'a b' })),
         await failed(__call('window/open', { label: 'x', path: 'https://example.com/' })),
-        await failed(__call('window/emit', { to: 'nope', topic: 'x', data: null })),
+        await failed(__call('window/publish', { to: 'nope', topic: 'x', data: null })),
         await failed(__call('window/focus', 'nope')),
       ];
       // to every window, this one too
-      await __call('window/emit', { topic: 'ping', data: null });
+      await __call('window/publish', { topic: 'ping', data: null });
       await until(() => count('pong') === 3);
       out.ping = topics.ping;
       out.pong = sorted(topics.pong);

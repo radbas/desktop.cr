@@ -59,12 +59,12 @@ describe WindowHandler::OpenOptions do
   end
 end
 
-describe WindowHandler::Emit do
+describe WindowHandler::Publish do
   it "reads a message to one window or every one" do
-    emit = WindowHandler::Emit.from_json(%({"to": "main", "topic": "saved", "data": {"id": 1}}))
-    emit.to.should eq("main")
-    emit.data.should eq(JSON.parse(%({"id": 1})))
-    WindowHandler::Emit.from_json(%({"topic": "saved"})).to.should be_nil
+    message = WindowHandler::Publish.from_json(%({"to": "main", "topic": "saved", "data": {"id": 1}}))
+    message.to.should eq("main")
+    message.data.should eq(JSON.parse(%({"id": 1})))
+    WindowHandler::Publish.from_json(%({"topic": "saved"})).to.should be_nil
   end
 end
 

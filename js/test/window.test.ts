@@ -67,13 +67,13 @@ describe('windows', () => {
   });
 });
 
-describe('emit', () => {
+describe('publish', () => {
   it('sends to every window or one', async () => {
-    await api.emit('saved', { id: 1 });
-    await api.emitTo('main', 'saved');
+    await api.publish('saved', { id: 1 });
+    await api.publishTo('main', 'saved');
     expect(sent).toEqual([
-      { action: 'window/emit', payload: { topic: 'saved', data: { id: 1 } } },
-      { action: 'window/emit', payload: { to: 'main', topic: 'saved', data: null } },
+      { action: 'window/publish', payload: { topic: 'saved', data: { id: 1 } } },
+      { action: 'window/publish', payload: { to: 'main', topic: 'saved', data: null } },
     ]);
   });
 

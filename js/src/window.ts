@@ -75,12 +75,12 @@ export const windows = {
 };
 
 /** sends `data` to `onTopic(topic)` in every window's page, this one included */
-export const emit = (topic: string, data?: unknown) =>
-  call<null>('window/emit', { topic, data: data ?? null });
+export const publish = (topic: string, data?: unknown) =>
+  call<null>('window/publish', { topic, data: data ?? null });
 
 /** sends `data` to `onTopic(topic)` in the page of window `label` */
-export const emitTo = (label: string, topic: string, data?: unknown) =>
-  call<null>('window/emit', { to: label, topic, data: data ?? null });
+export const publishTo = (label: string, topic: string, data?: unknown) =>
+  call<null>('window/publish', { to: label, topic, data: data ?? null });
 
 const windowEvents = new Set<WindowEvent['kind']>(['opened', 'closed', 'focused']);
 

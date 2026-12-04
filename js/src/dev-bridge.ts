@@ -37,7 +37,7 @@ const handlers: Record<string, (payload: unknown) => unknown> = {
     // eslint-disable-next-line no-throw-literal
     throw { error: true, message: 'more windows need the app' };
   },
-  'window/emit': (payload) => {
+  'window/publish': (payload) => {
     const { to, topic, data } = payload as { to?: string; topic: string; data: unknown };
     if (to && to !== 'main') {
       // eslint-disable-next-line no-throw-literal

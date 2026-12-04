@@ -9,7 +9,7 @@ module RadbasView
   #
   # The windows: controls for a custom (web) title bar (`win` in
   # `@radbas/view`), opening, listing and closing windows (`windows`),
-  # messages between pages (`emit`, `emitTo`) and quitting (`quit`). Sync,
+  # messages between pages (`publish`, `publishTo`) and quitting (`quit`). Sync,
   # windows only work on the UI thread. Each acts on the window that called
   # (`Call#window`) unless the payload names another.
   #
@@ -20,7 +20,7 @@ module RadbasView
   # `window/open`: `OpenOptions`, result `{ label }`
   # `window/close`, `window/focus`: a label, null for the caller
   # `window/list`: `[Info]`
-  # `window/emit`: `Emit`, `__message(topic, data)` in one page or every one
+  # `window/publish`: `Publish`, `__message(topic, data)` in one page or every one
   # `window/close_seen`: the page got `ClosePrompt::TOPIC`
   # `app/quit`
   class WindowHandler
@@ -61,9 +61,9 @@ module RadbasView
       end
     end
 
-    # `window/emit`'s payload: to the window labelled *to*, every window
+    # `window/publish`'s payload: to the window labelled *to*, every window
     # (the caller too) without it
-    struct Emit
+    struct Publish
       include JSON::Serializable
       include JSON::Serializable::Strict
 
@@ -84,7 +84,7 @@ module RadbasView
       router.register("window/close", String?) { |label, call| close(label, call.window) }
       router.register("window/focus", String?) { |label, call| target(label, call.window).focus }
       router.register("window/list", Nil) { list }
-      router.register("window/emit", Emit) { |emit| self.emit(emit) }
+      router.register("window/publish", Publish) { |message| publish(message) }
       router.register(ClosePrompt::SEEN, Nil) { |_, call| call.window.close_prompt.try &.seen }
       router.register("app/quit", Nil) { @app.quit }
     end
@@ -136,12 +136,12 @@ module RadbasView
       end
     end
 
-    def emit(emit : Emit) : Nil
-      data = emit.data
-      if label = emit.to
-        (@app.window(label) || raise ApiError.new("no window '#{label}'")).publish(emit.topic, data)
+    def publish(message : Publish) : Nil
+      data = message.data
+      if label = message.to
+        (@app.window(label) || raise ApiError.new("no window '#{label}'")).publish(message.topic, data)
       else
-        @app.publish(emit.topic, data)
+        @app.publish(message.topic, data)
       end
     end
 
