@@ -26,7 +26,10 @@ export type SaveDialogOptions = {
   filters?: FileFilter[];
 };
 
-/** native file dialogs, they return absolute paths */
+/**
+ * Native file dialogs, they return absolute paths. Needs the dialog plugin in
+ * the app (`app.use(RadbasView::Dialog::Handler.new)`).
+ */
 export const dialog = {
   /** the chosen files (or folders), null when cancelled */
   open: (options: OpenDialogOptions = {}) => call<string[] | null>('dialog/open', options),

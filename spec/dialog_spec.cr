@@ -1,12 +1,13 @@
 require "./spec_helper"
+require "../src/radbas-view/plugins/dialog"
 
-private def parse(json : String) : DialogHandler::Options
-  DialogHandler::Options.from_json(json)
+private def parse(json : String) : Dialog::Handler::Options
+  Dialog::Handler::Options.from_json(json)
 end
 
-describe DialogHandler::Options do
+describe Dialog::Handler::Options do
   it "uses the defaults for null and an empty object" do
-    DialogHandler::Options?.from_json("null").should be_nil
+    Dialog::Handler::Options?.from_json("null").should be_nil
     options = parse("{}")
     {options.title, options.default_path, options.filters, options.multiple}.should eq({nil, nil, nil, nil})
     options.file_filters.should be_empty
@@ -23,7 +24,7 @@ describe DialogHandler::Options do
     options.default_path.should eq("/tmp/a.txt")
     options.multiple.should be_true
     options.directory.should be_false
-    options.file_filters.should eq([FileFilter.new("Images", ["png", "JPG"])])
+    options.file_filters.should eq([Dialog::FileFilter.new("Images", ["png", "JPG"])])
   end
 
   it "treats null fields as missing" do
@@ -46,49 +47,49 @@ describe DialogHandler::Options do
   end
 end
 
-describe FileFilter do
+describe Dialog::FileFilter do
   it "drops a leading dot" do
-    FileFilter.new("Images", [".png", "jpg"]).extensions.should eq(["png", "jpg"])
+    Dialog::FileFilter.new("Images", [".png", "jpg"]).extensions.should eq(["png", "jpg"])
   end
 
   it "needs extensions" do
-    expect_raises(ArgumentError, "filter 'A' needs extensions") { FileFilter.new("A", [] of String) }
+    expect_raises(ArgumentError, "filter 'A' needs extensions") { Dialog::FileFilter.new("A", [] of String) }
   end
 
   it "rejects extensions that would break the native patterns" do
     {"*", "png;exe", "a/b", "", ".", "p ng", "[a]"}.each do |ext|
-      expect_raises(ArgumentError, /invalid extension/) { FileFilter.new("A", [ext]) }
+      expect_raises(ArgumentError, /invalid extension/) { Dialog::FileFilter.new("A", [ext]) }
     end
   end
 end
 
-describe NativeWindow::DialogOptions do
+describe Dialog::Options do
   it "starts in an existing directory" do
-    NativeWindow::DialogOptions.new(nil, __DIR__, [] of FileFilter).start.should eq({__DIR__, nil})
+    Dialog::Options.new(nil, __DIR__, [] of Dialog::FileFilter).start.should eq({__DIR__, nil})
   end
 
   it "starts next to a file and suggests its name" do
     path = File.join(__DIR__, "new.txt")
-    NativeWindow::DialogOptions.new(nil, path, [] of FileFilter).start.should eq({__DIR__, "new.txt"})
+    Dialog::Options.new(nil, path, [] of Dialog::FileFilter).start.should eq({__DIR__, "new.txt"})
   end
 
   it "only suggests the name when the directory doesn't exist" do
-    options = NativeWindow::DialogOptions.new(nil, "/does/not/exist/a.txt", [] of FileFilter)
+    options = Dialog::Options.new(nil, "/does/not/exist/a.txt", [] of Dialog::FileFilter)
     options.start.should eq({nil, "a.txt"})
   end
 
   it "has no start without a default path" do
     {nil, ""}.each do |path|
-      NativeWindow::DialogOptions.new(nil, path, [] of FileFilter).start.should eq({nil, nil})
+      Dialog::Options.new(nil, path, [] of Dialog::FileFilter).start.should eq({nil, nil})
     end
   end
 end
 
 {% if flag?(:linux) %}
-  describe "NativeWindow.glob" do
+  describe "Dialog.glob" do
     it "matches extensions case insensitively" do
-      NativeWindow.glob("png").should eq("*.[pP][nN][gG]")
-      NativeWindow.glob("tar_gz2").should eq("*.[tT][aA][rR]_[gG][zZ]2")
+      Dialog.glob("png").should eq("*.[pP][nN][gG]")
+      Dialog.glob("tar_gz2").should eq("*.[tT][aA][rR]_[gG][zZ]2")
     end
   end
 {% end %}

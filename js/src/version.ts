@@ -1,5 +1,5 @@
 import { version } from '../package.json';
-import { log } from './shell.ts';
+import { log } from './log.ts';
 import './globals.ts';
 
 // the wire format (`__call`, `__message`) has to match the shard

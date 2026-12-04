@@ -13,8 +13,8 @@ module RadbasView
   #
   # ```
   # app.handle("import", Nil) do |_, call|
-  #   paths = call.window.open_dialog(title: "Import") # modal to the calling window
-  #   call.window.publish("imported", paths)           # to this window's page only
+  #   paths = Dialog.open(call.window, title: "Import") # modal to the calling window
+  #   call.window.publish("imported", paths)            # to this window's page only
   # end
   # ```
   class Window
@@ -29,7 +29,7 @@ module RadbasView
     # The window this one stays above, nil for a top-level window.
     getter owner : Window?
 
-    # the window chrome (maximize, minimize, dialogs, placement), UI thread only
+    # the window chrome (maximize, minimize, placement), UI thread only
     protected getter native : NativeWindow
     protected getter view : WebView
     protected getter api : Api
@@ -66,20 +66,12 @@ module RadbasView
       @api.publish(topic, payload)
     end
 
-    # Native file picker, modal to this window, see `NativeWindow#open_dialog`.
-    # UI thread (a sync handler).
-    def open_dialog(*, title : String? = nil, default_path : String? = nil,
-                    filters : Array(FileFilter) = [] of FileFilter,
-                    multiple : Bool = false, directory : Bool = false) : Array(String)?
-      @native.open_dialog(title: title, default_path: default_path, filters: filters, multiple: multiple,
-        directory: directory)
-    end
-
-    # Native save dialog, modal to this window, see `NativeWindow#save_dialog`.
-    # UI thread (a sync handler).
-    def save_dialog(*, title : String? = nil, default_path : String? = nil,
-                    filters : Array(FileFilter) = [] of FileFilter) : String?
-      @native.save_dialog(title: title, default_path: default_path, filters: filters)
+    # The native window: `GtkWindow*` (Linux), `NSWindow*` (macOS) or `HWND`
+    # (Windows), for a plugin's platform code, see `Plugin`. UI thread only (a
+    # sync handler), and only while the window is open: raises once it's closed.
+    def native_handle : Void*
+      raise "window '#{@label}' is closed" if closed?
+      @native.handle
     end
 
     # Brings the window to the front and gives it the keyboard focus. Safe

@@ -5,8 +5,6 @@ module RadbasView
     private NS_WINDOW_STYLE_MASK_FULL_SIZE_CONTENT_VIEW = 1_u64 << 15
     private NS_WINDOW_TITLE_HIDDEN                      = 1_u64
 
-    private NS_MODAL_RESPONSE_OK = 1_i64
-
     private NS_ALERT_STYLE_CRITICAL = 2_u64
 
     # the frame before `maximize`
@@ -189,68 +187,6 @@ module RadbasView
       entry = ObjC.send(Pointer(Void), ObjC.class("NSMenuItem"), "new")
       ObjC.send(Nil, entry, "setSubmenu:", menu)
       ObjC.send(Nil, bar, "addItem:", entry)
-    end
-
-    private def show_open_dialog(options : DialogOptions, multiple : Bool, directory : Bool) : Array(String)?
-      panel = ObjC.send(Pointer(Void), ObjC.class("NSOpenPanel"), "openPanel")
-      ObjC.send(Nil, panel, "setCanChooseFiles:", directory ? ObjC::NO : ObjC::YES)
-      ObjC.send(Nil, panel, "setCanChooseDirectories:", directory ? ObjC::YES : ObjC::NO)
-      ObjC.send(Nil, panel, "setAllowsMultipleSelection:", multiple ? ObjC::YES : ObjC::NO)
-      setup_panel(panel, options, save: false)
-      return unless run_panel(panel)
-
-      urls = ObjC.send(Pointer(Void), panel, "URLs")
-      (0_u64...ObjC.send(UInt64, urls, "count")).compact_map do |i|
-        url_path(ObjC.send(Pointer(Void), urls, "objectAtIndex:", i))
-      end
-    end
-
-    # NSSavePanel asks before overwriting on its own
-    private def show_save_dialog(options : DialogOptions) : String?
-      panel = ObjC.send(Pointer(Void), ObjC.class("NSSavePanel"), "savePanel")
-      setup_panel(panel, options, save: true)
-      return unless run_panel(panel)
-
-      url_path(ObjC.send(Pointer(Void), panel, "URL"))
-    end
-
-    private def setup_panel(panel : Void*, options : DialogOptions, save : Bool)
-      ObjC.send(Nil, panel, "setCanCreateDirectories:", ObjC::YES)
-      # the title bar of panels is hidden since macOS 11, the message shows above the files
-      options.title.try { |title| ObjC.send(Nil, panel, "setMessage:", ObjC.string(title)) }
-
-      directory, name = options.start
-      if directory
-        url = ObjC.send(Pointer(Void), ObjC.class("NSURL"), "fileURLWithPath:", ObjC.string(directory))
-        ObjC.send(Nil, panel, "setDirectoryURL:", url)
-      end
-      ObjC.send(Nil, panel, "setNameFieldStringValue:", ObjC.string(name)) if save && name
-
-      # no filter menu, allow the extensions of every filter
-      extensions = options.filters.flat_map(&.extensions).uniq!
-      return if extensions.empty?
-      ut_type = ObjC.class("UTType")
-      types = extensions.map { |ext| ObjC.send(Pointer(Void), ut_type, "typeWithFilenameExtension:", ObjC.string(ext)) }
-      ObjC.send(Nil, panel, "setAllowedContentTypes:", ObjC.array(types))
-    end
-
-    # app modal, `runModal` returns once the panel is closed
-    private def run_panel(panel : Void*) : Bool
-      ok = ObjC.send(Int64, panel, "runModal") == NS_MODAL_RESPONSE_OK
-      ObjC.send(Nil, @handle, "makeKeyAndOrderFront:", Pointer(Void).null)
-      ok
-    end
-
-    private def url_path(url : Void*) : String?
-      ObjC.to_s(ObjC.send(Pointer(Void), url, "path")) unless url.null?
-    end
-
-    def open_url(url : String)
-      ns_url = ObjC.send(Pointer(Void), ObjC.class("NSURL"), "URLWithString:", ObjC.string(url))
-      raise "invalid url '#{url}'" if ns_url.null?
-
-      workspace = ObjC.send(Pointer(Void), ObjC.class("NSWorkspace"), "sharedWorkspace")
-      raise "could not open '#{url}'" if ObjC.send(UInt8, workspace, "openURL:", ns_url) == 0
     end
   end
 end

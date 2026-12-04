@@ -2,37 +2,10 @@ require "log"
 require "./web_view"
 
 module RadbasView
-  # Files a dialog shows (`Window#open_dialog`, `Window#save_dialog`), e.g.
-  # `FileFilter.new("Images", ["png", "jpg"])`. Extensions may start with a
-  # dot, which is dropped, and otherwise only contain letters, digits, `_`,
-  # `+` and `-`: they end up in GTK and Win32 patterns. Raises
-  # `ArgumentError` otherwise.
-  struct FileFilter
-    EXTENSION = /\A[A-Za-z0-9_+\-]+\z/
-
-    getter name : String
-    getter extensions : Array(String)
-
-    def initialize(@name : String, extensions : Enumerable(String))
-      @extensions = extensions.map(&.lchop('.')).to_a
-      raise ArgumentError.new("filter '#{name}' needs extensions") if @extensions.empty?
-      @extensions.each do |ext|
-        raise ArgumentError.new("filter '#{name}': invalid extension '#{ext}'") unless ext.matches?(EXTENSION)
-      end
-    end
-  end
-
-  # Raised by `Window#open_dialog` / `Window#save_dialog` while one of them
-  # is open, in any window: calls keep arriving during the dialog's event
-  # loop, a second dialog would stack on top of the first (app modal on
-  # macOS and Linux).
-  class DialogOpen < Exception
-  end
-
   # :nodoc:
   #
   # The window chrome around the `WebView`: title bar, moving and resizing,
-  # placement, dialogs. Works on `WebView#window` (GtkWindow* / NSWindow* /
+  # placement. Works on `WebView#window` (GtkWindow* / NSWindow* /
   # HWND) only, everything inside it (the browser, its background and zoom,
   # close requests from the OS) belongs to `WebView`.
   #
@@ -47,9 +20,6 @@ module RadbasView
   #   drag              start moving the window (call while a mouse button is down)
   #   resize(edge)      start resizing from an edge (call while a mouse button is down)
   #   minimize, maximize, restore, maximized?
-  #   open_url(url)     open a URL with the default app, raises on failure
-  #   show_open_dialog(options, multiple, directory), show_save_dialog(options)
-  #                     the dialogs behind `open_dialog` / `save_dialog`
   #   icon=(png)        window icon on X11 (the exe resource, app bundle or
   #                     .desktop file provide it elsewhere)
   #   placement         size, position and maximized state as an opaque string, nil if unknown
@@ -72,18 +42,6 @@ module RadbasView
       NW
       SE
       SW
-    end
-
-    # :nodoc: what both dialogs share, see `open_dialog`
-    record DialogOptions, title : String?, default_path : String?, filters : Array(FileFilter) do
-      # {directory to start in, file name to suggest}
-      def start : {String?, String?}
-        path = Path[default_path.presence || return {nil, nil}].expand(home: true)
-        return {path.to_s, nil} if Dir.exists?(path)
-
-        parent = path.parent
-        {Dir.exists?(parent) ? parent.to_s : nil, path.basename.presence}
-      end
     end
 
     # :nodoc: a rectangle in the platform's screen coordinates (points on
@@ -121,10 +79,8 @@ module RadbasView
     Log = ::Log.for("window")
 
     getter? frameless = false
-    # NSWindow* / GtkWindow* / HWND
-    @handle : Void*
-    # one dialog at a time in the whole app, see `DialogOpen`
-    @@dialog_open = false
+    # NSWindow* / GtkWindow* / HWND, see `Window#native_handle`
+    getter handle : Void*
 
     def initialize(@view : WebView)
       @handle = @view.window
@@ -132,47 +88,6 @@ module RadbasView
 
     def toggle_maximize
       maximized? ? restore : maximize
-    end
-
-    # Native file picker, modal to the window, returns the chosen paths or
-    # nil when cancelled.
-    #
-    # - *default_path*: a directory to start in, or a file to start next to
-    # - *filters*: only show matching files (macOS has no filter menu, it
-    #   allows the extensions of all filters)
-    # - *multiple*: allow choosing several
-    # - *directory*: choose folders instead of files
-    #
-    # Runs a nested event loop on the UI thread: call it from a sync handler
-    # or a `WebView#dispatch` block, never from inside a web view callback.
-    # Raises `DialogOpen` while another dialog is open, in any window.
-    def open_dialog(*, title : String? = nil, default_path : String? = nil,
-                    filters : Array(FileFilter) = [] of FileFilter,
-                    multiple : Bool = false, directory : Bool = false) : Array(String)?
-      modal_dialog { show_open_dialog(DialogOptions.new(title, default_path, filters), multiple, directory) }
-    end
-
-    # Native save dialog, modal to the window, returns the chosen path or
-    # nil when cancelled. Asks before overwriting an existing file.
-    #
-    # - *default_path*: a directory to start in, or a file: start next to it
-    #   and suggest its name
-    # - *filters*: as in `open_dialog`
-    #
-    # Runs a nested event loop, see `open_dialog`.
-    def save_dialog(*, title : String? = nil, default_path : String? = nil,
-                    filters : Array(FileFilter) = [] of FileFilter) : String?
-      modal_dialog { show_save_dialog(DialogOptions.new(title, default_path, filters)) }
-    end
-
-    private def modal_dialog(&)
-      raise DialogOpen.new("a dialog is already open") if @@dialog_open
-      @@dialog_open = true
-      begin
-        yield
-      ensure
-        @@dialog_open = false
-      end
     end
 
     def restore_placement(path : Path) : Nil

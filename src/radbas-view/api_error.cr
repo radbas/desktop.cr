@@ -6,7 +6,7 @@ module RadbasView
     # it runs: keep it short. Anything touching a window must be sync,
     # `App#open_window` too. Runs from the UI queue (`EventLoop#dispatch`),
     # never inside the web view's message callback, so it may open modal UI
-    # such as `Window#open_dialog`.
+    # such as `Dialog.open`.
     Sync
     # On a worker thread, the UI stays responsive. Must not touch a window;
     # use `publish` (`App`, `Window`) for side effects, and `Window#focus`,

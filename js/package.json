@@ -14,6 +14,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./dev-bridge": "./src/dev-bridge.ts",
+    "./dialog": "./src/dialog.ts",
+    "./shell": "./src/shell.ts",
     "./vite": "./src/vite.ts"
   },
   "publishConfig": {
@@ -25,6 +27,14 @@
       "./dev-bridge": {
         "types": "./dist/dev-bridge.d.ts",
         "default": "./dist/dev-bridge.js"
+      },
+      "./dialog": {
+        "types": "./dist/dialog.d.ts",
+        "default": "./dist/dialog.js"
+      },
+      "./shell": {
+        "types": "./dist/shell.d.ts",
+        "default": "./dist/shell.js"
       },
       "./vite": {
         "types": "./dist/vite.d.ts",

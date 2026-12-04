@@ -14,7 +14,7 @@ This repo has three parts:
 
 | Path        | What                                                                                                   |
 | ----------- | ------------------------------------------------------------------------------------------------------ |
-| `/`         | the `radbas-view` shard: windows, JS bridge, built-in handlers, build script (`bin/radbas-view`)       |
+| `/`         | the `radbas-view` shard: windows, JS bridge, built-in handlers, plugins, build script (`bin/radbas-view`) |
 | `js/`       | the `@radbas/view` npm package: `call()`, windows, error forwarding, dev bridge, Vite plugin          |
 | `template/` | the starter app (Mithril page with its own title bar), copy it to start a new app                      |
 
@@ -76,7 +76,8 @@ JSON, `Nil` for none) and the result goes back with `to_json`. A payload that do
 `ApiError` before the block runs. `Bytes` is binary both ways: the block gets the bytes the page sent (an
 `ArrayBuffer` or typed array), and returning `Bytes` resolves the page's call to an `ArrayBuffer`. Neither is
 converted to base64 or JSON, see [Wire format](#wire-format). Each name has one handler: `handle` raises
-`ArgumentError` for a name that has one already, including those of the [built-in handlers](#built-in-handlers).
+`ArgumentError` for a name that has one already, including those of the [built-in handlers](#built-in-handlers) and
+[plugins](#plugins).
 
 ```crystal
 record Point, x : Float64, y : Float64 do
@@ -116,9 +117,10 @@ Raise `RadbasView::ApiError` for expected failures; its message reaches JS. Any 
 on with its message. One handler serves every window; one that needs the window takes it from the call:
 
 ```crystal
+# with the dialog plugin, see Plugins: require "radbas-view/plugins/dialog"
 app.handle("import", Nil) do |_, call|
-  csv = RadbasView::FileFilter.new("CSV", ["csv"])
-  paths = call.window.open_dialog(title: "Import", filters: [csv]) # modal to the window that called
+  csv = RadbasView::Dialog::FileFilter.new("CSV", ["csv"])
+  paths = RadbasView::Dialog.open(call.window, title: "Import", filters: [csv]) # modal to the window that called
   paths.try { |chosen| File.read_lines(chosen.first).size }
 end
 ```
@@ -173,9 +175,11 @@ app.windows.each(&.request_close)
 ## JS API
 
 ```ts
-import { call, dialog, installDefaults, log, onAnyTopic, onCloseRequest, onTopic, onWindowEvent, onWindowState, openUrl, publish, publishTo, quit, win, windows } from '@radbas/view';
+import { call, installDefaults, log, onAnyTopic, onCloseRequest, onTopic, onWindowEvent, onWindowState, publish, publishTo, quit, win, windows } from '@radbas/view';
+import { dialog } from '@radbas/view/dialog'; // the plugins, see Plugins
+import { openUrl } from '@radbas/view/shell';
 
-installDefaults(); // once at startup, see below
+installDefaults({ openUrl }); // once at startup, see below
 await win.minmax();
 const stop = onWindowState(s => console.log(s.maximized)); // also follows OS snapping / shortcuts
 onCloseRequest(() => askToSave().then(ok => ok && win.close())); // with confirm_close, see Quitting
@@ -198,13 +202,15 @@ const target = await dialog.save({ defaultPath: '~/Documents/report.pdf' }); // 
 log('info', 'hello'); // app.log
 ```
 
-`installDefaults()` calls `forwardErrors()`, `disableZoom()`, `disableDrop()` and `interceptLinks()`, and in release
-builds also `disableHotkeys()` and `disableContextMenu()`. Each is exported on its own too:
+`installDefaults({ openUrl? })` calls `forwardErrors()`, `disableZoom()`, `disableDrop()` and
+`interceptLinks(openUrl)`, and in release builds also `disableHotkeys()` and `disableContextMenu()`. Each is exported
+on its own too:
 
 - `forwardErrors()` writes uncaught errors, unhandled rejections and `console.error` to the app log. Stops after
   100 messages.
-- Following a link would replace the app with that page, which then still has `__call`. `interceptLinks()` opens
-  web and mail links in the system browser and drops every other navigation, and `disableDrop()` stops dropped
+- Following a link would replace the app with that page, which then still has `__call`. `interceptLinks(open?)`
+  drops every navigation by a link and hands web and mail links to `open`: `openUrl` of the
+  [shell plugin](#shell) opens them in the system browser, without it they go nowhere. `disableDrop()` stops dropped
   files and links from navigating.
 - `disableZoom()` blocks page zoom: Ctrl / Cmd with + - 0, Ctrl + wheel and pinch. The window also switches the web
   view's own zoom off (WebView2 zoom and pinch, WebKitGTK touchpad pinch), in every build.
@@ -326,10 +332,66 @@ An unknown label or an invalid option is an `ApiError`. The app publishes `windo
 Payload is `{ level, message }`, `level` one of `debug info warn error`. Writes to the app log (`log()`). Messages
 are cut to 8000 characters.
 
-### `dialog/open`, `dialog/save`
+## Plugins
 
-Native file dialogs (`dialog.open()`, `dialog.save()`), modal to the window that called; one at a time in the whole
-app (a second one is an `ApiError`). Payload (all optional):
+A plugin is a feature the app opts into: a Crystal API that works without a page, a handler that makes it callable
+from the page, and a typed wrapper in `@radbas/view/<name>`. The shard ships `dialog` and `shell`; nothing of a
+plugin is compiled in or callable from the page until the app requires and uses it:
+
+```crystal
+require "radbas-view"
+require "radbas-view/plugins/dialog"
+require "radbas-view/plugins/shell"
+
+app.use(RadbasView::Dialog::Handler.new) # dialog.open() / .save() from '@radbas/view/dialog'
+app.use(RadbasView::Shell::Handler.new)  # openUrl() from '@radbas/view/shell'
+```
+
+### Writing a plugin
+
+An app's own plugins work the same way, and the shipped ones use nothing an app can't. A plugin includes
+`RadbasView::Plugin` and registers its handlers with `app.handle` in `register(app)`; `app.use` calls it once. Name
+its handlers `<plugin>/<action>`: a name that is taken raises `ArgumentError`, so a plugin can't be used twice either.
+
+```crystal
+class Clipboard
+  include RadbasView::Plugin
+
+  def register(app : RadbasView::App) : Nil
+    app.handle("clipboard/read_text", Nil) { |_, call| Clipboard.read_text(call.window) }
+    app.handle("clipboard/write_text", String) { |text, call| Clipboard.write_text(call.window, text) }
+  end
+
+  # the Crystal API, usable without the page
+  def self.read_text(window : RadbasView::Window) : String?
+    # ... platform code, picked with {% if flag?(:windows) %} ... {% end %}
+  end
+
+  def self.write_text(window : RadbasView::Window, text : String) : Nil
+    # ...
+  end
+end
+
+app.use(Clipboard.new)
+```
+
+Platform code gets the native window from `window.native_handle`: a `GtkWindow*` (Linux), `NSWindow*` (macOS) or
+`HWND` (Windows). Use it on the UI thread (a sync handler) only; it raises once the window is closed. The page side
+is a wrapper around `call()`:
+
+```ts
+import { call } from '@radbas/view';
+
+export const clipboard = {
+  readText: () => call<string | null>('clipboard/read_text'),
+  writeText: (text: string) => call<null>('clipboard/write_text', text),
+};
+```
+
+### `dialog`
+
+`dialog/open` and `dialog/save`: native file dialogs (`dialog.open()`, `dialog.save()`), modal to the window that
+called; one at a time in the whole app (a second one is an `ApiError`). Payload (all optional):
 `{ title, defaultPath, filters: [{ name, extensions }], multiple, directory }`; `multiple` and `directory` (pick
 folders) only for `open`, `save` rejects them. `defaultPath` is a directory to start in, or a file: start in its
 directory, and `save` suggests its name. `~` is expanded. Extensions may start with a dot and otherwise only contain
@@ -337,8 +399,9 @@ letters, digits, `_`, `+` and `-`.
 
 `open` returns the absolute paths, `save` the path (it asks before overwriting), both null when cancelled. The page
 only gets the path: reading or writing the file is up to the app's own handlers, there is no built-in file access.
-In Crystal, the same dialogs are `Window#open_dialog` and `#save_dialog` (with the same options as keyword
-arguments), called from a sync handler, see [Handlers](#handlers).
+In Crystal, the same dialogs are `RadbasView::Dialog.open(window, ...)` and `.save(window, ...)` (with the same
+options as keyword arguments), called from a sync handler, see [Handlers](#handlers). They work without the handler
+being registered; a second dialog raises `Dialog::AlreadyOpen`.
 
 | Platform | Dialog                                                                                    |
 | -------- | ----------------------------------------------------------------------------------------- |
@@ -349,10 +412,11 @@ arguments), called from a sync handler, see [Handlers](#handlers).
 
 `<input type="file">` works too, but only gives the page the file contents, not the path.
 
-### `shell/open_url`
+### `shell`
 
-Payload is an `http(s)` or `mailto` URL, opened in the system browser / mail client (`openUrl()`). Other schemes are
-refused.
+`shell/open_url`: the payload is an `http(s)` or `mailto` URL, opened in the system browser / mail client
+(`openUrl()`). Other schemes are refused. In Crystal: `RadbasView::Shell.open_url(url, window?)`, which refuses them
+too (`Shell.allowed?`). Pass `openUrl` to `installDefaults` to open the links the page follows.
 
 ## Building an app
 

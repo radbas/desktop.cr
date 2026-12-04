@@ -1,4 +1,7 @@
 require "radbas-view"
+# plugins: native file dialogs (`dialog` in the page) and opening links in the browser
+require "radbas-view/plugins/dialog"
+require "radbas-view/plugins/shell"
 
 # window / web view background, keep in sync with the page background (view/src/theme.css)
 COLOR = {46_u8, 52_u8, 64_u8}
@@ -21,6 +24,8 @@ app = RadbasView::App.new(
   # (`onCloseRequest` in view/src/main.ts)
   confirm_close: true,
 )
+app.use(RadbasView::Dialog::Handler.new)
+app.use(RadbasView::Shell::Handler.new)
 
 # Handlers for `call(name, payload)` in the page (see view/src/lib/fs.ts). The
 # payload is parsed into the given type, the result goes back as JSON. Sync

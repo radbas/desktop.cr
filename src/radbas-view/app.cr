@@ -10,6 +10,7 @@ require "./close_prompt"
 require "./event_loop"
 require "./native_window"
 require "./page"
+require "./plugin"
 require "./ui_thread"
 require "./web_view"
 require "./window"
@@ -31,7 +32,8 @@ module RadbasView
   # page, more open with `open_window` (or `windows.open()` in the page).
   # Handlers are registered once for every window; `Call#window` is the one
   # that called. The built-in handlers (`window`, `window/*`, `app/quit`,
-  # `shell/open_url`, `log`, `dialog/open`, `dialog/save`) are registered.
+  # `log`) are registered; plugins (`Dialog`, `Shell`, an app's own) are
+  # added with `use`.
   #
   # ```
   # app = RadbasView::App.new(RadbasView.app_info, RadbasView.embed_page)
@@ -125,6 +127,19 @@ module RadbasView
     # ```
     def handle(name : String, type : T.class, mode : HandlerMode = :sync, &block : T, Call -> U) : self forall T, U
       @router.register(name, type, mode, &block)
+      self
+    end
+
+    # Adds a `Plugin`: calls its `Plugin#register`, which adds its handlers
+    # with `handle`. A name it registers that has a handler already raises
+    # `ArgumentError`, so a plugin can't be used twice.
+    #
+    # ```
+    # require "radbas-view/plugins/dialog"
+    # app.use(RadbasView::Dialog::Handler.new)
+    # ```
+    def use(plugin : Plugin) : self
+      plugin.register(self)
       self
     end
 
@@ -419,9 +434,7 @@ module RadbasView
     # sync: they run on the UI thread, required for anything touching a window
     private def register_builtins : Nil
       WindowHandler.new(self).register(@router)
-      ShellHandler.new.register(@router)
       LogHandler.new.register(@router)
-      DialogHandler.new.register(@router)
     end
 
     # *page*: see `page_location`; *started*: what the debug log's time counts from

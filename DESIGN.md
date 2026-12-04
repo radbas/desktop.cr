@@ -19,9 +19,10 @@ the starter app, which is also the test app (`template/`). The shard and the pac
 | -------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | platform | `platform/*.cr`                                 | C bindings (GTK, WebKitGTK, AppKit / ObjC, Win32, COM, WebView2) and the FFI helpers they need (`ObjC.send`, `Com.callback`), no app logic |
 | web view | `event_loop.cr`, `event_loop/*.cr`, `web_view.cr`, `web_view/*.cr` | `EventLoop`, one per process: the toolkit, the event loop, dispatch, what all windows share. `WebView`, one per window: creates the window and the browser, serves the page, takes calls, bridge script, close requests from the OS |
-| window   | `native_window.cr`, `native_window/*.cr`        | window chrome on `WebView#window`: frameless, drag / resize, placement, dialogs; never the browser |
+| window   | `native_window.cr`, `native_window/*.cr`        | window chrome on `WebView#window`: frameless, drag / resize, placement; never the browser |
 | bridge   | `api.cr`, `api_router.cr`, `call.cr`            | calls, replies, `publish` and typed handlers on one `WebView`; the router and worker threads all windows share |
-| app      | `app.cr`, `window.cr`, `close_prompt.cr`, `handler/*.cr`, `app_*.cr`, `page*.cr`, `ui_thread.cr` | puts it together: `Window` (a `WebView`, its `NativeWindow` and `Api`), `App` (the windows, `App#run`), the built-in handlers |
+| app      | `app.cr`, `window.cr`, `close_prompt.cr`, `handler/*.cr`, `app_*.cr`, `page*.cr`, `ui_thread.cr`, `plugin.cr` | puts it together: `Window` (a `WebView`, its `NativeWindow` and `Api`), `App` (the windows, `App#run`), the built-in handlers |
+| plugins  | `plugins/*.cr`, `plugins/*/*.cr`                | opt-in features on top of the app layer, only through its public API, see [Plugins](#plugins) |
 
 Ownership follows from who creates what. `EventLoop` initializes the toolkit and runs the loop, so it owns what is
 there once per process: dispatch, the app's quit and reopen events (macOS), the custom scheme (Linux), the WebView2
@@ -45,6 +46,23 @@ folders.
 One exception stays on purpose. On Linux, the rounded corners of a frameless window override WebKitWebView's class
 `draw` handler to clip it. That's window chrome that needs the web view's class, not the instance, so it lives in
 `NativeWindow`.
+
+## Plugins
+
+A plugin is an opt-in feature in three parts: a Crystal module with the feature itself (`Dialog.open`,
+`Shell.open_url`), usable without a page; a handler (`Dialog::Handler`, a `Plugin`) that only adapts it to the
+bridge (payload types, the mode, `ApiError`); and a wrapper in `@radbas/view/<name>`. Its files follow the platform
+split of the middle layers: `plugins/<name>.cr` holds the shared part and requires `<name>/handler.cr` and one of
+`<name>/gtk.cr`, `cocoa.cr`, `win32.cr` next to it. An app requires `radbas-view/plugins/<name>`.
+
+Nothing requires a plugin but the app, so its bindings (`platform/file_dialogs.cr` for the dialogs) and anything
+they link are only compiled in when it's used. The root `@radbas/view` doesn't import the plugins either:
+`installDefaults` takes `openUrl` as an option instead of importing the shell plugin.
+
+The shipped plugins use only the app layer's public API (`App#handle`, `App#use`, `Window#native_handle`), not the
+protected methods the `RadbasView` namespace could reach. An app's own plugin is written the same way, so they show
+what one can do. `dialog` and `shell` were built-in handlers before; they moved out so an app exposes to its page only
+what it asked for.
 
 ## The three web views
 
@@ -85,7 +103,7 @@ callback. WebView2 warns about that reentrancy, and every handler author would h
 affected. That costs one loop iteration per call (1,000 sequential calls took ~70 ms either way on macOS).
 
 A dialog runs a nested event loop, and calls and `publish` keep arriving during it. A second file dialog would
-stack on top of the first, so `NativeWindow` refuses it (`DialogOpen`, an `ApiError` in the page), in any window:
+stack on top of the first, so `Dialog` refuses it (`Dialog::AlreadyOpen`, an `ApiError` in the page), in any window:
 the dialogs are app modal on macOS and Linux, and on Windows a second window's dialog loop would run inside the
 first's, which can't return before it. macOS needs
 the run loop source in the common modes for this: main-queue blocks (`dispatch_async_f`, used at first) don't nest,

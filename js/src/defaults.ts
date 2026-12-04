@@ -1,4 +1,4 @@
-import { log, openUrl } from './shell.ts';
+import { log } from './log.ts';
 
 // with Ctrl / Cmd: find, find next, reload, print
 const MOD_KEYS = new Set(['f', 'g', 'r', 'p']);
@@ -74,10 +74,11 @@ const EXTERNAL = new Set(['http:', 'https:', 'mailto:']);
 
 /**
  * A followed link replaces the app, and the new page still gets `__call`.
- * Opens web and mail links in the system browser instead and drops all
- * other navigations, in-page `#anchors` excepted.
+ * Drops every navigation by a link, in-page `#anchors` excepted, and hands
+ * web and mail links to `open` if given: `openUrl` from
+ * `@radbas/view/shell` opens them in the system browser.
  */
-export const interceptLinks = () => {
+export const interceptLinks = (open?: (url: string) => Promise<unknown>) => {
   const handle = (e: MouseEvent) => {
     const link = e.target instanceof Element ? e.target.closest('a[href]') : null;
     if (!(link instanceof HTMLAnchorElement) || link.getAttribute('href')?.startsWith('#') || e.defaultPrevented) {
@@ -85,8 +86,8 @@ export const interceptLinks = () => {
     }
     e.preventDefault();
     const url = new URL(link.href);
-    if (EXTERNAL.has(url.protocol)) {
-      openUrl(url.href).catch(console.error);
+    if (open && EXTERNAL.has(url.protocol)) {
+      open(url.href).catch(console.error);
     }
   };
   window.addEventListener('click', handle);
@@ -152,13 +153,23 @@ export const forwardErrors = () => {
   };
 };
 
+export type DefaultsOptions = {
+  /** opens the web and mail links the page follows, see `interceptLinks` */
+  openUrl?: (url: string) => Promise<unknown>;
+};
+
 /**
  * What every app wants: page errors in the app log, no zoom, no navigating
  * away by links or drops, and no browser shortcuts or context menu. Debug
  * builds (`window.__debug`) keep the shortcuts and the context menu for the
- * dev tools.
+ * dev tools. Followed links go nowhere unless `openUrl` is given:
+ *
+ * ```ts
+ * import { openUrl } from '@radbas/view/shell';
+ * installDefaults({ openUrl });
+ * ```
  */
-export const installDefaults = () => {
+export const installDefaults = (options: DefaultsOptions = {}) => {
   forwardErrors();
   disableZoom();
   if (window.__debug !== true) {
@@ -166,5 +177,5 @@ export const installDefaults = () => {
     disableContextMenu();
   }
   disableDrop();
-  interceptLinks();
+  interceptLinks(options.openUrl);
 };
