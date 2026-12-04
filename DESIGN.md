@@ -1,6 +1,6 @@
 # Design
 
-How the shard is built and why. For using it, see the [README](README.md).
+How the shard is built and why. For using it, see the [guide](guide/README.md).
 
 radbas View talks to the platform's own web view directly: WebKitGTK on Linux, WKWebView on macOS, WebView2 on
 Windows. There is no C or C++ library in between. It started out on the `webview` shard (naqvis/webview over the C++
@@ -172,7 +172,7 @@ page's own origin.
 
 ## The bridge
 
-The wire format is in the README under [Wire format](README.md#wire-format). This section covers why it looks
+The wire format is in the reference under [Wire format](guide/reference/wire-format.md). This section covers why it looks
 that way.
 
 There is one channel instead of webview's binding per function. The page's `__call` (`WebView::BRIDGE`, installed

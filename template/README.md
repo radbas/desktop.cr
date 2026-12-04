@@ -42,4 +42,4 @@ bin/radbas-view build           # Windows: bin\radbas-view.bat build
 ```
 
 Gives `build/<id>` (+ `.desktop`, `.png`) on Linux, `build/<name>.app` on macOS and `build\<id>.exe` on Windows. See
-the radbas View README for the platform requirements.
+the radbas View guide ([Platforms](https://github.com/radbas/desktop.cr/blob/main/guide/reference/platforms.md)) for the platform requirements.
