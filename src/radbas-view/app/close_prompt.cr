@@ -1,6 +1,6 @@
 require "log"
-require "./api"
-require "./web_view"
+require "../bridge/api"
+require "../web_view"
 
 module RadbasView
   # :nodoc:

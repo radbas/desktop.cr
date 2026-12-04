@@ -1,7 +1,7 @@
 require "json"
-require "../api_router"
+require "../../bridge/api_router"
 require "../close_prompt"
-require "../native_window"
+require "../../native_window"
 require "../window"
 
 module RadbasView

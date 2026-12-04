@@ -1,6 +1,6 @@
 require "json"
 require "log"
-require "../api_router"
+require "../../bridge/api_router"
 
 module RadbasView
   # :nodoc:

@@ -13,15 +13,17 @@ it keep a credit line.
 The repo has three parts: the `radbas-view` shard (`src/`), the `@radbas/view` npm package for the page (`js/`) and
 the starter app, which is also the test app (`template/`). The shard and the package always share one version.
 
-`src/radbas-view/` is split into layers. Each layer only uses the ones above it:
+`src/radbas-view/` is split into layers. Each layer only uses the ones above it. A layer's files sit in its own
+folder; `app.cr`, `event_loop.cr`, `web_view.cr` and `native_window.cr` stay at the top as the entry of theirs, next
+to a folder of the same name with the rest:
 
 | Layer    | Files                                           | What                                                                                     |
 | -------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | platform | `platform/*.cr`                                 | C bindings (GTK, WebKitGTK, AppKit / ObjC, Win32, COM, WebView2) and the FFI helpers they need (`ObjC.send`, `Com.callback`), no app logic |
-| web view | `event_loop.cr`, `event_loop/*.cr`, `web_view.cr`, `web_view/*.cr` | `EventLoop`, one per process: the toolkit, the event loop, dispatch, what all windows share. `WebView`, one per window: creates the window and the browser, serves the page, takes calls, bridge script, close requests from the OS |
+| web view | `event_loop.cr`, `event_loop/*.cr`, `web_view.cr`, `web_view/*.cr` | `EventLoop`, one per process: the toolkit, the event loop, dispatch, the UI thread (`event_loop/ui_thread.cr`), what all windows share. `WebView`, one per window: creates the window and the browser, serves the page, takes calls, bridge script, close requests from the OS |
 | window   | `native_window.cr`, `native_window/*.cr`        | window chrome on `WebView#window`: frameless, drag / resize, placement; never the browser |
-| bridge   | `api.cr`, `api_router.cr`, `call.cr`            | calls, replies, `publish` and typed handlers on one `WebView`; the router and worker threads all windows share |
-| app      | `app.cr`, `window.cr`, `close_prompt.cr`, `handler/*.cr`, `app_*.cr`, `page*.cr`, `ui_thread.cr`, `plugin.cr` | puts it together: `Window` (a `WebView`, its `NativeWindow` and `Api`), `App` (the windows, `App#run`), the built-in handlers |
+| bridge   | `bridge/*.cr`                                   | `Api`, `ApiRouter`, `Call`, `ApiError`: calls, replies, `publish` and typed handlers on one `WebView`; the router and worker threads all windows share |
+| app      | `app.cr`, `app/*.cr`, `app/handler/*.cr`        | puts it together: `Window` (a `WebView`, its `NativeWindow` and `Api`), `App` (the windows, `App#run`), `ClosePrompt`, `Plugin`, the app's info, dirs, log and page, the built-in handlers |
 | plugins  | `plugins/*.cr`, `plugins/*/*.cr`                | opt-in features on top of the app layer, only through its public API, see [Plugins](#plugins) |
 
 Ownership follows from who creates what. `EventLoop` initializes the toolkit and runs the loop, so it owns what is
@@ -83,11 +85,11 @@ what it asked for.
 
 ## Threads
 
-All UI work happens on the main thread, the UI thread. AppKit only works there, so `ui_thread.cr` records the
+All UI work happens on the main thread, the UI thread. AppKit only works there, so `event_loop/ui_thread.cr` records the
 thread while it loads, before any of the app's code runs, and `App#run` raises anywhere else. The event loop
 runs on the main fiber with native frames on its stack (`EventLoop#run` → C → callback). If Crystal's monitor
 detached the scheduler during a blocking syscall, that fiber would resume on another thread and the toolkit would
-crash. So the `Fiber.syscall` override in `ui_thread.cr` lets the UI thread simply block. That costs nothing,
+crash. So the `Fiber.syscall` override in `event_loop/ui_thread.cr` lets the UI thread simply block. That costs nothing,
 since it doesn't run other fibers while inside the event loop anyway.
 
 Other threads reach the UI thread through `EventLoop#dispatch` (`WebView#dispatch` and `App#dispatch` call it). It
@@ -146,7 +148,7 @@ that, the window stayed empty, and a frameless one couldn't even be closed.
 
 ## The page
 
-`RadbasView.embed_page` runs `page_files.cr` at compile time. It reads every file of the built page and prints
+`RadbasView.embed_page` runs `app/page_files.cr` at compile time. It reads every file of the built page and prints
 them as string literals, which turn into `Bytes` (fast to compile, no decoding at startup, unlike `Bytes.literal`
 or base64). The web view serves them from the app's own origin. Before, webview's `set_html` gave the page a `null`
 origin: localStorage threw `SecurityError`, WebKit reported uncaught errors only as "Script error.", and WebView2

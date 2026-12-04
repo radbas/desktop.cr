@@ -1,7 +1,7 @@
 require "base64"
 require "json"
 require "./api_router"
-require "./web_view"
+require "../web_view"
 
 module RadbasView
   # :nodoc:

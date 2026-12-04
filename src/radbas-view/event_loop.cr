@@ -1,5 +1,5 @@
 require "log"
-require "./ui_thread"
+require "./event_loop/ui_thread"
 
 module RadbasView
   # :nodoc:

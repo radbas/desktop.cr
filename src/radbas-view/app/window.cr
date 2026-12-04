@@ -1,9 +1,9 @@
 require "log"
-require "./api"
+require "../bridge/api"
 require "./close_prompt"
-require "./native_window"
-require "./ui_thread"
-require "./web_view"
+require "../native_window"
+require "../event_loop/ui_thread"
+require "../web_view"
 
 module RadbasView
   # One window of the app, with its page: opened by `App#open_window` (the
