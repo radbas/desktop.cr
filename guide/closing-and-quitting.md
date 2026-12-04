@@ -44,6 +44,8 @@ This covers the close button, Alt+F4, Cmd+W and quitting. `win.close()` and `Win
 - A page that doesn't answer within 2 seconds (because it hangs, or never subscribed) is closed anyway, so a broken
   page can't keep its window open.
 - A page that keeps its window open stops a quit. The next window to open forgets the quit.
+- When quitting, windows that don't ask close only after every window that asks has closed, so a stopped quit leaves
+  them open too.
 
 ## When a page crashes
 

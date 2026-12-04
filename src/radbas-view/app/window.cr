@@ -35,6 +35,11 @@ module RadbasView
     protected getter api : Api
     protected property close_prompt : ClosePrompt?
 
+    # Whether closing asks the page first (`confirm_close`)
+    protected def confirms_close? : Bool
+      !@close_prompt.nil?
+    end
+
     @children = [] of Window
 
     def self.valid_label?(label : String) : Bool

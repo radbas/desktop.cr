@@ -329,19 +329,23 @@ module RadbasView
       EventLoop.instance?.try &.dispatch(&block)
     end
 
-    # Quits the app: every window is asked to close (`Window#request_close`,
-    # see `confirm_close`), and the app ends once the last one closed. A page
-    # that keeps its window open stops the quit; the next window to open
-    # forgets it. *force* closes them without asking. Safe to call from any
-    # thread, like Cmd+Q and Dock "Quit".
+    # Quits the app: every window with `confirm_close` is asked to close
+    # (`Window#request_close`), the others close once all of those did, and
+    # the app ends once the last one closed. A page that keeps its window
+    # open stops the quit, the windows that don't ask stay open too; the next
+    # window to open forgets it. *force* closes them without asking. Safe to
+    # call from any thread, like Cmd+Q and Dock "Quit".
     def quit(force : Bool = false) : Nil
       dispatch do
         @quitting = true
         open = windows
+        asking = force ? [] of Window : open.select(&.confirms_close?)
         if open.empty?
           @event_loop.try &.terminate
+        elsif asking.empty?
+          open.each(&.close_now)
         else
-          open.each { |window| force ? window.close_now : window.request_close }
+          asking.each(&.request_close)
         end
       end
     end
@@ -415,6 +419,12 @@ module RadbasView
         Log.error(exception: ex) { "on_window_close failed" }
       end
       publish_event("closed", window)
+      # quitting: the windows that don't ask close after the last one that does
+      if @quitting && !(rest = windows).empty? && rest.none?(&.confirms_close?)
+        # each `close_now` ends in `closed` again, the last one terminates
+        rest.each(&.close_now)
+        return
+      end
       return unless @windows.empty?
 
       if (all_closed = @all_closed) && !@quitting
