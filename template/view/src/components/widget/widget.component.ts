@@ -1,5 +1,5 @@
 import { win } from '@radbas/view';
-import { GripHorizontal } from 'lucide';
+import { GripVertical } from 'lucide';
 import { component, h, onRemove } from '../../lib/component';
 import { followStats } from '../../state/widget';
 import { Icon } from '../icon.component';
@@ -13,7 +13,7 @@ const count = (value: number, label: string) =>
 
 /**
  * The note stats widget's page: the window has no native buttons and can't be
- * resized (`fixedSize`), the handle moves it (`data-window-drag`, without
+ * resized (`fixedSize`), the grip on the left moves it (`data-window-drag`, without
  * `data-window-minmax`), Escape closes it.
  */
 export const Widget = component(() => {
@@ -34,13 +34,17 @@ export const Widget = component(() => {
       // `installDefaults` handles the attribute; its children aren't
       // hit-testable, so a press on them still drags
       h('div', { 'class': styles.handle, 'data-window-drag': '', 'title': 'Drag to move, Esc to close' }, [
-        h(Icon, { node: GripHorizontal, size: 14 }),
-        h('span', { class: styles.name }, s?.name ?? 'Note stats'),
-        s?.dirty && h('span', { class: styles.modified }, '●'),
+        h(Icon, { node: GripVertical, size: 20 }),
       ]),
-      s
-        ? h('div', { class: styles.counts }, [count(s.words, 'words'), count(s.lines, 'lines'), count(s.chars, 'chars')])
-        : h('div', { class: styles.empty }, 'Waiting for a note…'),
+      h('div', { class: styles.body }, [
+        h('div', { class: styles.caption }, [
+          h('span', { class: styles.name }, s?.name ?? 'Note stats'),
+          s?.dirty && h('span', { class: styles.modified }, '●'),
+        ]),
+        s
+          ? h('div', { class: styles.counts }, [count(s.words, 'words'), count(s.lines, 'lines'), count(s.chars, 'chars')])
+          : h('div', { class: styles.empty }, 'Waiting for a note…'),
+      ]),
     ]);
   };
 });

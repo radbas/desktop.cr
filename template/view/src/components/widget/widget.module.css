@@ -1,21 +1,18 @@
-/* fills the fixed-size window: the handle on top, the counts below */
+/* fills the fixed-size window: the handle on the left, the name and counts to its right */
 .widget {
   display: flex;
-  flex-direction: column;
   height: 100%;
   border: 1px solid var(--border);
   background-color: var(--bg);
   font-size: var(--text-sm);
 }
 
+/* just the grip icon, vertically centered */
 .handle {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 8px;
-  background-color: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
+  flex: none;
+  align-self: center;
+  padding: 8px 2px 8px 6px;
   color: var(--fg-muted);
 }
 
@@ -24,8 +21,24 @@
   pointer-events: none;
 }
 
-.name {
+.body {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  color: var(--fg-muted);
+}
+
+.name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -40,15 +53,14 @@
 .counts {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  flex: 1;
   align-items: center;
-  padding: 0 4px;
+  padding: 0 8px;
 }
 
 .count {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
 }
 
@@ -63,9 +75,6 @@
 }
 
 .empty {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
+  padding: 0 8px;
   color: var(--fg-muted);
 }
