@@ -26,11 +26,12 @@ A small sample app: open a folder of notes in the left sidebar, edit one here, a
 ## Windows
 
 - New window (Ctrl+Shift+N) opens another one, each with its own note
+- Widget (Ctrl+Shift+M) opens a small window with this note's counts: it stays on top of every window, has no buttons and moves by its handle, Esc closes it
 - closing a window with unsaved changes asks first, quitting asks in each
 
 ## Shortcuts
 
-- Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+Shift+N new window
+- Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+Shift+N new window, Ctrl+Shift+M widget
 - Ctrl+B folder sidebar, Ctrl+Alt+B outline sidebar
 - Cmd instead of Ctrl on macOS
 `;
@@ -99,7 +100,7 @@ export const setStatus = (kind: Status['kind'], message: string) => {
 };
 
 /** runs an action, failures (`ApiError` from Crystal) end up in the status bar */
-const run = async (action: () => Promise<void>) => {
+export const run = async (action: () => Promise<void>) => {
   try {
     await action();
   }

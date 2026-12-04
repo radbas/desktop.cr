@@ -1,7 +1,8 @@
-import { AppWindow, FilePlus, FileText, FolderOpen, Save, SaveAll, TextWrap } from 'lucide';
+import { AppWindow, FilePlus, FileText, FolderOpen, PictureInPicture2, Save, SaveAll, TextWrap } from 'lucide';
 import { component, h, onCreate, onRemove } from '../../lib/component';
 import { wrap } from '../../state/layout';
 import { cursor, dirty, name, newNote, newWindow, openFile, openFolder, pending, resolvePending, save, saveAs, text } from '../../state/notes';
+import { toggleWidget, widgetOpen } from '../../state/widget';
 import { Button } from '../button.component';
 import { Icon } from '../icon.component';
 import styles from './editor.module.css';
@@ -77,6 +78,7 @@ export const Editor = component(() => {
         tool(SaveAll, 'Save as', 'Save as (Ctrl+Shift+S)', saveAs),
         h('div', { class: styles.spacer }),
         tool(AppWindow, 'Window', 'New window (Ctrl+Shift+N)', newWindow),
+        tool(PictureInPicture2, 'Widget', 'Note stats widget (Ctrl+Shift+M)', toggleWidget, { pressed: widgetOpen.value }),
         tool(TextWrap, 'Wrap', 'Wrap long lines', () => (wrap.value = !wrap.value), { pressed: wrap.value }),
       ])),
       pending.value && h('div', { class: styles.banner }, [

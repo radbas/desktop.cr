@@ -1,6 +1,7 @@
 import { component, h, onRemove } from '../lib/component';
 import { clampWidth, left, right } from '../state/layout';
 import { newWindow, openFile, save, saveAs } from '../state/notes';
+import { shareStats, toggleWidget } from '../state/widget';
 import styles from './app.module.css';
 import { Editor } from './editor/editor.component';
 import { FolderPanel } from './panels/folder-panel.component';
@@ -17,6 +18,7 @@ const shortcut = (e: KeyboardEvent): (() => unknown) | null => {
   switch (e.code) {
     case 'KeyO': return openFile;
     case 'KeyN': return e.shiftKey ? newWindow : null;
+    case 'KeyM': return e.shiftKey ? toggleWidget : null;
     case 'KeyS': return e.shiftKey ? saveAs : save;
     case 'KeyB': return e.altKey ? right.toggle : left.toggle;
     default: return null;
@@ -38,6 +40,8 @@ export const App = component(() => {
   };
   window.addEventListener('keydown', handleKeydown);
   onRemove(() => window.removeEventListener('keydown', handleKeydown));
+  // the note's counts for the widget, see state/widget.ts
+  onRemove(shareStats());
 
   return () => {
     const leftOpen = left.open.value;

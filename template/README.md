@@ -6,7 +6,9 @@ It starts out as a small sample, "Notes": a text / Markdown editor with a title 
 sidebar and a status bar, to see how the layout behaves when the window is resized. It opens and saves files with the
 native file dialogs and reads, writes and lists them through the `fs/*` handlers in `src/main.cr`. New window
 (Ctrl+Shift+N) opens another window with a note of its own (`windows.open()` in `view/src/state/notes.ts`); each asks
-about unsaved changes before it closes. Replace it with your app.
+about unsaved changes before it closes. Widget (Ctrl+Shift+M) opens a small window with the note's counts that stays
+on top of every window, has no native buttons and moves by a handle the page draws (`fixedSize` and `onTop` in
+`view/src/state/widget.ts`). Replace it with your app.
 
 | File                        | What                                                                       |
 | --------------------------- | -------------------------------------------------------------------------- |
