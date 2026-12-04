@@ -2,7 +2,6 @@
 .widget {
   display: flex;
   height: 100%;
-  border: 1px solid var(--border);
   background-color: var(--bg);
   font-size: var(--text-sm);
 }
