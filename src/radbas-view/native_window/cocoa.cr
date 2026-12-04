@@ -116,8 +116,40 @@ module RadbasView
       ObjC.to_s(ObjC.send(Pointer(Void), @handle, "stringWithSavedFrame"))
     end
 
+    # `setFrameFromString:` keeps the frame's place on its screen, but on the
+    # screen the window is on, the main screen for a new one: a window closed
+    # on another display would open on this one. While that display is there,
+    # the frame is set as it was.
     def placement=(value : String)
-      ObjC.send(Nil, @handle, "setFrameFromString:", ObjC.string(value))
+      if frame = NativeWindow.saved_frame(value)
+        LibObjC.msg_send_set_frame(@handle, LibObjC.sel_registerName("setFrame:display:"), frame, ObjC::NO)
+      else
+        ObjC.send(Nil, @handle, "setFrameFromString:", ObjC.string(value))
+      end
+    end
+
+    # The frame in a `stringWithSavedFrame` string (the frame, then its
+    # screen's visible frame), if a screen still contains that visible
+    # frame's center and the frame overlaps the screen's visible frame.
+    protected def self.saved_frame(value : String) : LibObjC::NSRect?
+      numbers = value.split.compact_map(&.to_f?)
+      return unless numbers.size == 8
+      x, y, width, height, screen_x, screen_y, screen_width, screen_height = numbers
+      center_x, center_y = screen_x + screen_width / 2, screen_y + screen_height / 2
+      screens = ObjC.send(Pointer(Void), ObjC.class("NSScreen"), "screens")
+      (0_u64...ObjC.send(UInt64, screens, "count")).each do |i|
+        screen = ObjC.send(Pointer(Void), screens, "objectAtIndex:", i)
+        bounds = ObjC.rect(screen, "frame")
+        next unless bounds.origin.x <= center_x < bounds.origin.x + bounds.size.width &&
+                    bounds.origin.y <= center_y < bounds.origin.y + bounds.size.height
+        visible = ObjC.rect(screen, "visibleFrame")
+        overlaps = x < visible.origin.x + visible.size.width && visible.origin.x < x + width &&
+                   y < visible.origin.y + visible.size.height && visible.origin.y < y + height
+        return unless overlaps
+        return LibObjC::NSRect.new(origin: LibObjC::NSPoint.new(x: x, y: y),
+          size: LibObjC::NSSize.new(width: width, height: height))
+      end
+      nil
     end
 
     # Without a main menu Cmd+C / Cmd+V / Cmd+Q etc. do nothing: WKWebView gets
