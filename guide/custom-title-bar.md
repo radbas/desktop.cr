@@ -45,6 +45,10 @@ Without `installDefaults()`, call `enableWindowAttributes()`. To build your own,
 moves while pressed; the OS then moves the window until the button is released. On Linux the page gets the
 `pointerup` as soon as the drag starts, so two quick drags can end in a `dblclick`.
 
+A drag also starts with the first press on a window that isn't focused: on macOS the web view takes that click
+(`first_mouse:`, on by default), like on the other platforms. With `first_mouse: false` the first click on macOS only
+focuses the window, see [platforms](reference/platforms.md#first-click).
+
 ## Resizing from the top on Windows
 
 On Windows, only the top edge has no native resize. Put thin handles along it (not while maximized) with

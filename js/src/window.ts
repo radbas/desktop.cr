@@ -36,6 +36,12 @@ export type OpenWindowOptions = {
   fixedSize?: boolean;
   /** stays above other apps' windows (not on Wayland) */
   onTop?: boolean;
+  /**
+   * the first click on the window while it isn't focused also reaches the
+   * page, e.g. a `data-window-drag` handle drags at once (default `true`;
+   * macOS only, elsewhere it always does)
+   */
+  firstMouse?: boolean;
   /** window and web view background, keep it in sync with the page */
   color?: [r: number, g: number, b: number];
   /** stays above this window (`true`: the calling one) and closes with it */

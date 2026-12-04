@@ -21,6 +21,8 @@ module RadbasView
   #                     shortcuts); a frameless window also loses its native buttons.
   #                     Either order with `frameless!`, both before `placement=`
   #   on_top!           stay above other apps' windows
+  #   first_mouse=(b)   whether the first click on an inactive window also reaches the
+  #                     page (macOS; always so elsewhere), true by default
   #   drag              start moving the window (call while a mouse button is down)
   #   resize(edge)      start resizing from an edge (call while a mouse button is down),
   #                     nothing on a fixed-size window
@@ -87,6 +89,7 @@ module RadbasView
     getter? frameless = false
     getter? fixed_size = false
     getter? on_top = false
+    getter? first_mouse = true
     # NSWindow* / GtkWindow* / HWND, see `Window#native_handle`
     getter handle : Void*
 

@@ -44,14 +44,15 @@ calling file. It doesn't build the page, so build it first. The web view serves 
 | `frameless:`     | `false`             | hide the native title bar, the page draws its own, see [Custom title bar](../custom-title-bar.md) |
 | `fixed_size:`    | `false`             | the user can't resize or maximize the window, and `size:` is also its smallest; frameless, it has no native buttons, see [A widget window](../custom-title-bar.md#a-widget-window) |
 | `on_top:`        | `false`             | stays above other apps' windows (not on Wayland)                             |
+| `first_mouse:`   | `true`              | the first click on an unfocused window also reaches the page; `false`: it only focuses (macOS only, see [platforms](platforms.md#first-click)) |
 | `color:`         | `{255, 255, 255}`   | window and web view background (`UInt8` RGB), keep it in sync with the page   |
 | `icon:`          | `nil`               | PNG bytes, the window icon on X11 (the exe resource, bundle or `.desktop` file provide it elsewhere) |
 | `confirm_close:` | `false`             | closing asks the page first, see [Closing and quitting](../closing-and-quitting.md) |
 | `debug:`         | on unless `--release` | dev tools (F12, right click → Inspect) and debug logging                   |
 | `workers:`       | `4`                 | threads for async handlers                                                   |
 
-The window options (`size:`, `min_size:`, `frameless:`, `fixed_size:`, `on_top:`, `color:`, `icon:`,
-`confirm_close:`) are the main window's
+The window options (`size:`, `min_size:`, `frameless:`, `fixed_size:`, `on_top:`, `first_mouse:`, `color:`,
+`icon:`, `confirm_close:`) are the main window's
 and the defaults for the others.
 
 ### Methods
@@ -65,7 +66,7 @@ and the defaults for the others.
 | `on_window_close { \|label\| }`           | before `run` | every window that closed, however it closed                              |
 | `on_all_closed { }`                       | before `run` | the last window closed by itself: keep running instead of quitting      |
 | `run`                                     | main | opens the main window (label `main`) and blocks until the app quits      |
-| `open_window(label, path:, title:, size:, min_size:, frameless:, fixed_size:, on_top:, color:, owner:, confirm_close:)` | UI | opens a window, or brings the open one with that label to the front; returns the `Window` |
+| `open_window(label, path:, title:, size:, min_size:, frameless:, fixed_size:, on_top:, first_mouse:, color:, owner:, confirm_close:)` | UI | opens a window, or brings the open one with that label to the front; returns the `Window` |
 | `window(label)`                           | any | the open window with that label, or nil                                 |
 | `windows`                                 | any | the open windows, in the order they opened                               |
 | `focused_window`                          | any | the window that was focused last, nil if it's closed                     |

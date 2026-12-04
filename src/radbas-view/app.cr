@@ -81,6 +81,10 @@ module RadbasView
     #   on any platform (no traffic lights on macOS): a widget
     # - *on_top*: the window stays above other apps' windows (not on
     #   Wayland, which has no way to ask for it)
+    # - *first_mouse*: the first click on a window that isn't focused also
+    #   reaches the page, e.g. a `data-window-drag` handle drags at once.
+    #   `false` for the Mac convention, where it only focuses the window
+    #   (macOS only, the first click always reaches the page elsewhere)
     # - *color*: window and web view background. Keep it in sync with the page
     #   background: on a resize or maximize every web view briefly shows its
     #   last frame at the old size and fills the rest with this color. A
@@ -100,7 +104,7 @@ module RadbasView
     def initialize(@info : AppInfo, @page : Page, *,
                    @size : Size = {800, 600}, @min_size : Size = {640, 480},
                    @frameless : Bool = false, @fixed_size : Bool = false, @on_top : Bool = false,
-                   @color : RGB = {255_u8, 255_u8, 255_u8}, @icon : Bytes? = nil, @debug : Bool = DEBUG, workers : Int32 = 4,
+                   @first_mouse : Bool = true, @color : RGB = {255_u8, 255_u8, 255_u8}, @icon : Bytes? = nil, @debug : Bool = DEBUG, workers : Int32 = 4,
                    @confirm_close : Bool = false)
       @workers = Api::Workers.new(workers)
       register_builtins
@@ -234,8 +238,8 @@ module RadbasView
     # `dispatch` block. The window appears once its page has loaded.
     def open_window(label : String, *, path : String? = nil, title : String? = nil, size : Size? = nil,
                     min_size : Size? = nil, frameless : Bool? = nil, fixed_size : Bool? = nil,
-                    on_top : Bool? = nil, color : RGB? = nil, owner : Window? = nil,
-                    confirm_close : Bool? = nil) : Window
+                    on_top : Bool? = nil, first_mouse : Bool? = nil, color : RGB? = nil,
+                    owner : Window? = nil, confirm_close : Bool? = nil) : Window
       ui_thread!("open_window")
       event_loop = @event_loop || raise "#{self.class}#open_window needs the app to run (on_start, a handler)"
       raise ArgumentError.new("invalid window label '#{label}'") unless Window.valid_label?(label)
@@ -254,7 +258,8 @@ module RadbasView
       title ||= @info.name
       view = WebView.new(title, @debug, state_dir, owner.try(&.view))
       native = begin
-        configure(view, label, size, min_size, color, frameless: frameless, fixed_size: fixed_size, on_top: on_top)
+        configure(view, label, size, min_size, color, frameless: frameless, fixed_size: fixed_size, on_top: on_top,
+          first_mouse: first_mouse)
       rescue ex
         view.close
         raise ex
@@ -360,7 +365,7 @@ module RadbasView
     # Everything up to `show` configures the hidden window, so its first
     # frame is already right.
     private def configure(view : WebView, label : String, size : Size?, min_size : Size?, color : RGB?, *,
-                          frameless : Bool?, fixed_size : Bool?, on_top : Bool?) : NativeWindow
+                          frameless : Bool?, fixed_size : Bool?, on_top : Bool?, first_mouse : Bool?) : NativeWindow
       size ||= @size
       fixed_size = @fixed_size if fixed_size.nil?
       view.size = size
@@ -371,6 +376,7 @@ module RadbasView
       native.frameless! if frameless.nil? ? @frameless : frameless
       native.fixed_size! if fixed_size
       native.on_top! if on_top.nil? ? @on_top : on_top
+      native.first_mouse = first_mouse.nil? ? @first_mouse : first_mouse
       # after the frame changed, Windows measures it here. A fixed size is
       # also the smallest: the OS can't shrink the window either, and GTK
       # sizes a window that can't be resized to this.

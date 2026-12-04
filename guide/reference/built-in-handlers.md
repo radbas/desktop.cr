@@ -26,7 +26,7 @@ maximize and restore causes, including the ones the OS does.
 
 | Action           | Payload                                                     | Result                     |
 | ---------------- | ----------------------------------------------------------- | -------------------------- |
-| `window/open`    | `{ label, path?, title?, size?, minSize?, frameless?, fixedSize?, onTop?, color?, owner?, confirmClose? }`, `owner` a label or `true` (the caller) | `{ label }` |
+| `window/open`    | `{ label, path?, title?, size?, minSize?, frameless?, fixedSize?, onTop?, firstMouse?, color?, owner?, confirmClose? }`, `owner` a label or `true` (the caller) | `{ label }` |
 | `window/close`   | a label, or null for the caller. Another window is asked like with its close button; the caller closes | null |
 | `window/focus`   | a label, or null for the caller                             | null                       |
 | `window/list`    | none                                                        | `[{ label, title, focused, owner }]`, in the order they opened |

@@ -24,6 +24,11 @@ module RadbasView
     # click on the native title bar), see `NativeWindow#maximize`.
     property on_zoom : Proc(Nil)?
 
+    # The first click in a window that isn't key also reaches the page (a
+    # `data-window-drag` handle drags at once), see `NativeWindow#first_mouse=`.
+    # WKWebView's own `acceptsFirstMouse:` says no except over selected text.
+    property? first_mouse = true
+
     # the window stays above it, see `show`
     @owner : WebView?
     @window_delegate : Void* = Pointer(Void).null
@@ -66,7 +71,7 @@ module RadbasView
       # the content view, the inspector shrinks the web view inside it when it docks
       @container = ObjC.new("NSView")
       ObjC.send(Nil, @window, "setContentView:", @container)
-      @browser = LibObjC.msg_send_frame(ObjC.send(Pointer(Void), ObjC.class("WKWebView"), "alloc"),
+      @browser = LibObjC.msg_send_frame(ObjC.send(Pointer(Void), ObjC.class("RadbasWebView"), "alloc"),
         LibObjC.sel_registerName("initWithFrame:configuration:"), ObjC.rect(@container, "bounds"), @configuration)
       raise Error.new("can't create the web view") if @browser.null?
       ObjC.send(Nil, @browser, "setAutoresizingMask:", VIEW_WIDTH_HEIGHT_SIZABLE)
@@ -114,6 +119,22 @@ module RadbasView
         ObjC.add_method(cls, "windowShouldZoom:toFrame:", should_zoom, "c@:@{CGRect={CGPoint=dd}{CGSize=dd}}")
         ObjC.add_method(cls, "windowWillClose:", will_close, "v@:@")
         ObjC.add_method(cls, "windowDidBecomeKey:", became_key, "v@:@")
+      end
+
+      ObjC.define_class("RadbasWebView", "WKWebView") do |cls|
+        # asked on a mouse down in a window that isn't key, see `first_mouse?`
+        first_mouse = ->(this : Void*, _cmd : Void*, event : Void*) : UInt8 {
+          begin
+            if WebView.find(this).try(&.first_mouse?)
+              ObjC::YES
+            else
+              ObjC.send_super(UInt8, this, "WKWebView", "acceptsFirstMouse:", event)
+            end
+          rescue
+            ObjC::NO
+          end
+        }
+        ObjC.add_method(cls, "acceptsFirstMouse:", first_mouse, "c@:@")
       end
 
       ObjC.define_class("RadbasScriptHandler", "NSObject", {"WKScriptMessageHandler"}) do |cls|

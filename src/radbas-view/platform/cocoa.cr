@@ -47,6 +47,14 @@ module RadbasView
     # not variadic on arm64: only call it through `ObjC.send` with the exact
     # prototype of the target method
     fun objc_msgSend : Void
+    # the same for a superclass's method, see `ObjC.send_super`
+    fun objc_msgSendSuper : Void
+
+    # `struct objc_super`
+    struct ObjCSuper
+      receiver : Void*
+      super_class : Void*
+    end
 
     # `initWithContentRect:styleMask:backing:defer:`
     fun msg_send_window = radbas_objc_msgSend_window(receiver : Void*, selector : Void*, rect : NSRect,
@@ -107,6 +115,18 @@ module RadbasView
           (->LibObjC.objc_msgSend).pointer, Pointer(Void).null
         )
         fn.call(receiver, LibObjC.sel_registerName(selector), *args)
+      {% end %}
+    end
+
+    # `[super selector]` from a method of a class we defined: *superclass*'s
+    # implementation, called on *receiver*, see `send`
+    def self.send_super(ret : R.class, receiver : Void*, superclass : String, selector : String, *args : *T) : R forall R, T
+      sup = LibObjC::ObjCSuper.new(receiver: receiver, super_class: self.class(superclass))
+      {% begin %}
+        fn = Proc(LibObjC::ObjCSuper*, Void*, {% for t in T.type_vars %} {{ t }}, {% end %} R).new(
+          (->LibObjC.objc_msgSendSuper).pointer, Pointer(Void).null
+        )
+        fn.call(pointerof(sup), LibObjC.sel_registerName(selector), *args)
       {% end %}
     end
 

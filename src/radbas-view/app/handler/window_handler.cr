@@ -40,7 +40,7 @@ module RadbasView
 
     # `window/open`'s payload, see `App#open_window`: `{ label, path?, title?,
     # size?: [w, h], minSize?: [w, h], frameless?, fixedSize?, onTop?,
-    # color?: [r, g, b], owner?: label | true (the caller), confirmClose? }`
+    # firstMouse?, color?: [r, g, b], owner?: label | true (the caller), confirmClose? }`
     struct OpenOptions
       include JSON::Serializable
       include JSON::Serializable::Strict
@@ -56,6 +56,8 @@ module RadbasView
       getter fixed_size : Bool?
       @[JSON::Field(key: "onTop")]
       getter on_top : Bool?
+      @[JSON::Field(key: "firstMouse")]
+      getter first_mouse : Bool?
       getter color : {UInt8, UInt8, UInt8}?
       getter owner : (String | Bool)?
       @[JSON::Field(key: "confirmClose")]
@@ -120,7 +122,8 @@ module RadbasView
               end
       window = @app.open_window(options.label, path: options.path, title: options.title, size: options.size,
         min_size: options.min_size, frameless: options.frameless, fixed_size: options.fixed_size,
-        on_top: options.on_top, color: options.color, owner: owner, confirm_close: options.confirm_close)
+        on_top: options.on_top, first_mouse: options.first_mouse, color: options.color, owner: owner,
+        confirm_close: options.confirm_close)
       Opened.new(window.label)
     rescue ex : ArgumentError
       raise ApiError.new(ex.message)

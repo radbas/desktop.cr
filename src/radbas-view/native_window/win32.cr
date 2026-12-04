@@ -98,6 +98,12 @@ module RadbasView
       frame_changed
     end
 
+    # The first click in an inactive window always reaches the page here
+    # (WM_MOUSEACTIVATE's default is MA_ACTIVATE).
+    def first_mouse=(value : Bool)
+      @first_mouse = value
+    end
+
     # WS_EX_TOPMOST, set through the z-order
     def on_top!
       return if @on_top

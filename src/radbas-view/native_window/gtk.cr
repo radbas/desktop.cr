@@ -129,6 +129,11 @@ module RadbasView
       LibGtk.gtk_window_set_keep_above(@handle, 1)
     end
 
+    # The first click in an inactive window always reaches the page here.
+    def first_mouse=(value : Bool)
+      @first_mouse = value
+    end
+
     # Themes only round the top of the decoration (a header bar carries the
     # same radius), and the web view paints a rectangle over the corners.
     # Rounds all four corners of the decoration and the window background

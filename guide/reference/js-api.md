@@ -68,6 +68,7 @@ details.
 | `frameless`    | boolean                                                                 |
 | `fixedSize`    | boolean: can't be resized or maximized, nor made smaller than `size`; frameless, no native buttons |
 | `onTop`        | boolean: stays above other apps' windows (not on Wayland)               |
+| `firstMouse`   | boolean: the first click on the unfocused window also reaches the page (default; macOS only) |
 | `color`        | `[r, g, b]`                                                             |
 | `owner`        | a label, or `true` for the calling window: stays above it, closes with it |
 | `confirmClose` | boolean, see `onCloseRequest`                                           |

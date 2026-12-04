@@ -38,14 +38,15 @@ describe WindowHandler::OpenOptions do
   it "reads the page's options" do
     options = WindowHandler::OpenOptions.from_json(<<-JSON)
       {"label": "settings", "path": "index.html#/settings", "title": "Settings", "size": [400, 300],
-       "minSize": [200, 100], "frameless": false, "fixedSize": true, "onTop": true, "color": [1, 2, 3],
-       "owner": true, "confirmClose": true}
+       "minSize": [200, 100], "frameless": false, "fixedSize": true, "onTop": true, "firstMouse": false,
+       "color": [1, 2, 3], "owner": true, "confirmClose": true}
       JSON
     options.label.should eq("settings")
     options.size.should eq({400, 300})
     options.min_size.should eq({200, 100})
     options.fixed_size.should be_true
     options.on_top.should be_true
+    options.first_mouse.should be_false
     options.color.should eq({1_u8, 2_u8, 3_u8})
     options.owner.should be_true
     options.confirm_close.should be_true

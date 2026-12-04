@@ -95,6 +95,13 @@ new `size:` takes effect next time.
 | Linux    | `gtk_window_set_keep_above`: a hint X11 window managers follow. Wayland has no protocol for it, GNOME ignores it |
 | macOS    | `NSFloatingWindowLevel`, also above other apps while this one isn't active               |
 
+## First click
+
+On Windows and Linux the click that focuses an inactive window also reaches the page. On macOS WKWebView says no
+to it (`acceptsFirstMouse:`, except over selected text), so a `data-window-drag` handle or a button would need a
+second click. `first_mouse:` (default `true`) makes the web view say yes, like on the other platforms;
+`first_mouse: false` keeps the Mac convention, where the first click only focuses the window.
+
 ## Owner windows
 
 An `owner:` window keeps the owned one above it on every platform. On Windows the owned window is also minimized

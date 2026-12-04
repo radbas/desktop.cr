@@ -78,6 +78,14 @@ module RadbasView
       ObjC.send(Nil, @handle, "setLevel:", NS_FLOATING_WINDOW_LEVEL)
     end
 
+    # Whether the first click in a window that isn't key also reaches the
+    # page, see `WebView#first_mouse?`. AppKit's convention is that it only
+    # makes the window key.
+    def first_mouse=(value : Bool)
+      @first_mouse = value
+      @view.first_mouse = value
+    end
+
     # A frameless window keeps the traffic lights for its native resizing,
     # see `frameless!`. A fixed-size one has nothing left to show them for,
     # like on the other platforms.

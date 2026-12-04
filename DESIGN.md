@@ -325,6 +325,11 @@ three sides, and the first apps don't need it:
 - `applicationShouldTerminate:` always answers `NSTerminateCancel` and asks the windows to close instead
   (`EventLoop#on_quit_request`, `App#quit`), because otherwise AppKit calls `exit()` before the teardown. This also cancels a logout. Protocols are only added when the runtime
   has them: `objc_getProtocol` returns nil for `WKScriptMessageHandler`, and WebKit doesn't check.
+- The web view is `RadbasWebView`, a WKWebView subclass that only overrides `acceptsFirstMouse:`. WKWebView answers
+  NO there except over selected text, so the click that makes a window key never reached the page and a
+  `data-window-drag` handle needed a second press. With `first_mouse` (the default) it answers YES, like the
+  other platforms behave; otherwise it calls WKWebView's own method through `ObjC.send_super`
+  (`objc_msgSendSuper`). The flag is on `WebView`, `NativeWindow#first_mouse=` sets it after the view exists.
 - `ObjC.send` calls `objc_msgSend` through a proc, which gets no C ABI struct lowering. `NSSize` and `NSPoint` go as
   two `Float64`, which matches the C ABI on arm64 and x86_64. Calls that pass or return an `NSRect` use typed lib
   funs that are linker aliases of `objc_msgSend` (`-Wl,-alias,...` in `platform/cocoa.cr`), because Crystal allows
