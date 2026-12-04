@@ -5,6 +5,8 @@ require "../native_window"
 require "../window"
 
 module RadbasView
+  # :nodoc:
+  #
   # The windows: controls for a custom (web) title bar (`win` in
   # `@radbas/view`), opening, listing and closing windows (`windows`),
   # messages between pages (`emit`, `emitTo`) and quitting (`quit`). Sync,

@@ -1,6 +1,7 @@
 require "log"
 
 module RadbasView
+  # :nodoc:
   module AppLog
     MAX_SIZE = 1_000_000
 

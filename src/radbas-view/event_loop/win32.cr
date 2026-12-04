@@ -4,6 +4,8 @@ require "../platform/webview2"
 require "../web_view/win32_loader"
 
 module RadbasView
+  # :nodoc:
+  #
   # The `GetMessageW` loop, COM on the UI thread, the window classes, a
   # message-only window whose `WM_APP` runs `drain`, and the WebView2
   # environment all web views share.

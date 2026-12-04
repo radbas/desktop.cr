@@ -23,7 +23,7 @@ describe DialogHandler::Options do
     options.default_path.should eq("/tmp/a.txt")
     options.multiple.should be_true
     options.directory.should be_false
-    options.file_filters.should eq([NativeWindow::FileFilter.new("Images", ["png", "JPG"])])
+    options.file_filters.should eq([FileFilter.new("Images", ["png", "JPG"])])
   end
 
   it "treats null fields as missing" do
@@ -46,40 +46,40 @@ describe DialogHandler::Options do
   end
 end
 
-describe NativeWindow::FileFilter do
+describe FileFilter do
   it "drops a leading dot" do
-    NativeWindow::FileFilter.new("Images", [".png", "jpg"]).extensions.should eq(["png", "jpg"])
+    FileFilter.new("Images", [".png", "jpg"]).extensions.should eq(["png", "jpg"])
   end
 
   it "needs extensions" do
-    expect_raises(ArgumentError, "filter 'A' needs extensions") { NativeWindow::FileFilter.new("A", [] of String) }
+    expect_raises(ArgumentError, "filter 'A' needs extensions") { FileFilter.new("A", [] of String) }
   end
 
   it "rejects extensions that would break the native patterns" do
     {"*", "png;exe", "a/b", "", ".", "p ng", "[a]"}.each do |ext|
-      expect_raises(ArgumentError, /invalid extension/) { NativeWindow::FileFilter.new("A", [ext]) }
+      expect_raises(ArgumentError, /invalid extension/) { FileFilter.new("A", [ext]) }
     end
   end
 end
 
 describe NativeWindow::DialogOptions do
   it "starts in an existing directory" do
-    NativeWindow::DialogOptions.new(nil, __DIR__, [] of NativeWindow::FileFilter).start.should eq({__DIR__, nil})
+    NativeWindow::DialogOptions.new(nil, __DIR__, [] of FileFilter).start.should eq({__DIR__, nil})
   end
 
   it "starts next to a file and suggests its name" do
     path = File.join(__DIR__, "new.txt")
-    NativeWindow::DialogOptions.new(nil, path, [] of NativeWindow::FileFilter).start.should eq({__DIR__, "new.txt"})
+    NativeWindow::DialogOptions.new(nil, path, [] of FileFilter).start.should eq({__DIR__, "new.txt"})
   end
 
   it "only suggests the name when the directory doesn't exist" do
-    options = NativeWindow::DialogOptions.new(nil, "/does/not/exist/a.txt", [] of NativeWindow::FileFilter)
+    options = NativeWindow::DialogOptions.new(nil, "/does/not/exist/a.txt", [] of FileFilter)
     options.start.should eq({nil, "a.txt"})
   end
 
   it "has no start without a default path" do
     {nil, ""}.each do |path|
-      NativeWindow::DialogOptions.new(nil, path, [] of NativeWindow::FileFilter).start.should eq({nil, nil})
+      NativeWindow::DialogOptions.new(nil, path, [] of FileFilter).start.should eq({nil, nil})
     end
   end
 end

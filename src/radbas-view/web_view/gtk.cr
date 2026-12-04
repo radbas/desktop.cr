@@ -2,6 +2,8 @@ require "../platform/gtk"
 require "../platform/webkit_gtk"
 
 module RadbasView
+  # :nodoc:
+  #
   # GTK 3 window with a WebKitGTK web view (webkit2gtk-4.1).
   class WebView
     # GtkWindow*

@@ -17,6 +17,8 @@ module RadbasView
     end
   end
 
+  # :nodoc:
+  #
   # Calls COM interface methods by their vtable slot (IUnknown takes 0-2)
   module Com
     S_OK          = 0

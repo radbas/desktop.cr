@@ -92,7 +92,7 @@ module RadbasView
     # - *workers*: threads for async handlers
     def initialize(@info : AppInfo, @page : Page, *,
                    @size : Size = {800, 600}, @min_size : Size = {640, 480},
-                   @frameless : Bool = false, @color : NativeWindow::RGB = {255_u8, 255_u8, 255_u8},
+                   @frameless : Bool = false, @color : RGB = {255_u8, 255_u8, 255_u8},
                    @icon : Bytes? = nil, @debug : Bool = DEBUG, workers : Int32 = 4,
                    @confirm_close : Bool = false)
       @workers = Api::Workers.new(workers)
@@ -209,7 +209,7 @@ module RadbasView
     # UI thread, once the app runs: in `on_start`, a sync handler or a
     # `dispatch` block. The window appears once its page has loaded.
     def open_window(label : String, *, path : String? = nil, title : String? = nil, size : Size? = nil,
-                    min_size : Size? = nil, frameless : Bool? = nil, color : NativeWindow::RGB? = nil,
+                    min_size : Size? = nil, frameless : Bool? = nil, color : RGB? = nil,
                     owner : Window? = nil, confirm_close : Bool? = nil) : Window
       ui_thread!("open_window")
       event_loop = @event_loop || raise "#{self.class}#open_window needs the app to run (on_start, a handler)"
@@ -317,7 +317,7 @@ module RadbasView
     # Everything up to `show` configures the hidden window, so its first
     # frame is already right.
     private def configure(view : WebView, label : String, size : Size?, min_size : Size?, frameless : Bool?,
-                          color : NativeWindow::RGB?) : NativeWindow
+                          color : RGB?) : NativeWindow
       view.min_size = min_size || @min_size
       view.size = size || @size
       view.disable_zoom

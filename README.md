@@ -116,7 +116,7 @@ on with its message. One handler serves every window; one that needs the window 
 
 ```crystal
 app.handle("import", Nil) do |_, call|
-  csv = RadbasView::NativeWindow::FileFilter.new("CSV", ["csv"])
+  csv = RadbasView::FileFilter.new("CSV", ["csv"])
   paths = call.window.open_dialog(title: "Import", filters: [csv]) # modal to the window that called
   paths.try { |chosen| File.read_lines(chosen.first).size }
 end

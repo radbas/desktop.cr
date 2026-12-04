@@ -3,6 +3,8 @@ require "../api_router"
 require "../window"
 
 module RadbasView
+  # :nodoc:
+  #
   # Opens links in the system browser / mail client, `openUrl` and
   # `interceptLinks` in `@radbas/view`. Sync, windows only work on the UI
   # thread.

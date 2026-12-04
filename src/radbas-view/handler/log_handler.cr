@@ -3,6 +3,8 @@ require "log"
 require "../api_router"
 
 module RadbasView
+  # :nodoc:
+  #
   # Writes page errors and messages to the app log, `log` and
   # `forwardErrors` in `@radbas/view`. Messages from a window other than the
   # main one start with its label.

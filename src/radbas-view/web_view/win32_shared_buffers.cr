@@ -1,6 +1,8 @@
 require "json"
 
 module RadbasView
+  # :nodoc:
+  #
   # Calls through WebView2 shared buffers (see `WebView::BRIDGE`): the body
   # and the result in memory that the page sees as an `ArrayBuffer`. 10 MB
   # take ~4 ms to the page and ~10 ms from it, against ~110 / ~170 ms with

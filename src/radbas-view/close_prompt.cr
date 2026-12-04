@@ -3,6 +3,8 @@ require "./api"
 require "./web_view"
 
 module RadbasView
+  # :nodoc:
+  #
   # Asks a window's page before it closes, see `confirm_close` of `App.new`
   # and `App#open_window`: a close request (close button, Alt+F4, Cmd+W, and
   # for every window on quit: Cmd+Q, Dock "Quit", `App#quit`) publishes `TOPIC`

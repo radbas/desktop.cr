@@ -343,6 +343,8 @@ module RadbasView
     ) : Int32
   end
 
+  # :nodoc:
+  #
   # The windowsx.h / minwindef.h macros for packed message parameters
   module Win32
     # LOWORD

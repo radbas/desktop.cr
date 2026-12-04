@@ -5,6 +5,11 @@ require "uri"
 require "./event_loop"
 
 module RadbasView
+  # A color as `{red, green, blue}`, e.g. the window background (`App.new`'s *color*).
+  alias RGB = {UInt8, UInt8, UInt8}
+
+  # :nodoc:
+  #
   # One native window with the web view in it (WebKitGTK, WKWebView,
   # WebView2), created hidden: configure it (see `NativeWindow`), then `show`,
   # or `show_when_ready` after `load`. There can be any number of them; they
@@ -54,8 +59,6 @@ module RadbasView
   class WebView
     class Error < Exception
     end
-
-    alias RGB = {UInt8, UInt8, UInt8}
 
     Log = ::Log.for("webview")
 

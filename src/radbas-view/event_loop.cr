@@ -2,6 +2,8 @@ require "log"
 require "./ui_thread"
 
 module RadbasView
+  # :nodoc:
+  #
   # The UI thread's event loop, one per process: it initializes the toolkit,
   # runs until `terminate`, and runs `dispatch`ed blocks on the UI thread.
   # Every `WebView` (one per window) lives in it. Start it with `start` before

@@ -1,4 +1,6 @@
 module RadbasView
+  # :nodoc:
+  #
   # Requests to `ORIGIN` on WebView2 (`WebResourceRequested`): the page's
   # files and the calls made with `fetch`, see `WebView#answer`.
   class WebView

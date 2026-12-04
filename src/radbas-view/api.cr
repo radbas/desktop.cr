@@ -4,6 +4,8 @@ require "./api_router"
 require "./web_view"
 
 module RadbasView
+  # :nodoc:
+  #
   # JS bridge of one window: its page calls `__call(action, payload)` (see
   # `WebView::BRIDGE`), the handlers come from the `ApiRouter` all windows
   # share. Small calls are posted as `{id, action, payload}`

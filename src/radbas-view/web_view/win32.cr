@@ -8,6 +8,8 @@ require "./win32_shared_buffers"
 require "./win32_window"
 
 module RadbasView
+  # :nodoc:
+  #
   # Win32 window with a WebView2 controller in its client area, created in
   # the environment all windows share (`EventLoop#environment`). Platform API
   # calls follow webview/webview's win32_edge.hh (MIT License).

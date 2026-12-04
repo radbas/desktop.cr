@@ -90,6 +90,7 @@ module RadbasView
     fun CFRunLoopSourceInvalidate(source : Void*) : Void
   end
 
+  # :nodoc:
   module ObjC
     # BOOL is `bool` on arm64 and `signed char` on x86_64, UInt8 fits both
     YES = 1_u8

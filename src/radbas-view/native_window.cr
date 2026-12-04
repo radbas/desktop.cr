@@ -2,6 +2,35 @@ require "log"
 require "./web_view"
 
 module RadbasView
+  # Files a dialog shows (`Window#open_dialog`, `Window#save_dialog`), e.g.
+  # `FileFilter.new("Images", ["png", "jpg"])`. Extensions may start with a
+  # dot, which is dropped, and otherwise only contain letters, digits, `_`,
+  # `+` and `-`: they end up in GTK and Win32 patterns. Raises
+  # `ArgumentError` otherwise.
+  struct FileFilter
+    EXTENSION = /\A[A-Za-z0-9_+\-]+\z/
+
+    getter name : String
+    getter extensions : Array(String)
+
+    def initialize(@name : String, extensions : Enumerable(String))
+      @extensions = extensions.map(&.lchop('.')).to_a
+      raise ArgumentError.new("filter '#{name}' needs extensions") if @extensions.empty?
+      @extensions.each do |ext|
+        raise ArgumentError.new("filter '#{name}': invalid extension '#{ext}'") unless ext.matches?(EXTENSION)
+      end
+    end
+  end
+
+  # Raised by `Window#open_dialog` / `Window#save_dialog` while one of them
+  # is open, in any window: calls keep arriving during the dialog's event
+  # loop, a second dialog would stack on top of the first (app modal on
+  # macOS and Linux).
+  class DialogOpen < Exception
+  end
+
+  # :nodoc:
+  #
   # The window chrome around the `WebView`: title bar, moving and resizing,
   # placement, dialogs. Works on `WebView#window` (GtkWindow* / NSWindow* /
   # HWND) only, everything inside it (the browser, its background and zoom,
@@ -34,8 +63,6 @@ module RadbasView
   # All methods must be called on the UI thread (sync handlers and
   # `WebView#dispatch` blocks run there).
   class NativeWindow
-    alias RGB = WebView::RGB
-
     enum Edge
       N
       S
@@ -45,25 +72,6 @@ module RadbasView
       NW
       SE
       SW
-    end
-
-    # Files a dialog shows, e.g. `FileFilter.new("Images", ["png", "jpg"])`.
-    # Extensions may start with a dot, which is dropped, and otherwise only
-    # contain letters, digits, `_`, `+` and `-`: they end up in GTK and Win32
-    # patterns. Raises `ArgumentError` otherwise.
-    struct FileFilter
-      EXTENSION = /\A[A-Za-z0-9_+\-]+\z/
-
-      getter name : String
-      getter extensions : Array(String)
-
-      def initialize(@name : String, extensions : Enumerable(String))
-        @extensions = extensions.map(&.lchop('.')).to_a
-        raise ArgumentError.new("filter '#{name}' needs extensions") if @extensions.empty?
-        @extensions.each do |ext|
-          raise ArgumentError.new("filter '#{name}': invalid extension '#{ext}'") unless ext.matches?(EXTENSION)
-        end
-      end
     end
 
     # :nodoc: what both dialogs share, see `open_dialog`
@@ -111,12 +119,6 @@ module RadbasView
     PLATFORM = {% if flag?(:windows) %}"windows"{% elsif flag?(:darwin) %}"macos"{% else %}"linux"{% end %}
 
     Log = ::Log.for("window")
-
-    # Raised by `open_dialog` / `save_dialog` while one of them is open, in
-    # any window: calls keep arriving during the dialog's event loop, a second
-    # dialog would stack on top of the first (app modal on macOS and Linux).
-    class DialogOpen < Exception
-    end
 
     getter? frameless = false
     # NSWindow* / GtkWindow* / HWND

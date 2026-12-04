@@ -2,6 +2,8 @@ require "../platform/gtk"
 require "../platform/webkit_gtk"
 
 module RadbasView
+  # :nodoc:
+  #
   # GTK's main loop. Also registers the `radbas` scheme on WebKit's default
   # context, which every `WebView` shares: once per process.
   class EventLoop

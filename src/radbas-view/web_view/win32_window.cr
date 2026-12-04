@@ -1,4 +1,6 @@
 module RadbasView
+  # :nodoc:
+  #
   # The Win32 window of `WebView` (win32.cr), which hosts the controller:
   # its window proc, DPI and the page's size in CSS pixels.
   class WebView

@@ -69,7 +69,7 @@ module RadbasView
     # Native file picker, modal to this window, see `NativeWindow#open_dialog`.
     # UI thread (a sync handler).
     def open_dialog(*, title : String? = nil, default_path : String? = nil,
-                    filters : Array(NativeWindow::FileFilter) = [] of NativeWindow::FileFilter,
+                    filters : Array(FileFilter) = [] of FileFilter,
                     multiple : Bool = false, directory : Bool = false) : Array(String)?
       @native.open_dialog(title: title, default_path: default_path, filters: filters, multiple: multiple,
         directory: directory)
@@ -78,7 +78,7 @@ module RadbasView
     # Native save dialog, modal to this window, see `NativeWindow#save_dialog`.
     # UI thread (a sync handler).
     def save_dialog(*, title : String? = nil, default_path : String? = nil,
-                    filters : Array(NativeWindow::FileFilter) = [] of NativeWindow::FileFilter) : String?
+                    filters : Array(FileFilter) = [] of FileFilter) : String?
       @native.save_dialog(title: title, default_path: default_path, filters: filters)
     end
 

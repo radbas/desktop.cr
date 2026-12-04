@@ -1,6 +1,8 @@
 require "../platform/cocoa"
 
 module RadbasView
+  # :nodoc:
+  #
   # `[NSApp run]` with the app delegate and a run loop source for `wake`.
   class EventLoop
     private TERMINATE_CANCEL          =  0_u64

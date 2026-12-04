@@ -1,6 +1,8 @@
 require "./com"
 
 module RadbasView
+  # :nodoc:
+  #
   # The parts of WebView2.h that are used: vtable slots (IUnknown takes 0-2),
   # IIDs and enum values, from SDK 1.0.4314.35
   module WebView2

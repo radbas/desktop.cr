@@ -4,6 +4,8 @@ require "../native_window"
 require "../window"
 
 module RadbasView
+  # :nodoc:
+  #
   # Native file dialogs, `dialog` in `@radbas/view` and
   # `Window#open_dialog`, modal to the window that called. Sync, the dialog
   # runs a nested event loop on the UI thread.
@@ -33,9 +35,9 @@ module RadbasView
       end
 
       # `filters` for `NativeWindow`, raises `ApiError` for invalid ones
-      def file_filters : Array(NativeWindow::FileFilter)
+      def file_filters : Array(FileFilter)
         (filters || [] of Filter).map do |filter|
-          NativeWindow::FileFilter.new(filter.name, filter.extensions)
+          FileFilter.new(filter.name, filter.extensions)
         rescue ex : ArgumentError
           raise ApiError.new(ex.message)
         end
@@ -65,7 +67,7 @@ module RadbasView
 
     private def modal(&)
       yield
-    rescue ex : NativeWindow::DialogOpen
+    rescue ex : DialogOpen
       raise ApiError.new(ex.message)
     end
   end

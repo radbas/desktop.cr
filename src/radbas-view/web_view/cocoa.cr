@@ -2,6 +2,8 @@ require "uri"
 require "../platform/cocoa"
 
 module RadbasView
+  # :nodoc:
+  #
   # NSWindow with a WKWebView in a container view (the inspector docks next
   # to it). Platform API calls follow webview/webview's cocoa_webkit.hh (MIT
   # License).
