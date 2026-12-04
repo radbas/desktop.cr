@@ -117,7 +117,7 @@ module RadbasView
     end
 
     def min_size=(size : {Int32, Int32})
-      LibGtk.gtk_widget_set_size_request(@window, size[0], size[1])
+      LibGtk.gtk_widget_set_size_request(@browser, size[0], size[1])
     end
 
     def size=(size : {Int32, Int32})
