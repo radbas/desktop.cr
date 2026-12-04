@@ -75,7 +75,8 @@ the type (`type.from_json`: `String`, `Int32`, `Array(Float64)`, a `JSON::Serial
 JSON, `Nil` for none) and the result goes back with `to_json`. A payload that doesn't fit is answered with an
 `ApiError` before the block runs. `Bytes` is binary both ways: the block gets the bytes the page sent (an
 `ArrayBuffer` or typed array), and returning `Bytes` resolves the page's call to an `ArrayBuffer`. Neither is
-converted to base64 or JSON, see [Wire format](#wire-format).
+converted to base64 or JSON, see [Wire format](#wire-format). Each name has one handler: `handle` raises
+`ArgumentError` for a name that has one already, including those of the [built-in handlers](#built-in-handlers).
 
 ```crystal
 record Point, x : Float64, y : Float64 do

@@ -30,7 +30,8 @@ module RadbasView
     # the raw bytes, as they were sent), and the `Call` if it takes a second
     # parameter. What it returns goes back with `to_json` (`Bytes`: as they
     # are, an `ArrayBuffer` in the page). A payload that isn't a *type* is
-    # answered with an error before it runs.
+    # answered with an error before it runs. Raises `ArgumentError` if *name*
+    # has a handler already.
     def register(name : String, type : T.class, mode : HandlerMode = :sync, &block : T, Call -> U) : Nil forall T, U
       run = ->(body : Body, call : Call) : Body do
         argument =
@@ -48,6 +49,7 @@ module RadbasView
         result = block.call(argument, call).as(U?)
         result.is_a?(Bytes) ? result : result.to_json
       end
+      raise ArgumentError.new("a handler for '#{name}' is registered already") if @routes.has_key?(name)
       @routes[name] = Route.new(run, mode)
     end
 

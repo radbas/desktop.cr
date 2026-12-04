@@ -109,6 +109,9 @@ module RadbasView
     # that called (`Call#window`), messages to the page while it runs, and
     # whether the page aborted it. One handler serves every window.
     #
+    # Each name has one handler: registering a name again, or one of the
+    # built-in handlers' (see `App`), raises `ArgumentError`.
+    #
     # *mode* is where it runs, see `HandlerMode`: `:sync` (default, UI
     # thread) or `:async` (worker thread). Raise `ApiError` for expected
     # failures, its message reaches JS.

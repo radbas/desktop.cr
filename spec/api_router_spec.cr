@@ -15,6 +15,13 @@ describe ApiRouter do
   router.register("size", Bytes, &.size)
   router.register("bytes", Int32) { |size| Bytes.new(size, 7_u8) }
 
+  it "refuses a second handler for a name" do
+    expect_raises(ArgumentError, "a handler for 'echo' is registered already") do
+      router.register("echo", String) { |text| text }
+    end
+    router.call("echo", %("a")).body.should eq(%("a"))
+  end
+
   it "hands any JSON to a JSON::Any handler" do
     router.call("echo", %({"a":[1,"b"]})).body.should eq(%({"a":[1,"b"]}))
     router.call("inc", "1").body.should eq("2")
