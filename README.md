@@ -476,6 +476,7 @@ pnpm typecheck && pnpm lint # both packages
 pnpm test                   # js/: the Vite plugin and the bridge script (js/inject/bridge.js)
 crystal run spec/manual/bridge_smoke.cr   # needs a display: the bridge in a real window
 crystal run spec/manual/windows_smoke.cr  # needs a display: opening, closing and talking between windows
+crystal run spec/manual/leak_smoke.cr     # needs a display: what a window holds on to after its calls and close
 
 cd template
 shards install

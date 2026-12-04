@@ -378,6 +378,17 @@ module RadbasView
       @@views[native] = self
     end
 
+    # How many views are `track`ed, see `App#live_counts`.
+    protected def self.tracked : Int32
+      @@views.values.uniq!.size
+    end
+
+    # How many calls `take_call` handed on are still unanswered, see
+    # `App#live_counts`.
+    protected def pending_requests : Int32
+      @requests.size
+    end
+
     # Whether the window is gone, see `on_closed`.
     def closed? : Bool
       @closed

@@ -265,6 +265,24 @@ module RadbasView
       @windows_lock.synchronize { @windows.values }
     end
 
+    # :nodoc:
+    alias LiveCounts = NamedTuple(windows: Int32, views: Int32, calls: Int32, requests: Int32, stashed: Int32,
+      com_callbacks: Int32)
+
+    # :nodoc: what the open windows still hold on to, for leak checks
+    # (`spec/manual/leak_smoke.cr`). UI thread (a sync handler).
+    def live_counts : LiveCounts
+      open = windows
+      {
+        windows:       open.size,
+        views:         WebView.tracked,
+        calls:         open.sum(&.api.pending_calls),
+        requests:      open.sum(&.view.pending_requests),
+        stashed:       open.sum(&.api.stashed),
+        com_callbacks: {% if flag?(:windows) %} Com.live_callbacks {% else %} 0 {% end %},
+      }
+    end
+
     # The window that was focused last, nil if it's closed.
     def focused_window : Window?
       @focused.try { |label| window(label) }

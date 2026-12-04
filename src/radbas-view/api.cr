@@ -44,9 +44,8 @@ module RadbasView
       @next = 0_i64
       @lock = Mutex.new
 
-      # Keeps *body*, the number to `take` it with.
-      def put(body : Body) : Int64
-        now = Time.instant
+      # Keeps *body*, the number to `take` it with. *now* is for specs.
+      def put(body : Body, now : Time::Instant = Time.instant) : Int64
         @lock.synchronize do
           @entries.reject! { |_, entry| now - entry.since > KEEP }
           @next += 1
@@ -325,6 +324,16 @@ module RadbasView
 
     def closed? : Bool
       @outbox.closed?
+    end
+
+    # How many handlers haven't returned yet, see `App#live_counts`.
+    protected def pending_calls : Int32
+      @calls_lock.synchronize { @calls.size }
+    end
+
+    # How many results wait for the page in the stash, see `App#live_counts`.
+    protected def stashed : Int32
+      @stash.size
     end
 
     # A new page started, the calls of the page before are cancelled: their

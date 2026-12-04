@@ -206,4 +206,12 @@ describe Api::Stash do
     stash.take(first).should eq(Bytes[1])
     stash.size.should eq(0)
   end
+
+  it "drops a result the page never took after KEEP" do
+    stash = Api::Stash.new
+    first = stash.put(Bytes[1])
+    stash.put(Bytes[2], now: Time.instant + Api::Stash::KEEP + 1.second)
+    stash.take(first).should be_nil
+    stash.size.should eq(1)
+  end
 end

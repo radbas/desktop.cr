@@ -88,6 +88,11 @@ module RadbasView
       @@callback_vtbl = vtbl
     end
 
+    # :nodoc: how many callbacks COM still holds, see `App#live_counts`
+    def self.live_callbacks : Int32
+      @@callbacks.size
+    end
+
     IID_UNKNOWN = guid("00000000-0000-0000-C000-000000000046")
 
     # :nodoc: adds *delta* (1 or -1) to a callback's reference count, returns the new one
