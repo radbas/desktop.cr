@@ -23,7 +23,7 @@ to a folder of the same name with the rest:
 | platform | `platform/*.cr`                                 | C bindings (GTK, WebKitGTK, AppKit / ObjC, Win32, COM, WebView2) and the FFI helpers they need (`ObjC.send`, `Com.callback`), no app logic |
 | web view | `event_loop.cr`, `event_loop/*.cr`, `web_view.cr`, `web_view/*.cr` | `EventLoop`, one per process: the toolkit, the event loop, dispatch, the UI thread (`event_loop/ui_thread.cr`), what all windows share. `WebView`, one per window: creates the window and the browser, serves the page, takes calls, bridge script, close requests from the OS |
 | window   | `native_window.cr`, `native_window/*.cr`        | window chrome on `WebView#window`: frameless, drag / resize, placement; never the browser |
-| bridge   | `bridge/*.cr`                                   | `Api`, `ApiRouter`, `Call`, `ApiError`: calls, replies, `publish` and typed handlers on one `WebView`; the router and worker threads all windows share |
+| bridge   | `bridge/*.cr`                                   | `Api`, `ApiRouter`, `Call`, `ApiError`, `HandlerMode`: calls, replies, `publish` and typed handlers on one `WebView`; the router and worker threads all windows share |
 | app      | `app.cr`, `app/*.cr`, `app/handler/*.cr`        | puts it together: `Window` (a `WebView`, its `NativeWindow` and `Api`), `App` (the windows, `App#run`), `ClosePrompt`, `Plugin`, the app's info, dirs, log and page, the built-in handlers |
 | plugins  | `plugins/*.cr`, `plugins/*/*.cr`                | opt-in features on top of the app layer, only through its public API, see [Plugins](#plugins) |
 

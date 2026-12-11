@@ -1,6 +1,7 @@
 require "json"
 require "log"
 require "./api_error"
+require "./handler_mode"
 require "./call"
 
 module Radbas::Desktop
