@@ -42,7 +42,8 @@ without linking. It catches compile errors in the other platforms' code, but onl
 still has to run on each platform.
 
 CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs these on every push to `main`, on pull requests and
-weekly, with the latest Crystal and nightly, plus `crystal spec` on macOS and Windows.
+weekly, with the latest Crystal and nightly, plus `crystal spec` on macOS and Windows. Releases have their own
+workflow, see [Releasing](#releasing).
 
 ## Smoke tests
 
@@ -82,8 +83,16 @@ and why things are the way they are. Read it before changing `src/`, and add to 
 
 ## Releasing
 
-The shard and `@radbas/desktop` share one version:
+The shard and `@radbas/desktop` share one version (`crystal spec` checks that they match):
 
-1. Bump `shard.yml` and `js/package.json` together. `crystal spec` checks that they match.
-2. Tag the commit for shards.
-3. Run `pnpm publish` in `js/`, to npm or a private registry.
+1. `pnpm release` asks for the new version (or pass it: `pnpm release patch|minor|major`). It bumps `shard.yml`,
+   `js/package.json` and the version pins in [Getting started](getting-started.md), commits
+   `chore: release vX.Y.Z` and tags `vX.Y.Z`, without pushing ([bump.config.ts](../bump.config.ts)).
+2. Check the commit with `git show`, then `git push --follow-tags`.
+3. The tag runs [.github/workflows/release.yml](../.github/workflows/release.yml): it checks that the tag matches
+   both versions, publishes `@radbas/desktop` to npm and creates the GitHub Release, with notes generated from the
+   commit messages.
+
+npm publishes through trusted publishing, so no token is stored in the repository. Set it up once on npmjs.com,
+under the package's settings: GitHub Actions, repository `radbas/desktop.cr`, workflow `release.yml`. A version
+that is already on npm is skipped.

@@ -1,0 +1,29 @@
+name: Release
+
+# `pnpm release` tags vX.Y.Z, `git push --follow-tags` starts this
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # the GitHub Release
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # changelogithub reads the commits since the last tag
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check the tag matches the shard and @radbas/desktop
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test "$(node -p "require('./js/package.json').version")" = "$version"
+          grep -qx "version: $version" shard.yml
+      - run: npx changelogithub@15.0.5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
