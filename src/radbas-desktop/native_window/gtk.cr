@@ -49,21 +49,6 @@ module Radbas::Desktop
       !gdk_window.null? && LibGtk.gdk_window_get_state(gdk_window) & MANAGED_STATES != 0
     end
 
-    # Wayland matches the window to `<id>.desktop` for its icon and name.
-    def self.app_id=(id : String)
-      LibGtk.g_set_prgname(id)
-    end
-
-    def self.alert(title : String, message : String)
-      return if LibGtk.gtk_init_check(nil, nil) == 0
-
-      dialog = LibGtk.gtk_message_dialog_new(nil, LibGtk::DIALOG_MODAL, LibGtk::MESSAGE_ERROR, LibGtk::BUTTONS_OK, "%s", title)
-      LibGtk.gtk_message_dialog_format_secondary_text(dialog, "%s", message)
-      LibGtk.gtk_window_set_title(dialog, title)
-      LibGtk.gtk_dialog_run(dialog)
-      LibGtk.gtk_widget_destroy(dialog)
-    end
-
     # Around the web view's last frame while a resize renders, together with
     # `WebView#background=`. Defaults to the theme (white).
     def background=(rgb : RGB)
@@ -351,9 +336,6 @@ module Radbas::Desktop
 
     protected def self.rect(rect : LibGtk::GdkRectangle) : Rect
       Rect.new(rect.x.to_f, rect.y.to_f, rect.width.to_f, rect.height.to_f)
-    end
-
-    def self.install_menu(app_name : String)
     end
 
     private def current_geometry : {Int32, Int32, Int32, Int32}

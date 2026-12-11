@@ -38,9 +38,6 @@ module Radbas::Desktop
   #                     is there (`restored_frame`; Windows: SetWindowPlacement; Wayland
   #                     can't place windows). A fixed-size window keeps its size and
   #                     only gets its position back, never maximized
-  #   self.install_menu(app_name)  application menu, once (macOS only, a no-op elsewhere)
-  #   self.app_id=(id)  set before the window exists (Linux only, a no-op elsewhere)
-  #   self.alert(title, message)  modal error dialog, works without a window
   #
   # All methods must be called on the UI thread (sync handlers and
   # `WebView#dispatch` blocks run there).

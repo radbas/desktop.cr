@@ -23,13 +23,6 @@ module Radbas::Desktop
       subclass
     end
 
-    def self.app_id=(id : String)
-    end
-
-    def self.alert(title : String, message : String)
-      User32.MessageBoxW(nil, message.to_utf16, title.to_utf16, User32::MB_OK | User32::MB_ICONERROR)
-    end
-
     # Whether *rgb* is dark: its luma (ITU-R BT.601 weights, in thousandths)
     # is below 128 of 255.
     protected def self.dark?(rgb : RGB) : Bool
@@ -256,9 +249,6 @@ module Radbas::Desktop
     # physical pixels at *dpi* to CSS pixels, the inverse of `WebView.scale`
     protected def self.unscale(value : Int32, dpi : UInt32) : Int32
       ((value.to_i64 * User32::USER_DEFAULT_SCREEN_DPI + dpi // 2) // dpi).to_i32
-    end
-
-    def self.install_menu(app_name : String)
     end
 
     # Installed in `initialize`, the messages are handled per feature (the

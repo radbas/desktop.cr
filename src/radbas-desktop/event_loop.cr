@@ -15,6 +15,9 @@ module Radbas::Desktop
   #   terminate           ends `run`, safe from any thread
   #   destroy             after `run`: runs what's still queued, lets go of the toolkit
   #   wake                private, make the UI thread call `drain` soon, from any thread
+  #   self.app_id=(id)    protected, before `initialize` (Linux only, a no-op elsewhere)
+  #   install_menu(app_name)  application menu, once (macOS only, a no-op elsewhere)
+  #   self.alert(title, message)  modal error dialog, works without a window or a running loop
   # and call `drain` from the wake callback, `quit_requested` when the OS asks
   # the app to quit (macOS) and `reopen` when the user asks for a window
   # (macOS, Dock icon with no window open).
@@ -68,11 +71,15 @@ module Radbas::Desktop
     @destroyed = false
 
     # The process's event loop, created on the first call. UI thread only.
-    def self.start : EventLoop
+    # *app_id*: the app's id, set before the toolkit starts.
+    def self.start(app_id : String) : EventLoop
       unless Thread.current.same?(Radbas::Desktop.ui_thread)
         raise Error.new("the event loop has to start on the main thread")
       end
-      @@instance ||= new
+      @@instance ||= begin
+        self.app_id = app_id
+        new
+      end
     end
 
     # The event loop, nil before `start`.

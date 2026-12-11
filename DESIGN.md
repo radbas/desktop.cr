@@ -266,7 +266,7 @@ A few things were per process while there was one window, and broke with a secon
   every window. Each window now fills `WM_ERASEBKGND` with its own brush and frees it in `WM_NCDESTROY`.
 - The sizing cursor hook (Windows) was released by any window's `WM_NCDESTROY`, also while another window was in its
   move/size loop. Only that window releases it now.
-- The macOS menu bar was set per window. `NativeWindow.install_menu` runs once; Close and Minimize go to the key
+- The macOS menu bar was set per window. `EventLoop#install_menu` runs once; Close and Minimize go to the key
   window anyway.
 
 Owner windows map to what each platform has: transient windows on Linux, child windows on macOS (added in `show`:

@@ -177,5 +177,15 @@ module Radbas::Desktop
       User32.TranslateMessage(msg)
       User32.DispatchMessageW(msg)
     end
+
+    protected def self.app_id=(id : String)
+    end
+
+    def self.alert(title : String, message : String)
+      User32.MessageBoxW(nil, message.to_utf16, title.to_utf16, User32::MB_OK | User32::MB_ICONERROR)
+    end
+
+    def install_menu(app_name : String) : Nil
+    end
   end
 end

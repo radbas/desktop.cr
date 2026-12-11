@@ -355,10 +355,9 @@ module Radbas::Desktop
     end
 
     private def start : Nil
-      NativeWindow.app_id = @info.id
-      event_loop = @event_loop = EventLoop.start
+      event_loop = @event_loop = EventLoop.start(@info.id)
       begin
-        NativeWindow.install_menu(@info.name)
+        event_loop.install_menu(@info.name)
         event_loop.on_quit_request = -> { quit }
         event_loop.on_reopen = -> { open_window(MAIN) if @windows.empty?; nil }
         open_window(MAIN)
@@ -458,8 +457,8 @@ module Radbas::Desktop
       unless @alerting
         @alerting = true
         begin
-          NativeWindow.alert("#{@info.name} stopped", "The page stopped unexpectedly (#{detail}), " \
-                                                      "the window will close.\n\nLog: #{state_dir / "app.log"}")
+          EventLoop.alert("#{@info.name} stopped", "The page stopped unexpectedly (#{detail}), " \
+                                                   "the window will close.\n\nLog: #{state_dir / "app.log"}")
         ensure
           @alerting = false
         end
@@ -539,7 +538,7 @@ module Radbas::Desktop
       Log.fatal(exception: ex) { "failed" } rescue nil
       message = ex.message || ex.class.name
       message += "\n\nLog: #{log_file}" if log_file
-      NativeWindow.alert("#{@info.name} failed to start", message) rescue nil
+      EventLoop.alert("#{@info.name} failed to start", message) rescue nil
       exit 1
     end
   end

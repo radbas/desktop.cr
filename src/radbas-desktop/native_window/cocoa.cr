@@ -9,8 +9,6 @@ module Radbas::Desktop
     private NS_WINDOW_BUTTONS        = {0_u64, 1_u64, 2_u64}
     private NS_FLOATING_WINDOW_LEVEL = 3_i64
 
-    private NS_ALERT_STYLE_CRITICAL = 2_u64
-
     # the frame before `maximize`
     @restore_frame : LibObjC::NSRect? = nil
 
@@ -18,22 +16,6 @@ module Radbas::Desktop
       previous_def
       # AppKit's zoom goes through `maximize` / `restore` too
       @view.on_zoom = -> { toggle_maximize }
-    end
-
-    def self.app_id=(id : String)
-    end
-
-    def self.alert(title : String, message : String)
-      app = ObjC.app
-      # unbundled apps can't show windows otherwise
-      ObjC.send(UInt8, app, "setActivationPolicy:", ObjC::ACTIVATION_POLICY_REGULAR)
-      ObjC.send(Nil, app, "activateIgnoringOtherApps:", ObjC::YES)
-
-      alert = ObjC.send(Pointer(Void), ObjC.class("NSAlert"), "new")
-      ObjC.send(Nil, alert, "setAlertStyle:", NS_ALERT_STYLE_CRITICAL)
-      ObjC.send(Nil, alert, "setMessageText:", ObjC.string(title))
-      ObjC.send(Nil, alert, "setInformativeText:", ObjC.string(message))
-      ObjC.send(Int64, alert, "runModal")
     end
 
     # Shows through the web view, which doesn't draw its own background
@@ -213,48 +195,6 @@ module Radbas::Desktop
 
     protected def self.rect(rect : LibObjC::NSRect) : Rect
       Rect.new(rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-    end
-
-    # Without a main menu Cmd+C / Cmd+V / Cmd+Q etc. do nothing: WKWebView gets
-    # them through the Edit menu. Items with a nil target go to the first responder.
-    def self.install_menu(app_name : String)
-      bar = ObjC.send(Pointer(Void), ObjC.class("NSMenu"), "new")
-      submenu(bar, app_name, [
-        {"Hide #{app_name}", "hide:", "h"},
-        nil,
-        {"Quit #{app_name}", "terminate:", "q"},
-      ])
-      submenu(bar, "Edit", [
-        {"Undo", "undo:", "z"},
-        {"Redo", "redo:", "Z"},
-        nil,
-        {"Cut", "cut:", "x"},
-        {"Copy", "copy:", "c"},
-        {"Paste", "paste:", "v"},
-        {"Select All", "selectAll:", "a"},
-      ])
-      submenu(bar, "Window", [
-        {"Minimize", "performMiniaturize:", "m"},
-        {"Close", "performClose:", "w"},
-      ])
-      ObjC.send(Nil, ObjC.app, "setMainMenu:", bar)
-    end
-
-    # nil items are separators, an uppercase key implies Shift
-    private def self.submenu(bar : Void*, title : String, items : Array({String, String, String}?))
-      menu = ObjC.send(Pointer(Void), ObjC.send(Pointer(Void), ObjC.class("NSMenu"), "alloc"), "initWithTitle:", ObjC.string(title))
-      items.each do |item|
-        if item
-          label, action, key = item
-          ObjC.send(Pointer(Void), menu, "addItemWithTitle:action:keyEquivalent:",
-            ObjC.string(label), LibObjC.sel_registerName(action), ObjC.string(key))
-        else
-          ObjC.send(Nil, menu, "addItem:", ObjC.send(Pointer(Void), ObjC.class("NSMenuItem"), "separatorItem"))
-        end
-      end
-      entry = ObjC.send(Pointer(Void), ObjC.class("NSMenuItem"), "new")
-      ObjC.send(Nil, entry, "setSubmenu:", menu)
-      ObjC.send(Nil, bar, "addItem:", entry)
     end
   end
 end

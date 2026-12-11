@@ -69,5 +69,23 @@ module Radbas::Desktop
       }
       LibGtk.g_idle_add_full(LibGtk::G_PRIORITY_HIGH_IDLE, callback, self.as(Void*), nil)
     end
+
+    # Wayland matches the window to `<id>.desktop` for its icon and name.
+    protected def self.app_id=(id : String)
+      LibGtk.g_set_prgname(id)
+    end
+
+    def self.alert(title : String, message : String)
+      return if LibGtk.gtk_init_check(nil, nil) == 0
+
+      dialog = LibGtk.gtk_message_dialog_new(nil, LibGtk::DIALOG_MODAL, LibGtk::MESSAGE_ERROR, LibGtk::BUTTONS_OK, "%s", title)
+      LibGtk.gtk_message_dialog_format_secondary_text(dialog, "%s", message)
+      LibGtk.gtk_window_set_title(dialog, title)
+      LibGtk.gtk_dialog_run(dialog)
+      LibGtk.gtk_widget_destroy(dialog)
+    end
+
+    def install_menu(app_name : String) : Nil
+    end
   end
 end
