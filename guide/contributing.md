@@ -87,12 +87,10 @@ The shard and `@radbas/desktop` share one version (`crystal spec` checks that th
 
 1. `pnpm release` asks for the new version (or pass it: `pnpm release patch|minor|major`). It bumps `shard.yml`,
    `js/package.json` and the version pins in [Getting started](getting-started.md), commits
-   `chore: release vX.Y.Z` and tags `vX.Y.Z`, without pushing ([bump.config.ts](../bump.config.ts)).
+   `chore: release vX.Y.Z` and tags `vX.Y.Z` ([bump.config.ts](../bump.config.ts)), then publishes
+   `@radbas/desktop` to npm (it asks for your 2FA code).
 2. Check the commit with `git show`, then `git push --follow-tags`.
 3. The tag runs [.github/workflows/release.yml](../.github/workflows/release.yml): it checks that the tag matches
-   both versions, publishes `@radbas/desktop` to npm and creates the GitHub Release, with notes generated from the
-   commit messages.
+   both versions and creates the GitHub Release, with notes generated from the commit messages.
 
-npm publishes through trusted publishing, so no token is stored in the repository. Set it up once on npmjs.com,
-under the package's settings: GitHub Actions, repository `radbas/desktop.cr`, workflow `release.yml`. A version
-that is already on npm is skipped.
+If publishing fails, nothing is pushed yet: fix it and run `pnpm --filter @radbas/desktop publish` again.
