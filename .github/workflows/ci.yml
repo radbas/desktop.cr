@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # weekly, Monday 06:00 UTC: catches breakage from new Crystal releases and nightlies
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # format, ameba, specs and the cross-platform type check
+  crystal:
+    name: Crystal ${{ matrix.crystal }} (Linux)
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.crystal == 'nightly' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        crystal: [latest, nightly]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install GTK and WebKitGTK
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: ${{ matrix.crystal }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: shards install
+      - run: crystal tool format --check src spec template/src
+      - run: shards build ameba && bin/ameba
+      - run: crystal spec
+      # bin/cross-check compiles the template, which embeds view/dist
+      - run: shards install
+        working-directory: template
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter my-app-view build
+      - run: bin/cross-check
+
+  # specs linked against Cocoa / WebView2 on the real platforms
+  crystal-native:
+    name: Crystal latest (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: crystal-lang/install-crystal@v1
+      - run: shards install
+      - run: crystal spec
+
+  # @radbas/desktop and the template's page
+  js:
+    name: JS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
