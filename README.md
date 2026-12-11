@@ -1,5 +1,7 @@
 # radbas Desktop
 
+[![CI](https://github.com/radbas/desktop.cr/actions/workflows/ci.yml/badge.svg)](https://github.com/radbas/desktop.cr/actions/workflows/ci.yml)
+
 Desktop apps with a web page as UI and Crystal behind it, in the platform's own web view: WebKitGTK on Linux,
 WebView2 on Windows, WKWebView on macOS. No C or C++ library in between, the shard talks to them directly. Needs
 Crystal >= 1.22.

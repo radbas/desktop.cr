@@ -41,6 +41,9 @@ pnpm test                   # js/: the Vite plugin and the bridge script (js/inj
 without linking. It catches compile errors in the other platforms' code, but only in code that is called. The app
 still has to run on each platform.
 
+CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs these on every push to `main`, on pull requests and
+weekly, with the latest Crystal and nightly, plus `crystal spec` on macOS and Windows.
+
 ## Smoke tests
 
 These need a display:
