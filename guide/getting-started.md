@@ -26,8 +26,8 @@ An app only contains its own code:
 
 The template uses the repo it lives in. Switch both halves to the release:
 
-- `shard.yml`: replace `path: ..` with `github: radbas/desktop.cr` and `version: ~> 0.1.0`.
-- `view/package.json`: replace `"@radbas/desktop": "workspace:^"` with `"^0.1.0"`.
+- `shard.yml`: replace `path: ..` with `github: radbas/desktop.cr` and `version: ~> 0.2.0`.
+- `view/package.json`: replace `"@radbas/desktop": "workspace:^"` with `"^0.2.0"`.
 
 The shard and the npm package always share the same version, see [Updating](updating.md).
 
