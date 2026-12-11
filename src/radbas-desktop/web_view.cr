@@ -10,6 +10,12 @@ module Radbas::Desktop
 
   # :nodoc:
   #
+  # What a call sends and a handler returns, on the wire: JSON text, or raw
+  # bytes (an `ArrayBuffer` or typed array in the page).
+  alias Body = String | Bytes
+
+  # :nodoc:
+  #
   # One native window with the web view in it (WebKitGTK, WKWebView,
   # WebView2), created hidden: configure it (see `NativeWindow`), then `show`,
   # or `show_when_ready` after `load`. There can be any number of them; they

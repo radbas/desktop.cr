@@ -3,14 +3,9 @@ require "log"
 require "./api_error"
 require "./handler_mode"
 require "./call"
+require "../web_view"
 
 module Radbas::Desktop
-  # :nodoc:
-  #
-  # What a call sends and a handler returns, on the wire: JSON text, or raw
-  # bytes (an `ArrayBuffer` or typed array in the page).
-  alias Body = String | Bytes
-
   # :nodoc:
   #
   # Maps action names to handlers and turns every failure into
