@@ -1,5 +1,6 @@
 require "json"
-require "../../bridge/api_router"
+require "../../bridge/api_error"
+require "../plugin"
 require "../close_prompt"
 require "../../native_window"
 require "../window"
@@ -24,6 +25,8 @@ module Radbas::Desktop
   # `window/close_seen`: the page got `ClosePrompt::TOPIC`
   # `app/quit`
   class WindowHandler
+    include Plugin
+
     record State, frameless : Bool, maximized : Bool, platform : String do
       include JSON::Serializable
     end
@@ -84,15 +87,15 @@ module Radbas::Desktop
     def initialize(@app : App)
     end
 
-    def register(router : ApiRouter) : Nil
-      router.register("window", String) { |action, call| control(call.window, action) }
-      router.register("window/open", OpenOptions) { |options, call| open(options, call.window) }
-      router.register("window/close", String?) { |label, call| close(label, call.window) }
-      router.register("window/focus", String?) { |label, call| target(label, call.window).focus }
-      router.register("window/list", Nil) { list }
-      router.register("window/publish", Publish) { |message| publish(message) }
-      router.register(ClosePrompt::SEEN, Nil) { |_, call| call.window.close_prompt.try &.seen }
-      router.register("app/quit", Nil) { @app.quit }
+    def register(app : App) : Nil
+      app.handle("window", String) { |action, call| control(call.window, action) }
+      app.handle("window/open", OpenOptions) { |options, call| open(options, call.window) }
+      app.handle("window/close", String?) { |label, call| close(label, call.window) }
+      app.handle("window/focus", String?) { |label, call| target(label, call.window).focus }
+      app.handle("window/list", Nil) { list }
+      app.handle("window/publish", Publish) { |message| publish(message) }
+      app.handle(ClosePrompt::SEEN, Nil) { |_, call| call.window.close_prompt.try &.seen }
+      app.handle("app/quit", Nil) { @app.quit }
     end
 
     def control(window : Window, action : String) : State?

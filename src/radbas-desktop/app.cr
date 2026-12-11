@@ -468,8 +468,8 @@ module Radbas::Desktop
 
     # sync: they run on the UI thread, required for anything touching a window
     private def register_builtins : Nil
-      WindowHandler.new(self).register(@router)
-      LogHandler.new.register(@router)
+      use(WindowHandler.new(self))
+      use(LogHandler.new)
     end
 
     # *page*: see `page_location`; *started*: what the debug log's time counts from

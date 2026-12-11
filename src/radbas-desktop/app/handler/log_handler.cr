@@ -1,6 +1,6 @@
 require "json"
 require "log"
-require "../../bridge/api_router"
+require "../plugin"
 
 module Radbas::Desktop
   # :nodoc:
@@ -11,6 +11,8 @@ module Radbas::Desktop
   #
   # payload: `{ level?: "debug" | "info" | "warn" | "error", message: string }`
   class LogHandler
+    include Plugin
+
     Log = ::Log.for("view")
 
     # longer messages are cut, so the page can't fill the log in one call
@@ -27,8 +29,8 @@ module Radbas::Desktop
       end
     end
 
-    def register(router : ApiRouter) : Nil
-      router.register("log", Entry) { |entry, call| self.call(entry, call.window.label) }
+    def register(app : App) : Nil
+      app.handle("log", Entry) { |entry, call| self.call(entry, call.window.label) }
     end
 
     # *label*: of the window it's from
