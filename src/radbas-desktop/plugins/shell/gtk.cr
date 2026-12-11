@@ -1,4 +1,4 @@
-require "../../platform/gtk"
+require "../../platform/gtk_shell"
 
 module Radbas::Desktop
   module Shell

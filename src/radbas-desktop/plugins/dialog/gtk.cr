@@ -1,4 +1,4 @@
-require "../../platform/gtk"
+require "../../platform/gtk_file_dialogs"
 
 module Radbas::Desktop
   module Dialog

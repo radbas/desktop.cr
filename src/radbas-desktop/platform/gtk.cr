@@ -24,11 +24,6 @@ module Radbas::Desktop
       height : Int32
     end
 
-    struct GSList
-      data : Void*
-      next : GSList*
-    end
-
     WINDOW_TOPLEVEL = 0
     BUTTON_PRIMARY  = 1
 
@@ -71,16 +66,8 @@ module Radbas::Desktop
     STYLE_PROVIDER_PRIORITY_APPLICATION = 600
     STYLE_PROVIDER_PRIORITY_USER        = 800
 
-    RESPONSE_ACCEPT = -3
-
     G_PRIORITY_HIGH_IDLE = 100
     G_SOURCE_REMOVE      =   0
-
-    enum FileChooserAction
-      Open
-      Save
-      SelectFolder
-    end
 
     # GdkWindowEdge
     enum WindowEdge
@@ -96,7 +83,6 @@ module Radbas::Desktop
 
     fun gtk_init_check(argc : Int32*, argv : LibC::Char***) : Gboolean
     fun gtk_get_current_event_time : UInt32
-    fun gtk_show_uri_on_window(parent : Void*, uri : LibC::Char*, timestamp : UInt32, error : GError**) : Gboolean
 
     fun gtk_widget_show(widget : Void*)
     fun gtk_widget_hide(widget : Void*)
@@ -156,20 +142,6 @@ module Radbas::Desktop
     fun gtk_widget_path_iter_add_class(path : Void*, pos : Int32, name : LibC::Char*)
     fun gtk_widget_path_unref(path : Void*)
 
-    fun gtk_file_chooser_native_new(title : LibC::Char*, parent : Void*, action : FileChooserAction,
-                                    accept_label : LibC::Char*, cancel_label : LibC::Char*) : Void*
-    fun gtk_native_dialog_run(dialog : Void*) : Int32
-    fun gtk_file_chooser_set_select_multiple(chooser : Void*, value : Gboolean)
-    fun gtk_file_chooser_set_do_overwrite_confirmation(chooser : Void*, value : Gboolean)
-    fun gtk_file_chooser_set_current_folder(chooser : Void*, folder : LibC::Char*) : Gboolean
-    fun gtk_file_chooser_set_current_name(chooser : Void*, name : LibC::Char*)
-    fun gtk_file_chooser_add_filter(chooser : Void*, filter : Void*)
-    fun gtk_file_chooser_get_filename(chooser : Void*) : LibC::Char*
-    fun gtk_file_chooser_get_filenames(chooser : Void*) : GSList*
-    fun gtk_file_filter_new : Void*
-    fun gtk_file_filter_set_name(filter : Void*, name : LibC::Char*)
-    fun gtk_file_filter_add_pattern(filter : Void*, pattern : LibC::Char*)
-
     fun gdk_display_get_default : Void*
     fun gdk_display_get_default_seat(display : Void*) : Void*
     fun gdk_display_get_n_monitors(display : Void*) : Int32
@@ -192,7 +164,6 @@ module Radbas::Desktop
 
     fun g_free(mem : Void*)
     fun g_error_free(error : GError*)
-    fun g_slist_free(list : GSList*)
     fun g_set_prgname(name : LibC::Char*)
     fun g_object_unref(object : Void*)
     fun g_object_ref(object : Void*) : Void*

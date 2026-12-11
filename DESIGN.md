@@ -58,9 +58,10 @@ bridge (payload types, the mode, `ApiError`); and a wrapper in `@radbas/desktop/
 split of the middle layers: `plugins/<name>.cr` holds the shared part and requires `<name>/handler.cr` and one of
 `<name>/gtk.cr`, `cocoa.cr`, `win32.cr` next to it. An app requires `radbas-desktop/plugins/<name>`.
 
-Nothing requires a plugin but the app, so its bindings (`platform/file_dialogs.cr` for the dialogs) and anything
-they link are only compiled in when it's used. The root `@radbas/desktop` doesn't import the plugins either:
-`installDefaults` takes `openUrl` as an option instead of importing the shell plugin.
+Nothing requires a plugin but the app, so its bindings (`platform/file_dialogs.cr` and `platform/gtk_file_dialogs.cr`
+for the dialogs, `platform/gtk_shell.cr` for the shell) and anything they link are only compiled in when it's used. The
+root `@radbas/desktop` doesn't import the plugins either: `installDefaults` takes `openUrl` as an option instead of
+importing the shell plugin.
 
 The shipped plugins use only the app layer's public API (`App#handle`, `App#use`, `Window#native_handle`), not the
 protected methods the `Radbas::Desktop` namespace could reach. An app's own plugin is written the same way, so they show
