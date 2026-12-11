@@ -44,6 +44,26 @@ the framework means bumping the shard and the npm package, which always share th
 
 The details are in [Getting started](guide/getting-started.md).
 
+## Features
+
+- **Linux, macOS and Windows** in the platform's own web view, through direct bindings to GTK / WebKitGTK, AppKit and
+  Win32 / COM / WebView2. No C or C++ wrapper library to build or ship.
+- **Linux on Wayland and X11**: GTK client-side decorations, portal file dialogs (Flatpak, KDE), and a fix for the
+  blank page WebKitGTK shows on X11 with the NVIDIA driver.
+- **One binary**: the built page is embedded at compile time and served from the app's own origin, so localStorage
+  and error details work like on the web.
+- **Fast, typed bridge**: handlers with typed payloads, sync on the UI thread or async on worker threads, bytes
+  without base64, progress and cancelling. 10 MB of bytes reach Crystal in 2–11 ms (benchmarks in
+  [DESIGN.md](DESIGN.md)).
+- **Custom title bars**: frameless windows keep native resizing, shadows and rounded corners; fixed-size widget
+  windows and always-on-top windows too.
+- **Multiple windows** with owners, each reopening where it was, on the display it was on (Wayland: size only).
+  New windows open centered on their owner's display (Windows, macOS).
+- **Hot reload against the real Crystal side** through the Vite plugin, or the page alone in a browser with a dev
+  bridge.
+- **Only what you expose**: dialogs and shell are opt-in plugins, only the app's own page may call Crystal, and the
+  Vite plugin adds a Content-Security-Policy.
+
 ## Documentation
 
 - [Getting started](guide/getting-started.md)
