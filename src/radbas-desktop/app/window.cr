@@ -142,7 +142,7 @@ module Radbas::Desktop
     end
 
     private def on_ui_thread(&block : ->) : Nil
-      if Thread.current.same?(Radbas::Desktop.ui_thread)
+      if Radbas::Desktop.on_ui_thread?
         block.call
       else
         @view.dispatch(&block)

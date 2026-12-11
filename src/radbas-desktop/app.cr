@@ -204,7 +204,7 @@ module Radbas::Desktop
     # Call it on the main thread (not from a fiber in another execution
     # context): the windows live there, see `Radbas::Desktop.ui_thread`.
     def run : Nil
-      unless Thread.current.same?(Radbas::Desktop.ui_thread)
+      unless Radbas::Desktop.on_ui_thread?
         raise "#{self.class}#run must be called on the main thread"
       end
       log_file = AppLog.setup(state_dir, @debug)
@@ -522,7 +522,7 @@ module Radbas::Desktop
     end
 
     private def ui_thread!(name : String) : Nil
-      return if Thread.current.same?(Radbas::Desktop.ui_thread)
+      return if Radbas::Desktop.on_ui_thread?
       raise "#{self.class}##{name} must be called on the UI thread (a sync handler, on_start or dispatch)"
     end
 

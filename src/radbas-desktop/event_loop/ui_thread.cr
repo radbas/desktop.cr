@@ -1,6 +1,11 @@
 module Radbas::Desktop
   # :nodoc: the thread the program started on, see below. Specs swap it.
   class_property! ui_thread : Thread
+
+  # :nodoc: whether the caller runs on the UI thread
+  def self.on_ui_thread? : Bool
+    Thread.current.same?(ui_thread)
+  end
 end
 
 # Set while this file loads, before any of the app's code runs: on the main

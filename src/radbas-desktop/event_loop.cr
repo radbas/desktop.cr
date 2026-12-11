@@ -73,7 +73,7 @@ module Radbas::Desktop
     # The process's event loop, created on the first call. UI thread only.
     # *app_id*: the app's id, set before the toolkit starts.
     def self.start(app_id : String) : EventLoop
-      unless Thread.current.same?(Radbas::Desktop.ui_thread)
+      unless Radbas::Desktop.on_ui_thread?
         raise Error.new("the event loop has to start on the main thread")
       end
       @@instance ||= begin
