@@ -19,6 +19,7 @@
     "./vite": "./src/vite.ts"
   },
   "publishConfig": {
+    "access": "public",
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",

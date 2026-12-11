@@ -10,7 +10,7 @@ targets:
 
 dependencies:
   radbas-desktop:
-    # in your own app: github: radbas/desktop.cr (+ version: ~> 0.1.0)
+    # in your own app: github: radbas/desktop.cr, see guide/getting-started.md
     path: ..
 
 crystal: '>= 1.22.0'
