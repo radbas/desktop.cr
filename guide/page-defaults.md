@@ -8,8 +8,8 @@ shortcuts. This guide covers `installDefaults`, links, and the Content-Security-
 Call it once at startup:
 
 ```ts
-import { installDefaults } from '@radbas/view';
-import { openUrl } from '@radbas/view/shell';
+import { installDefaults } from '@radbas/desktop';
+import { openUrl } from '@radbas/desktop/shell';
 
 installDefaults({ openUrl });
 ```
@@ -38,11 +38,11 @@ Following a link would replace the app with that page, and that page would still
 `interceptLinks` drops every link navigation. Web and mail links go to the function you pass:
 
 - With the shell plugin's `openUrl`, they open in the system browser or mail client. Register the plugin in the app:
-  `app.use(RadbasView::Shell::Handler.new)`, see [Plugins](plugins.md).
+  `app.use(Radbas::Desktop::Shell::Handler.new)`, see [Plugins](plugins.md).
 - Without it, they go nowhere.
 
 ```ts
-import { openUrl } from '@radbas/view/shell';
+import { openUrl } from '@radbas/desktop/shell';
 
 await openUrl('https://example.com'); // also on its own, e.g. for a button
 ```
@@ -55,9 +55,9 @@ The Vite plugin adds a Content-Security-Policy to the built `index.html`:
 
 ```ts
 // view/vite.config.ts
-import { radbasView } from '@radbas/view/vite';
+import { radbasDesktop } from '@radbas/desktop/vite';
 
-export default defineConfig({ plugins: [radbasView()] });
+export default defineConfig({ plugins: [radbasDesktop()] });
 ```
 
 The build is otherwise Vite's own (code splitting, dynamic imports, assets as files, `public/`). The default policy
@@ -67,7 +67,7 @@ remote scripts, styles, images or requests, and no inline scripts.
 To loosen it, add or replace directives:
 
 ```ts
-radbasView({ csp: { 'img-src': "'self' data: blob: https:" } });
+radbasDesktop({ csp: { 'img-src': "'self' data: blob: https:" } });
 ```
 
 `connect-src` always keeps `'self'`, because large and binary calls use it. The dev server doesn't use the CSP.
@@ -80,4 +80,4 @@ errors arrive in the log with their details.
 ## See also
 
 - [JS API: page defaults](reference/js-api.md#page-defaults)
-- [JS API: `@radbas/view/vite`](reference/js-api.md#radbasviewvite)
+- [JS API: `@radbas/desktop/vite`](reference/js-api.md#radbasdesktopvite)

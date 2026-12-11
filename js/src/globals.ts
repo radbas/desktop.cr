@@ -16,8 +16,8 @@ declare global {
   // have the dev tools; undefined on the dev server
   var __debug: boolean | undefined;
 
-  // set by the Crystal side (`App#run`): version of the radbas-view shard
-  var __radbasView: string | undefined;
+  // set by the Crystal side (`App#run`): version of the radbas-desktop shard
+  var __radbasDesktop: string | undefined;
 
   // set by the Crystal side (`App#open_window`): the window's label, use
   // `win.label` instead; undefined on the dev server

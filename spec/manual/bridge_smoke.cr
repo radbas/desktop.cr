@@ -9,14 +9,14 @@
 #   crystal run spec/manual/bridge_smoke.cr -- --post
 #
 # `--post` serves the page over HTTP instead and loads it from there
-# (`RADBAS_VIEW_DEV_URL`, like the dev server): calls are all posted then,
+# (`RADBAS_DESKTOP_DEV_URL`, like the dev server): calls are all posted then,
 # bytes as base64.
 #
 # Not part of `crystal spec` (needs a display). Window placement and logs go
 # to the `radbas-smoke` state folder (see `AppDirs.state`).
 require "base64"
 require "http/server"
-require "../../src/radbas-view"
+require "../../src/radbas-desktop"
 
 APP_JS = <<-JS
   // a reload cancels the calls of the page before, posted and large ones
@@ -52,7 +52,7 @@ APP_JS = <<-JS
     ];
     out.missing = await failed(__call('nope', null));
     out.parallel = await Promise.all([__call('slow', 10), __call('echo', 11), __call('slow', 12)]);
-    out.globals = [window.__debug, typeof window.__radbasView];
+    out.globals = [window.__debug, typeof window.__radbasDesktop];
     const message = new Promise((resolve) => {
       window.__message = (topic, data) => resolve([topic, data]);
     });
@@ -223,7 +223,7 @@ EXPECTED = JSON.parse(<<-JSON)
 # 1x1 PNG
 DOT_PNG = Base64.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
 
-page = RadbasView::Page.new({
+page = Radbas::Desktop::Page.new({
   "index.html"       => INDEX_HTML.to_slice,
   "assets/style.css" => "body { --smoke: 1; background: #2e3440; }".to_slice,
   "assets/app.js"    => APP_JS.to_slice,
@@ -233,7 +233,7 @@ page = RadbasView::Page.new({
 
 if ARGV.includes?("--post")
   server = HTTP::Server.new do |context|
-    resource = RadbasView::WebView.resource(page.files, context.request.path)
+    resource = Radbas::Desktop::WebView.resource(page.files, context.request.path)
     context.response.status_code = resource.status
     context.response.content_type = resource.type
     context.response.write(resource.body)
@@ -241,10 +241,10 @@ if ARGV.includes?("--post")
   address = server.bind_tcp("127.0.0.1", 0)
   # `app.run` blocks the main thread, the server needs its own
   Fiber::ExecutionContext::Parallel.new("page server", 1).spawn { server.listen }
-  ENV[RadbasView::DEV_URL] = "http://#{address}/index.html"
+  ENV[Radbas::Desktop::DEV_URL] = "http://#{address}/index.html"
 end
-info = RadbasView::AppInfo.new("Bridge Smoke", "radbas-smoke", "de.radbas.smoke", RadbasView::VERSION)
-app = RadbasView::App.new(info, page, frameless: true, color: {46_u8, 52_u8, 64_u8}, debug: true)
+info = Radbas::Desktop::AppInfo.new("Bridge Smoke", "radbas-smoke", "de.radbas.smoke", Radbas::Desktop::VERSION)
+app = Radbas::Desktop::App.new(info, page, frameless: true, color: {46_u8, 52_u8, 64_u8}, debug: true)
 
 app.handle("echo", JSON::Any) { |payload| payload }
 app.handle("slow", Int64, mode: :async) do |number|
@@ -252,7 +252,7 @@ app.handle("slow", Int64, mode: :async) do |number|
   number * 2
 end
 app.handle("work", JSON::Any, mode: :async) { |payload| payload }
-app.handle("fail", JSON::Any) { raise RadbasView::ApiError.new("nope") }
+app.handle("fail", JSON::Any) { raise Radbas::Desktop::ApiError.new("nope") }
 app.handle("greet", String) { |name| "hi #{name}" }
 app.handle("bytes_echo", Bytes) { |bytes| bytes }
 app.handle("bytes_of", Int32, mode: :async) { |size| Bytes.new(size, &.to_u8) }

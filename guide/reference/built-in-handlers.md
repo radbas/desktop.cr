@@ -1,12 +1,12 @@
 # Built-in handlers
 
-The handlers every app has, and those of the shipped plugins. `@radbas/view` wraps all of them; call them directly
+The handlers every app has, and those of the shipped plugins. `@radbas/desktop` wraps all of them; call them directly
 with `call(action, payload)` only for something the wrappers don't cover. An app can't register a handler under any
 of these names: `handle` raises `ArgumentError`.
 
 ## `window`
 
-Controls the window that called (`win` in `@radbas/view`). The payload is one of:
+Controls the window that called (`win` in `@radbas/desktop`). The payload is one of:
 
 | Payload         | Description                                                    |
 | --------------- | -------------------------------------------------------------- |
@@ -53,7 +53,7 @@ Messages are cut to 8000 characters.
 
 ## `dialog/open`, `dialog/save`
 
-Dialog plugin (`RadbasView::Dialog::Handler`), wrapped by `dialog.open()` and `dialog.save()`. Native file dialogs,
+Dialog plugin (`Radbas::Desktop::Dialog::Handler`), wrapped by `dialog.open()` and `dialog.save()`. Native file dialogs,
 modal to the window that called. Only one can be open in the whole app; a second one is an `ApiError`.
 
 The payload is optional, and so is each field:
@@ -75,5 +75,5 @@ The payload is optional, and so is each field:
 
 ## `shell/open_url`
 
-Shell plugin (`RadbasView::Shell::Handler`), wrapped by `openUrl()`. The payload is an `http(s)` or `mailto` URL,
+Shell plugin (`Radbas::Desktop::Shell::Handler`), wrapped by `openUrl()`. The payload is an `http(s)` or `mailto` URL,
 opened in the system browser or mail client. Other schemes are refused.

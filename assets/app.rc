@@ -1,6 +1,6 @@
-// Icon and version info of the exe in Explorer. bin\radbas-view.bat copies
+// Icon and version info of the exe in Explorer. bin\radbas-desktop.bat copies
 // this and the app's src\assets\app.ico into build\ and generates
-// build\app_info.h from radbas-view.env and `shards version`.
+// build\app_info.h from radbas-desktop.env and `shards version`.
 #include "app_info.h"
 
 // 32512 is IDI_APPLICATION, which webview also loads from the exe as the

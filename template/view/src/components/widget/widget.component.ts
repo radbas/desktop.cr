@@ -1,4 +1,4 @@
-import { win } from '@radbas/view';
+import { win } from '@radbas/desktop';
 import { GripVertical } from 'lucide';
 import { component, h, onRemove } from '../../lib/component';
 import { followStats } from '../../state/widget';

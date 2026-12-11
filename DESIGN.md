@@ -2,7 +2,7 @@
 
 How the shard is built and why. For using it, see the [guide](guide/README.md).
 
-radbas View talks to the platform's own web view directly: WebKitGTK on Linux, WKWebView on macOS, WebView2 on
+radbas Desktop talks to the platform's own web view directly: WebKitGTK on Linux, WKWebView on macOS, WebView2 on
 Windows. There is no C or C++ library in between. It started out on the `webview` shard (naqvis/webview over the C++
 webview/webview 0.12), which was replaced by its own layer. [webview/webview](https://github.com/webview/webview)
 (commit `f244320`, `core/include/webview/detail/`) was the reference for the platform calls; files ported closely from
@@ -10,10 +10,11 @@ it keep a credit line.
 
 ## Layout
 
-The repo has three parts: the `radbas-view` shard (`src/`), the `@radbas/view` npm package for the page (`js/`) and
-the starter app, which is also the test app (`template/`). The shard and the package always share one version.
+The repo has three parts: the `radbas-desktop` shard (`src/`), the `@radbas/desktop` npm package for the page
+(`js/`) and the starter app, which is also the test app (`template/`). The shard and the package always share one
+version.
 
-`src/radbas-view/` is split into layers. Each layer only uses the ones above it. A layer's files sit in its own
+`src/radbas-desktop/` is split into layers. Each layer only uses the ones above it. A layer's files sit in its own
 folder; `app.cr`, `event_loop.cr`, `web_view.cr` and `native_window.cr` stay at the top as the entry of theirs, next
 to a folder of the same name with the rest:
 
@@ -53,16 +54,16 @@ One exception stays on purpose. On Linux, the rounded corners of a frameless win
 
 A plugin is an opt-in feature in three parts: a Crystal module with the feature itself (`Dialog.open`,
 `Shell.open_url`), usable without a page; a handler (`Dialog::Handler`, a `Plugin`) that only adapts it to the
-bridge (payload types, the mode, `ApiError`); and a wrapper in `@radbas/view/<name>`. Its files follow the platform
+bridge (payload types, the mode, `ApiError`); and a wrapper in `@radbas/desktop/<name>`. Its files follow the platform
 split of the middle layers: `plugins/<name>.cr` holds the shared part and requires `<name>/handler.cr` and one of
-`<name>/gtk.cr`, `cocoa.cr`, `win32.cr` next to it. An app requires `radbas-view/plugins/<name>`.
+`<name>/gtk.cr`, `cocoa.cr`, `win32.cr` next to it. An app requires `radbas-desktop/plugins/<name>`.
 
 Nothing requires a plugin but the app, so its bindings (`platform/file_dialogs.cr` for the dialogs) and anything
-they link are only compiled in when it's used. The root `@radbas/view` doesn't import the plugins either:
+they link are only compiled in when it's used. The root `@radbas/desktop` doesn't import the plugins either:
 `installDefaults` takes `openUrl` as an option instead of importing the shell plugin.
 
 The shipped plugins use only the app layer's public API (`App#handle`, `App#use`, `Window#native_handle`), not the
-protected methods the `RadbasView` namespace could reach. An app's own plugin is written the same way, so they show
+protected methods the `Radbas::Desktop` namespace could reach. An app's own plugin is written the same way, so they show
 what one can do. `dialog` and `shell` were built-in handlers before; they moved out so an app exposes to its page only
 what it asked for.
 
@@ -152,7 +153,7 @@ that, the window stayed empty, and a frameless one couldn't even be closed.
 
 ## The page
 
-`RadbasView.embed_page` runs `app/page_files.cr` at compile time. It reads every file of the built page and prints
+`Radbas::Desktop.embed_page` runs `app/page_files.cr` at compile time. It reads every file of the built page and prints
 them as string literals, which turn into `Bytes` (fast to compile, no decoding at startup, unlike `Bytes.literal`
 or base64). The web view serves them from the app's own origin. Before, webview's `set_html` gave the page a `null`
 origin: localStorage threw `SecurityError`, WebKit reported uncaught errors only as "Script error.", and WebView2
@@ -165,7 +166,7 @@ and `take_call` check the source against the origin `load` opened. The source is
 platform: WebKitGTK's view URI, the task's `mainDocumentURL` on macOS (custom scheme requests have no `Origin`
 header there) and WebView2's `Source`. Frames are blocked by the CSP.
 
-Debug builds (`DEBUG`, decided at compile time) load the page from `RADBAS_VIEW_DEV_URL` if it's set. The Vite dev
+Debug builds (`DEBUG`, decided at compile time) load the page from `RADBAS_DESKTOP_DEV_URL` if it's set. The Vite dev
 server then runs in the app's window with the real handlers and hot reload, and its origin is the one allowed to
 talk. Release builds ignore it, even with `debug: true`.
 
@@ -202,7 +203,7 @@ small call took 63 µs posted and 110 µs fetched; 6.5 MB of JSON took 84 / 45 m
 bytes took 87 / 2 ms up and 36 / 2 ms down (posted as base64). A posted call whose result is binary or large gets a
 number back. The result waits in `Api::Stash` until the page fetches it with `__result` (one more round trip), and
 is dropped after a minute if the page never does. On Windows, one `ExecuteScript` with 6.5 MB of JSON took 320 ms,
-which is why large JSON results go this way too. Pages from elsewhere (`RADBAS_VIEW_DEV_URL`) post
+which is why large JSON results go this way too. Pages from elsewhere (`RADBAS_DESKTOP_DEV_URL`) post
 everything, bytes as base64. On Windows a dev URL page still uses shared buffers. There are no `Blob`
 payloads: WKWebView drops `Blob` bodies of custom scheme requests, so the page passes `await blob.arrayBuffer()`.
 
@@ -284,7 +285,7 @@ three sides, and the first apps don't need it:
   working in a nested loop. Owner windows and the page deciding what to show cover the first apps.
 - Tray icons, notifications, a single instance (a second start focusing the first), file associations and
   "open with", deep links.
-- Installers and signing: a WebView2 Runtime bootstrapper, macOS notarization, AppImage / Flatpak. `bin/radbas-view
+- Installers and signing: a WebView2 Runtime bootstrapper, macOS notarization, AppImage / Flatpak. `bin/radbas-desktop
   build` stops at the binary (and the ad-hoc signed bundle on macOS).
 
 ## Linux

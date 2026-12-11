@@ -1,5 +1,5 @@
 import { effect, signal } from '@preact/signals-core';
-import { onTopic, onWindowEvent, publish, win, windows } from '@radbas/view';
+import { onTopic, onWindowEvent, publish, win, windows } from '@radbas/desktop';
 import { dirty, name, run, stats } from './notes';
 
 // The note stats widget: a small window above every other one, with no

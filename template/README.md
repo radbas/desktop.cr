@@ -1,6 +1,6 @@
 # My App
 
-A [radbas View](https://github.com/radbas/desktop.cr) app: a Crystal backend (`src/`) and a web page as UI (`view/`).
+A [radbas Desktop](https://github.com/radbas/desktop.cr) app: a Crystal backend (`src/`) and a web page as UI (`view/`).
 
 It starts out as a small sample, "Notes": a text / Markdown editor with a title bar, a folder sidebar, an outline
 sidebar and a status bar, to see how the layout behaves when the window is resized. It opens and saves files with the
@@ -12,16 +12,16 @@ on top of every window, has no native buttons and moves by a handle the page dra
 
 | File                        | What                                                                       |
 | --------------------------- | -------------------------------------------------------------------------- |
-| `radbas-view.env`           | name, id and bundle id (the version is in `shard.yml`)                     |
+| `radbas-desktop.env`        | name, id and bundle id (the version is in `shard.yml`)                     |
 | `src/main.cr`               | window options, your handlers for `call()` in the page (`fs/*` here)       |
 | `src/assets/app.png`, `.ico` | icons (Linux and macOS, Windows exe)                                      |
-| `view/`                     | the page: Vite, TypeScript, Mithril, `@radbas/view`                        |
+| `view/`                     | the page: Vite, TypeScript, Mithril, `@radbas/desktop`                     |
 | `view/src/state/`           | the sample's state: the open note and folder, sidebar sizes                |
 
 ## Setup
 
 ```sh
-shards install                  # also puts bin/radbas-view in place
+shards install                  # also puts bin/radbas-desktop in place
 (cd view && pnpm install)
 ```
 
@@ -29,19 +29,19 @@ shards install                  # also puts bin/radbas-view in place
 
 ```sh
 (cd view && pnpm dev)           # the page in a browser, with a fake Crystal side
-RADBAS_VIEW_DEV_URL=http://localhost:5173 crystal run src/main.cr   # the app on the dev server: real handlers, hot reload
+RADBAS_DESKTOP_DEV_URL=http://localhost:5173 crystal run src/main.cr   # the app on the dev server: real handlers, hot reload
 (cd view && pnpm build) && crystal run src/main.cr   # the app with the embedded page, debug build with dev tools (F12)
 ```
 
 The page is embedded at compile time, so build it at least once before `crystal run`, and again to see changes
-without the dev server. On Windows (PowerShell): `$env:RADBAS_VIEW_DEV_URL = 'http://localhost:5173'`. Release
-builds ignore `RADBAS_VIEW_DEV_URL`.
+without the dev server. On Windows (PowerShell): `$env:RADBAS_DESKTOP_DEV_URL = 'http://localhost:5173'`. Release
+builds ignore `RADBAS_DESKTOP_DEV_URL`.
 
 ## Build
 
 ```sh
-bin/radbas-view build           # Windows: bin\radbas-view.bat build
+bin/radbas-desktop build           # Windows: bin\radbas-desktop.bat build
 ```
 
 Gives `build/<id>` (+ `.desktop`, `.png`) on Linux, `build/<name>.app` on macOS and `build\<id>.exe` on Windows. See
-the radbas View guide ([Platforms](https://github.com/radbas/desktop.cr/blob/main/guide/reference/platforms.md)) for the platform requirements.
+the radbas Desktop guide ([Platforms](https://github.com/radbas/desktop.cr/blob/main/guide/reference/platforms.md)) for the platform requirements.

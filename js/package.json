@@ -1,13 +1,13 @@
 {
-  "name": "@radbas/view",
+  "name": "@radbas/desktop",
   "version": "0.1.0",
-  "description": "Page side of radbas View: calls into the Crystal app, window controls and the Vite plugin",
+  "description": "Page side of radbas Desktop: calls into the Crystal app, window controls and the Vite plugin",
   "type": "module",
   "license": "MIT",
   "author": "Johannes Rabausch",
   "repository": {
     "type": "git",
-    "url": "https://github.com/radbas/desktop.cr.git",
+    "url": "https://github.com/radbas/desktop.cr",
     "directory": "js"
   },
   "files": ["dist"],

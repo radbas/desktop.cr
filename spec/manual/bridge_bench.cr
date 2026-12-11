@@ -12,7 +12,7 @@
 # Not part of `crystal spec` (needs a display). Window placement and logs go
 # to the `radbas-bench` state folder (see `AppDirs.state`).
 require "base64"
-require "../../src/radbas-view"
+require "../../src/radbas-desktop"
 
 STARTED = Time.instant
 
@@ -124,12 +124,12 @@ INDEX_HTML = <<-HTML
   </html>
   HTML
 
-page = RadbasView::Page.new({
+page = Radbas::Desktop::Page.new({
   "index.html"    => INDEX_HTML.to_slice,
   "assets/app.js" => APP_JS.to_slice,
 })
-info = RadbasView::AppInfo.new("Bridge Bench", "radbas-bench", "de.radbas.bench", RadbasView::VERSION)
-app = RadbasView::App.new(info, page, color: {46_u8, 52_u8, 64_u8}, debug: false)
+info = Radbas::Desktop::AppInfo.new("Bridge Bench", "radbas-bench", "de.radbas.bench", Radbas::Desktop::VERSION)
+app = Radbas::Desktop::App.new(info, page, color: {46_u8, 52_u8, 64_u8}, debug: false)
 
 first_call = nil
 app.handle("ready", Nil) { first_call = STARTED.elapsed; nil }

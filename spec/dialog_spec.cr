@@ -1,5 +1,5 @@
 require "./spec_helper"
-require "../src/radbas-view/plugins/dialog"
+require "../src/radbas-desktop/plugins/dialog"
 
 private def parse(json : String) : Dialog::Handler::Options
   Dialog::Handler::Options.from_json(json)

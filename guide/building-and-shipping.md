@@ -5,12 +5,12 @@ How to build a release of the app on each platform, and what to do with the resu
 ## Build
 
 ```sh
-bin/radbas-view build            # Linux, macOS
-bin\radbas-view.bat build        # Windows
+bin/radbas-desktop build            # Linux, macOS
+bin\radbas-desktop.bat build        # Windows
 ```
 
 The script builds the page (`pnpm install` and `pnpm build` in `view/`, embedded at compile time) and then the app,
-in release mode. It reads the name, id and bundle id from `radbas-view.env`, and the version from `shard.yml`.
+in release mode. It reads the name, id and bundle id from `radbas-desktop.env`, and the version from `shard.yml`.
 
 Run `shards install` before the first build. That also puts the script in `bin/`. The script doesn't install shards
 itself, because that would replace the script while it runs.

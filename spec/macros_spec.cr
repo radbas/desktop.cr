@@ -1,8 +1,8 @@
 require "./spec_helper"
 
-describe "RadbasView.app_info" do
+describe "Radbas::Desktop.app_info" do
   it "reads the identity and the version of the shard next to it" do
-    info = RadbasView.app_info("fixtures/app/radbas-view.env")
+    info = Radbas::Desktop.app_info("fixtures/app/radbas-desktop.env")
     info.name.should eq("My: App = One")
     info.id.should eq("my-app")
     info.bundle_id.should eq("com.example.my-app")
@@ -10,9 +10,9 @@ describe "RadbasView.app_info" do
   end
 end
 
-describe "RadbasView.embed_page" do
+describe "Radbas::Desktop.embed_page" do
   it "embeds every file of the folder, binary ones too" do
-    page = RadbasView.embed_page("fixtures/page")
+    page = Radbas::Desktop.embed_page("fixtures/page")
     page.files.keys.should eq(["app.js", "assets/dot.bin", "index.html", "style.css"])
     page.files["index.html"].should eq("<html></html>".to_slice)
     page.files["assets/dot.bin"].should eq(File.read("#{__DIR__}/fixtures/page/assets/dot.bin").to_slice)

@@ -1,15 +1,15 @@
 # Crystal API
 
-Everything an app uses from the `radbas-view` shard. The guides show how the pieces fit together; this page lists
+Everything an app uses from the `radbas-desktop` shard. The guides show how the pieces fit together; this page lists
 them. The doc comments in `src/` have the details.
 
 ```crystal
-require "radbas-view"
-require "radbas-view/plugins/dialog" # optional, see Plugins
-require "radbas-view/plugins/shell"  # optional
+require "radbas-desktop"
+require "radbas-desktop/plugins/dialog" # optional, see Plugins
+require "radbas-desktop/plugins/shell"  # optional
 ```
 
-## `RadbasView.app_info(path = "../radbas-view.env")`
+## `Radbas::Desktop.app_info(path = "../radbas-desktop.env")`
 
 A macro that reads the app's name, id and bundle id from the env file at compile time, and the version from the app's
 `shard.yml`. Returns an `AppInfo` (`name`, `id`, `bundle_id`, `version`).
@@ -27,13 +27,13 @@ The env file has one `KEY=value` per line:
 
 No quotes, no spaces around `=`, everything after the first `=` is the value, `#` starts a comment line.
 
-## `RadbasView.embed_page(path = "../view/dist")`
+## `Radbas::Desktop.embed_page(path = "../view/dist")`
 
 A macro that embeds every file of the built page at compile time, binary ones included. The path is relative to the
 calling file. It doesn't build the page, so build it first. The web view serves the files from the app's own origin
 (see [Platforms](platforms.md#page-origin)) and opens `index.html`.
 
-## `RadbasView::App`
+## `Radbas::Desktop::App`
 
 ### `App.new(info, page, **options)`
 
@@ -81,7 +81,7 @@ and the defaults for the others.
 
 If startup in `run` fails, the error is logged and shown in a native dialog, and the process exits with 1.
 
-## `RadbasView::Window`
+## `Radbas::Desktop::Window`
 
 | Member            | Thread | What                                                                      |
 | ----------------- | ------ | ------------------------------------------------------------------------- |
@@ -96,7 +96,7 @@ If startup in `run` fails, the error is logged and shown in a native dialog, and
 | `close`           | any    | closes it (and the windows it owns) without asking; its placement is saved |
 | `native_handle`   | UI     | `GtkWindow*` (Linux), `NSWindow*` (macOS) or `HWND` (Windows); raises once it's closed |
 
-## `RadbasView::Call`
+## `Radbas::Desktop::Call`
 
 The second block parameter of a handler.
 
@@ -106,7 +106,7 @@ The second block parameter of a handler.
 | `emit(data)`  | sends `data` to the call's `onMessage` in the page, in order and before the result. Thread safe, ignored once the handler returned |
 | `cancelled?`  | true once the page aborted the call (`signal`)                                          |
 
-## `RadbasView::HandlerMode`
+## `Radbas::Desktop::HandlerMode`
 
 | Value   | Runs                                                                                             |
 | ------- | ------------------------------------------------------------------------------------------------ |
@@ -115,19 +115,19 @@ The second block parameter of a handler.
 
 Symbols work: `mode: :async`.
 
-## `RadbasView::ApiError`
+## `Radbas::Desktop::ApiError`
 
 Raise it for expected failures in a handler: its message reaches the page as an `ApiError`. Any other exception is
 logged and passed on with its message.
 
-## `RadbasView::Plugin`
+## `Radbas::Desktop::Plugin`
 
 A module to include. `abstract def register(app : App) : Nil` registers the plugin's handlers and is called once by
 `App#use`. See [Plugins](../plugins.md).
 
-## `RadbasView::Dialog` (plugin)
+## `Radbas::Desktop::Dialog` (plugin)
 
-`require "radbas-view/plugins/dialog"`
+`require "radbas-desktop/plugins/dialog"`
 
 | Member                                                      | What                                                   |
 | ----------------------------------------------------------- | ------------------------------------------------------ |
@@ -139,9 +139,9 @@ A module to include. `abstract def register(app : App) : Nil` registers the plug
 
 Call the dialogs on the UI thread (a sync handler). They work without the handler being registered.
 
-## `RadbasView::Shell` (plugin)
+## `Radbas::Desktop::Shell` (plugin)
 
-`require "radbas-view/plugins/shell"`
+`require "radbas-desktop/plugins/shell"`
 
 | Member                              | What                                                                       |
 | ----------------------------------- | -------------------------------------------------------------------------- |
@@ -151,9 +151,9 @@ Call the dialogs on the UI thread (a sync handler). They work without the handle
 
 ## Constants
 
-| Constant                  | What                                                                  |
-| ------------------------- | --------------------------------------------------------------------- |
-| `RadbasView::VERSION`     | the shard's version                                                   |
-| `RadbasView::DEBUG`       | true unless built with `--release`                                    |
-| `RadbasView::DEV_URL`     | `"RADBAS_VIEW_DEV_URL"`, see [Dev workflow](../dev-workflow.md) |
-| `RadbasView::App::MAIN`   | `"main"`, the label of the window `run` opens                         |
+| Constant                     | What                                                                  |
+| ---------------------------- | --------------------------------------------------------------------- |
+| `Radbas::Desktop::VERSION`   | the shard's version                                                   |
+| `Radbas::Desktop::DEBUG`     | true unless built with `--release`                                    |
+| `Radbas::Desktop::DEV_URL`   | `"RADBAS_DESKTOP_DEV_URL"`, see [Dev workflow](../dev-workflow.md) |
+| `Radbas::Desktop::App::MAIN` | `"main"`, the label of the window `run` opens                         |

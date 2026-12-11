@@ -1,5 +1,5 @@
 // The page's side of the JS bridge. The shard injects it before any page
-// script (`WebView.bridge` in src/radbas-view/web_view.cr, which also
+// script (`WebView.bridge` in src/radbas-desktop/web_view.cr, which also
 // describes it): this function, called with
 // - `post`: sends a string to Crystal
 // - `config.origin`: the app's origin, null if calls can't use `fetch`

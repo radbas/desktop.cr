@@ -39,7 +39,7 @@ details.
 
 ## State folder
 
-`App#state_dir`, named after the `ID` of `radbas-view.env`:
+`App#state_dir`, named after the `ID` of `radbas-desktop.env`:
 
 | Platform | Folder                                     |
 | -------- | ------------------------------------------ |

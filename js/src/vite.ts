@@ -1,6 +1,6 @@
 import type { Plugin } from 'vite';
 
-export type RadbasViewOptions = {
+export type RadbasDesktopOptions = {
   /**
    * Content-Security-Policy directives to add or replace, e.g.
    * `{ 'img-src': "'self' data: blob: https:" }`. Replaces the default of that directive.
@@ -47,12 +47,12 @@ const CHARSET = /<meta\s+charset=[^>]*>/i;
 /**
  * Adds a Content-Security-Policy to the built `index.html`, which the Crystal
  * side embeds with everything else in the build output
- * (`RadbasView.embed_page`) and serves from the app's own origin. The build
+ * (`Radbas::Desktop.embed_page`) and serves from the app's own origin. The build
  * itself is Vite's own (code splitting, assets as files). Build only, the dev
  * server stays as it is (it needs inline scripts and a websocket).
  */
-export const radbasView = (options: RadbasViewOptions = {}): Plugin => ({
-  name: 'radbas-view',
+export const radbasDesktop = (options: RadbasDesktopOptions = {}): Plugin => ({
+  name: 'radbas-desktop',
   apply: 'build',
   transformIndexHtml: {
     order: 'post',

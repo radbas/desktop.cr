@@ -1,6 +1,6 @@
 # Wire format
 
-How the page and the Crystal side talk. `@radbas/view` wraps all of this; an app only needs it to debug the bridge
+How the page and the Crystal side talk. `@radbas/desktop` wraps all of this; an app only needs it to debug the bridge
 or to talk to it without the package. The reasons behind it are in [DESIGN.md](../../DESIGN.md#the-bridge).
 
 ## Calls
@@ -27,7 +27,7 @@ Small JSON payloads are posted. Bytes, and JSON from 64 KB on, go the third way 
 buffers. Those are faster for large calls and much faster for bytes (no base64). When a posted call's handler returns
 bytes or JSON from 64 KB on, the page gets a number back and fetches the result the same way (`__result`).
 
-A page from elsewhere (`RADBAS_VIEW_DEV_URL`) posts every call, with bytes as base64. The exception is Windows, where
+A page from elsewhere (`RADBAS_DESKTOP_DEV_URL`) posts every call, with bytes as base64. The exception is Windows, where
 shared buffers work for it too. `window.__radbasIpc` tells whether the page has the third way.
 
 ## Messages and batches
@@ -45,11 +45,11 @@ Values from 1 KB on go as `JSON.parse('...')`, because the web view parses that 
 
 ## Globals
 
-| Global                  | What                                                  |
-| ----------------------- | ----------------------------------------------------- |
-| `window.__debug`        | true in debug builds                                  |
-| `window.__radbasView`   | the shard's version                                   |
-| `window.__radbasWindow` | the window's label                                    |
-| `window.__radbasIpc`    | whether the page can use `fetch` or shared buffers    |
+| Global                   | What                                                  |
+| ------------------------ | ----------------------------------------------------- |
+| `window.__debug`         | true in debug builds                                  |
+| `window.__radbasDesktop` | the shard's version                                   |
+| `window.__radbasWindow`  | the window's label                                    |
+| `window.__radbasIpc`     | whether the page can use `fetch` or shared buffers    |
 
-`@radbas/view` warns (console and app log) when its own version differs from `window.__radbasView`.
+`@radbas/desktop` warns (console and app log) when its own version differs from `window.__radbasDesktop`.

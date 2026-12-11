@@ -1,17 +1,17 @@
 import type { IndexHtmlTransformHook } from 'vite';
 import { describe, expect, it } from 'vitest';
-import { radbasView } from '../src/vite.ts';
+import { radbasDesktop } from '../src/vite.ts';
 
-const transform = (html: string, options?: Parameters<typeof radbasView>[0]) => {
-  const hook = radbasView(options).transformIndexHtml as { handler: IndexHtmlTransformHook };
+const transform = (html: string, options?: Parameters<typeof radbasDesktop>[0]) => {
+  const hook = radbasDesktop(options).transformIndexHtml as { handler: IndexHtmlTransformHook };
   return hook.handler.call({} as never, html, {} as never) as string;
 };
 
 const csp = (html: string) => /content="([^"]*)"/.exec(html)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&');
 
-describe('radbasView', () => {
+describe('radbasDesktop', () => {
   it('only runs for the build', () => {
-    expect(radbasView().apply).toBe('build');
+    expect(radbasDesktop().apply).toBe('build');
   });
 
   it('puts the CSP right after the charset', () => {

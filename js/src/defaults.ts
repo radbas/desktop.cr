@@ -78,7 +78,7 @@ const EXTERNAL = new Set(['http:', 'https:', 'mailto:']);
  * A followed link replaces the app, and the new page still gets `__call`.
  * Drops every navigation by a link, in-page `#anchors` excepted, and hands
  * web and mail links to `open` if given: `openUrl` from
- * `@radbas/view/shell` opens them in the system browser.
+ * `@radbas/desktop/shell` opens them in the system browser.
  */
 export const interceptLinks = (open?: (url: string) => Promise<unknown>) => {
   const handle = (e: MouseEvent) => {
@@ -224,7 +224,7 @@ export type DefaultsOptions = {
  * dev tools. Followed links go nowhere unless `openUrl` is given:
  *
  * ```ts
- * import { openUrl } from '@radbas/view/shell';
+ * import { openUrl } from '@radbas/desktop/shell';
  * installDefaults({ openUrl });
  * ```
  */

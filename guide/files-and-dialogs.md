@@ -6,16 +6,16 @@ writes files through the app's own handlers. This guide shows both halves.
 ## Register the dialog plugin
 
 ```crystal
-require "radbas-view"
-require "radbas-view/plugins/dialog"
+require "radbas-desktop"
+require "radbas-desktop/plugins/dialog"
 
-app.use(RadbasView::Dialog::Handler.new)
+app.use(Radbas::Desktop::Dialog::Handler.new)
 ```
 
 ## Pick a file in the page
 
 ```ts
-import { dialog } from '@radbas/view/dialog';
+import { dialog } from '@radbas/desktop/dialog';
 
 const files = await dialog.open({ multiple: true, filters: [{ name: 'Images', extensions: ['png', 'jpg'] }] });
 const target = await dialog.save({ defaultPath: '~/Documents/report.pdf' }); // null when cancelled
@@ -59,14 +59,14 @@ your app.
 
 ## Dialogs from Crystal
 
-The same dialogs are `RadbasView::Dialog.open(window, ...)` and `.save(window, ...)`, with the options as keyword
+The same dialogs are `Radbas::Desktop::Dialog.open(window, ...)` and `.save(window, ...)`, with the options as keyword
 arguments. Call them from a sync handler, so they run on the UI thread. They work without the handler being
 registered; a second dialog raises `Dialog::AlreadyOpen`.
 
 ```crystal
 app.handle("import", Nil) do |_, call|
-  csv = RadbasView::Dialog::FileFilter.new("CSV", ["csv"])
-  paths = RadbasView::Dialog.open(call.window, title: "Import", filters: [csv]) # modal to the window that called
+  csv = Radbas::Desktop::Dialog::FileFilter.new("CSV", ["csv"])
+  paths = Radbas::Desktop::Dialog.open(call.window, title: "Import", filters: [csv]) # modal to the window that called
   paths.try { |chosen| File.read_lines(chosen.first).size }
 end
 ```
@@ -83,4 +83,4 @@ On macOS there is no filter menu: the extensions of all filters are allowed. See
 ## See also
 
 - [Plugins](plugins.md)
-- [Crystal API: `Dialog`](reference/crystal-api.md#radbasviewdialog-plugin)
+- [Crystal API: `Dialog`](reference/crystal-api.md#radbasdesktopdialog-plugin)

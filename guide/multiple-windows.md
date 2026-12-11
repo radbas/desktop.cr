@@ -24,7 +24,7 @@ end
 From the page:
 
 ```ts
-import { windows } from '@radbas/view';
+import { windows } from '@radbas/desktop';
 
 await windows.open('settings', { path: 'index.html#/settings', size: [480, 360], owner: true });
 ```
@@ -41,7 +41,7 @@ Every window shows the embedded page. `path:` (default `index.html`) picks where
 - a hash route of a single-page app: `index.html#/settings`
 - another page of a Vite multi-page build: `settings.html`
 
-With `RADBAS_VIEW_DEV_URL` set, the path is resolved against the dev server instead.
+With `RADBAS_DESKTOP_DEV_URL` set, the path is resolved against the dev server instead.
 
 In the page, `win.label` tells which window it's in.
 
@@ -78,7 +78,7 @@ app.on_window_close { |label| Log.info { "#{label} closed" } }
 ```
 
 ```ts
-import { onWindowEvent } from '@radbas/view';
+import { onWindowEvent } from '@radbas/desktop';
 
 onWindowEvent(e => console.log(e.kind, e.label)); // 'opened' | 'closed' | 'focused'
 ```

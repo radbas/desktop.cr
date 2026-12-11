@@ -10,7 +10,7 @@
 #
 # Not part of `crystal spec` (needs a display). Window placements and logs go
 # to the `radbas-windows-smoke` state folder (see `AppDirs.state`).
-require "../../src/radbas-view"
+require "../../src/radbas-desktop"
 
 APP_JS = <<-JS
   const label = window.__radbasWindow;
@@ -137,13 +137,14 @@ EXPECTED = JSON.parse(<<-JSON)
   }
   JSON
 
-page = RadbasView::Page.new({
+page = Radbas::Desktop::Page.new({
   "index.html"    => INDEX_HTML.to_slice,
   "assets/app.js" => APP_JS.to_slice,
 })
 
-info = RadbasView::AppInfo.new("Windows Smoke", "radbas-windows-smoke", "de.radbas.windows-smoke", RadbasView::VERSION)
-app = RadbasView::App.new(info, page, size: {480, 360}, min_size: {200, 150}, frameless: true,
+info = Radbas::Desktop::AppInfo.new("Windows Smoke", "radbas-windows-smoke", "de.radbas.windows-smoke",
+  Radbas::Desktop::VERSION)
+app = Radbas::Desktop::App.new(info, page, size: {480, 360}, min_size: {200, 150}, frameless: true,
   color: {46_u8, 52_u8, 64_u8}, debug: true)
 
 result = nil

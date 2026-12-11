@@ -1,5 +1,5 @@
 require "./spec_helper"
-require "../src/radbas-view/plugins/shell"
+require "../src/radbas-desktop/plugins/shell"
 
 describe Shell do
   it "allows web and mail links" do

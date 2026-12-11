@@ -1,6 +1,6 @@
 require "spec"
 require "json"
 require "log/spec"
-require "../src/radbas-view"
+require "../src/radbas-desktop"
 
-include RadbasView
+include Radbas::Desktop

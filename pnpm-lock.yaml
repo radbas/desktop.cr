@@ -31,7 +31,7 @@ importers:
       '@preact/signals-core':
         specifier: ^1.14.4
         version: 1.14.4
-      '@radbas/view':
+      '@radbas/desktop':
         specifier: workspace:^
         version: link:../../js
       lucide:

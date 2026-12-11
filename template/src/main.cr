@@ -1,7 +1,7 @@
-require "radbas-view"
+require "radbas-desktop"
 # plugins: native file dialogs (`dialog` in the page) and opening links in the browser
-require "radbas-view/plugins/dialog"
-require "radbas-view/plugins/shell"
+require "radbas-desktop/plugins/dialog"
+require "radbas-desktop/plugins/shell"
 
 # window / web view background, keep in sync with the page background (view/src/theme.css)
 COLOR = {46_u8, 52_u8, 64_u8}
@@ -10,10 +10,10 @@ COLOR = {46_u8, 52_u8, 64_u8}
 NOTE_EXTENSIONS = {".txt", ".md", ".markdown"}
 MAX_NOTE_SIZE   = 2 * 1024 * 1024
 
-app = RadbasView::App.new(
-  RadbasView.app_info("../radbas-view.env"),
-  # build the page first (`pnpm build` in view/), `bin/radbas-view build` does
-  RadbasView.embed_page("../view/dist"),
+app = Radbas::Desktop::App.new(
+  Radbas::Desktop.app_info("../radbas-desktop.env"),
+  # build the page first (`pnpm build` in view/), `bin/radbas-desktop build` does
+  Radbas::Desktop.embed_page("../view/dist"),
   size: {1100, 720},
   min_size: {640, 480},
   # the page draws its own title bar (the Titlebar component)
@@ -24,8 +24,8 @@ app = RadbasView::App.new(
   # (`onCloseRequest` in view/src/main.ts)
   confirm_close: true,
 )
-app.use(RadbasView::Dialog::Handler.new)
-app.use(RadbasView::Shell::Handler.new)
+app.use(Radbas::Desktop::Dialog::Handler.new)
+app.use(Radbas::Desktop::Shell::Handler.new)
 
 # Handlers for `call(name, payload)` in the page (see view/src/lib/fs.ts). The
 # payload is parsed into the given type, the result goes back as JSON. Sync
@@ -47,9 +47,11 @@ end
 
 app.handle("fs/read", String, mode: :async) do |path|
   size = File.size(path)
-  raise RadbasView::ApiError.new("#{File.basename(path)} is too large (#{size.humanize_bytes})") if size > MAX_NOTE_SIZE
+  if size > MAX_NOTE_SIZE
+    raise Radbas::Desktop::ApiError.new("#{File.basename(path)} is too large (#{size.humanize_bytes})")
+  end
   text = File.read(path)
-  raise RadbasView::ApiError.new("#{File.basename(path)} is not a UTF-8 text file") unless text.valid_encoding?
+  raise Radbas::Desktop::ApiError.new("#{File.basename(path)} is not a UTF-8 text file") unless text.valid_encoding?
   NoteFile.new(path, File.basename(path), text)
 end
 

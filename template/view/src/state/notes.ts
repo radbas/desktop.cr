@@ -1,7 +1,7 @@
 import type { DirEntry } from '../lib/fs';
 import { batch, computed, signal } from '@preact/signals-core';
-import { win, windows } from '@radbas/view';
-import { dialog } from '@radbas/view/dialog';
+import { win, windows } from '@radbas/desktop';
+import { dialog } from '@radbas/desktop/dialog';
 import { basename, joinPath, listDir, readFile, writeFile } from '../lib/fs';
 
 // The open note and folder, shared by the title bar, the panels and the status

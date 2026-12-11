@@ -1,4 +1,4 @@
-# radbas View docs
+# radbas Desktop docs
 
 ## Start here
 
@@ -20,19 +20,19 @@ How to do one thing, with an example.
 - [Plugins](plugins.md): using the shipped plugins, writing your own
 - [Building and shipping](building-and-shipping.md): release builds, icons, per-platform setup
 - [Logs and debugging](logs-and-debugging.md): the app log, dev tools, state files
-- [Updating](updating.md): moving to a new radbas View version
+- [Updating](updating.md): moving to a new radbas Desktop version
 
 ## Reference
 
 Everything, listed.
 
 - [Crystal API](reference/crystal-api.md): `App`, `Window`, `Call`, `ApiError`, `Plugin`, `Dialog`, `Shell`, the env file
-- [JS API](reference/js-api.md): every export of `@radbas/view` and its entry points
+- [JS API](reference/js-api.md): every export of `@radbas/desktop` and its entry points
 - [Built-in handlers](reference/built-in-handlers.md): `window`, `window/*`, `app/quit`, `log`, `dialog/*`, `shell/*`
 - [Platforms](reference/platforms.md): requirements, origins, state folders, platform differences
 - [Wire format](reference/wire-format.md): how the page and Crystal talk
 
-## Working on radbas View
+## Working on radbas Desktop
 
 - [Contributing](contributing.md): setup, checks, smoke tests, docs, releasing
 - [DESIGN.md](../DESIGN.md): how the shard is built, and why

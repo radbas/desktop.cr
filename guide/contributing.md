@@ -1,23 +1,23 @@
 # Contributing
 
-How to work on radbas View itself: the shard, the npm package and the template.
+How to work on radbas Desktop itself: the shard, the npm package and the template.
 
 ## Layout
 
 | Path        | What                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------- |
-| `src/`      | the `radbas-view` shard, see [DESIGN.md](../DESIGN.md#layout) for its layers                             |
-| `js/`       | the `@radbas/view` npm package                                                                            |
+| `src/`      | the `radbas-desktop` shard, see [DESIGN.md](../DESIGN.md#layout) for its layers                           |
+| `js/`       | the `@radbas/desktop` npm package                                                                         |
 | `template/` | the starter app, and the test app                                                                         |
 | `spec/`     | shard specs; `spec/manual/` has smoke tests that need a display                                           |
-| `bin/`      | the build script that apps get (`radbas-view`, `radbas-view.bat`) and `cross-check`                       |
+| `bin/`      | the build script that apps get (`radbas-desktop`, `radbas-desktop.bat`) and `cross-check`                 |
 | `guide/`    | these docs                                                                                                |
 
 `template/` is also the test app. Its shard depends on the repo through `path: ..`, and its page is in the pnpm
-workspace at the root together with `js/` (`"@radbas/view": "workspace:^"`). So changes to `src/` or `js/` show up
+workspace at the root together with `js/` (`"@radbas/desktop": "workspace:^"`). So changes to `src/` or `js/` show up
 there without publishing anything.
 
-Inside the repo, `@radbas/view` resolves to `js/src/*.ts` directly. A published package uses `js/dist/`
+Inside the repo, `@radbas/desktop` resolves to `js/src/*.ts` directly. A published package uses `js/dist/`
 (`publishConfig` in `js/package.json`, built by `prepack`).
 
 ## Setup
@@ -59,7 +59,7 @@ cd template
 shards install
 (cd view && pnpm build)
 crystal run src/main.cr     # debug build: dev tools (F12, right click → Inspect), debug log
-bin/radbas-view build       # release build
+bin/radbas-desktop build       # release build
 ```
 
 `crystal run` embeds `view/dist` too, so rebuild the page (`pnpm build` in `template/view/`) after changing it, or
@@ -79,7 +79,7 @@ and why things are the way they are. Read it before changing `src/`, and add to 
 
 ## Releasing
 
-The shard and `@radbas/view` share one version:
+The shard and `@radbas/desktop` share one version:
 
 1. Bump `shard.yml` and `js/package.json` together. `crystal spec` checks that they match.
 2. Tag the commit for shards.

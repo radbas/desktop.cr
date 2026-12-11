@@ -1,17 +1,17 @@
 # JS API
 
-Everything the `@radbas/view` npm package exports. It has no dependencies. The doc comments in `js/src/` have the
+Everything the `@radbas/desktop` npm package exports. It has no dependencies. The doc comments in `js/src/` have the
 details.
 
-| Entry point                | What                                                         |
-| -------------------------- | ------------------------------------------------------------ |
-| `@radbas/view`             | calls, topics, windows, page defaults, log                   |
-| `@radbas/view/dialog`      | the [dialog plugin](../files-and-dialogs.md)'s wrapper |
-| `@radbas/view/shell`       | the shell plugin's wrapper                                   |
-| `@radbas/view/dev-bridge`  | a stand-in for the Crystal side in a normal browser, see [Dev workflow](../dev-workflow.md) |
-| `@radbas/view/vite`        | the Vite plugin                                              |
+| Entry point                  | What                                                         |
+| ---------------------------- | ------------------------------------------------------------ |
+| `@radbas/desktop`            | calls, topics, windows, page defaults, log                   |
+| `@radbas/desktop/dialog`     | the [dialog plugin](../files-and-dialogs.md)'s wrapper |
+| `@radbas/desktop/shell`      | the shell plugin's wrapper                                   |
+| `@radbas/desktop/dev-bridge` | a stand-in for the Crystal side in a normal browser, see [Dev workflow](../dev-workflow.md) |
+| `@radbas/desktop/vite`       | the Vite plugin                                              |
 
-## `@radbas/view`
+## `@radbas/desktop`
 
 ### Calls
 
@@ -100,9 +100,9 @@ See [Page defaults](../page-defaults.md) for what each one does.
 | `log(level, message)`    | writes to the app log, `level` one of `'debug' 'info' 'warn' 'error'`. Never rejects |
 | `VERSION`                | the package's version. It warns (console and app log) when the shard's differs |
 
-## `@radbas/view/dialog`
+## `@radbas/desktop/dialog`
 
-Needs the dialog plugin in the app (`app.use(RadbasView::Dialog::Handler.new)`).
+Needs the dialog plugin in the app (`app.use(Radbas::Desktop::Dialog::Handler.new)`).
 
 | Export                     | What                                                                     |
 | -------------------------- | ------------------------------------------------------------------------ |
@@ -112,33 +112,33 @@ Needs the dialog plugin in the app (`app.use(RadbasView::Dialog::Handler.new)`).
 Options: `title`, `defaultPath`, `filters: [{ name, extensions }]`, and for `open` only `multiple` and `directory`.
 See [`dialog/open`, `dialog/save`](built-in-handlers.md#dialogopen-dialogsave).
 
-## `@radbas/view/shell`
+## `@radbas/desktop/shell`
 
-Needs the shell plugin in the app (`app.use(RadbasView::Shell::Handler.new)`).
+Needs the shell plugin in the app (`app.use(Radbas::Desktop::Shell::Handler.new)`).
 
 | Export          | What                                                                    |
 | --------------- | ----------------------------------------------------------------------- |
 | `openUrl(url)`  | opens an `http(s)` or `mailto` URL in the system browser / mail client. Other schemes are refused |
 
-## `@radbas/view/dev-bridge`
+## `@radbas/desktop/dev-bridge`
 
 No exports. Importing it defines `__call` with the `window` handlers when the page runs in a normal browser, and
 does nothing in the app. Import it first and only in dev builds:
 
 ```ts
 if (import.meta.env.DEV) {
-  await import('@radbas/view/dev-bridge');
+  await import('@radbas/desktop/dev-bridge');
 }
 ```
 
-## `@radbas/view/vite`
+## `@radbas/desktop/vite`
 
 ```ts
-import { radbasView } from '@radbas/view/vite';
-export default defineConfig({ plugins: [radbasView()] });
+import { radbasDesktop } from '@radbas/desktop/vite';
+export default defineConfig({ plugins: [radbasDesktop()] });
 ```
 
-`radbasView(options?)` adds a Content-Security-Policy to the built `index.html`. Options:
+`radbasDesktop(options?)` adds a Content-Security-Policy to the built `index.html`. Options:
 
 | Option | What                                                                                                  |
 | ------ | ----------------------------------------------------------------------------------------------------- |

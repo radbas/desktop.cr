@@ -1,5 +1,5 @@
-import type { Edge } from '@radbas/view';
-import { onWindowState, win } from '@radbas/view';
+import type { Edge } from '@radbas/desktop';
+import { onWindowState, win } from '@radbas/desktop';
 import { Copy, Minus, NotebookPen, Square, X } from 'lucide';
 import { component, h } from '../../lib/component';
 import { fromSubscription } from '../../lib/interop';
@@ -8,7 +8,7 @@ import { Button } from '../button.component';
 import { Icon } from '../icon.component';
 import styles from './titlebar.module.css';
 
-// NAME from radbas-view.env, also the <title> in index.html
+// NAME from radbas-desktop.env, also the <title> in index.html
 const APP_NAME = document.title;
 
 export const Titlebar = component(() => {

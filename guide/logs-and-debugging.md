@@ -19,7 +19,7 @@ Debug builds log at debug level, including how long each window took to appear.
 ## From the page
 
 ```ts
-import { log } from '@radbas/view';
+import { log } from '@radbas/desktop';
 
 log('info', 'hello'); // never rejects
 ```

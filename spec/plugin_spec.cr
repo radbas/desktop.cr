@@ -1,18 +1,19 @@
 require "./spec_helper"
-require "../src/radbas-view/plugins/dialog"
-require "../src/radbas-view/plugins/shell"
+require "../src/radbas-desktop/plugins/dialog"
+require "../src/radbas-desktop/plugins/shell"
 
-# written like an app's own, outside RadbasView
+# written like an app's own, outside Radbas::Desktop
 private class GreeterPlugin
-  include RadbasView::Plugin
+  include Radbas::Desktop::Plugin
 
-  def register(app : RadbasView::App) : Nil
+  def register(app : Radbas::Desktop::App) : Nil
     app.handle("greeter/greet", String) { |name| "hi #{name}" }
   end
 end
 
-private def new_app : RadbasView::App
-  RadbasView::App.new(RadbasView.app_info("fixtures/app/radbas-view.env"), RadbasView.embed_page("fixtures/page"))
+private def new_app : Radbas::Desktop::App
+  info = Radbas::Desktop.app_info("fixtures/app/radbas-desktop.env")
+  Radbas::Desktop::App.new(info, Radbas::Desktop.embed_page("fixtures/page"))
 end
 
 describe "App#use" do
@@ -36,7 +37,7 @@ describe "App#use" do
   end
 
   it "adds the dialog and shell plugins" do
-    app = new_app.use(RadbasView::Dialog::Handler.new).use(RadbasView::Shell::Handler.new)
+    app = new_app.use(Radbas::Desktop::Dialog::Handler.new).use(Radbas::Desktop::Shell::Handler.new)
     {"dialog/open", "dialog/save", "shell/open_url"}.each do |name|
       expect_raises(ArgumentError, "a handler for '#{name}' is registered already") { app.handle(name, Nil) { } }
     end

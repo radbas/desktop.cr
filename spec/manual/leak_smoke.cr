@@ -10,7 +10,7 @@
 #
 # Not part of `crystal spec` (needs a display). Window placements and logs go
 # to the `radbas-leak-smoke` state folder (see `AppDirs.state`).
-require "../../src/radbas-view"
+require "../../src/radbas-desktop"
 
 ROUNDS = 20
 
@@ -125,13 +125,13 @@ EXPECTED = JSON.parse(<<-JSON)
   }
   JSON
 
-page = RadbasView::Page.new({
+page = Radbas::Desktop::Page.new({
   "index.html"    => INDEX_HTML.to_slice,
   "assets/app.js" => APP_JS.to_slice,
 })
 
-info = RadbasView::AppInfo.new("Leak Smoke", "radbas-leak-smoke", "de.radbas.leak-smoke", RadbasView::VERSION)
-app = RadbasView::App.new(info, page, size: {480, 360}, color: {46_u8, 52_u8, 64_u8}, debug: true)
+info = Radbas::Desktop::AppInfo.new("Leak Smoke", "radbas-leak-smoke", "de.radbas.leak-smoke", Radbas::Desktop::VERSION)
+app = Radbas::Desktop::App.new(info, page, size: {480, 360}, color: {46_u8, 52_u8, 64_u8}, debug: true)
 
 app.handle("echo", JSON::Any) { |payload| payload }
 app.handle("slow", Int64, mode: :async) do |number|
@@ -141,7 +141,7 @@ end
 app.handle("big", Nil, mode: :async) { "x" * 100_000 }
 app.handle("bytes_of", Int32, mode: :async) { |size| Bytes.new(size, &.to_u8) }
 app.handle("size", String, mode: :async, &.size)
-app.handle("fail", Nil) { raise RadbasView::ApiError.new("nope") }
+app.handle("fail", Nil) { raise Radbas::Desktop::ApiError.new("nope") }
 app.handle("wait_cancel", JSON::Any, mode: :async) do |_payload, call|
   deadline = Time.instant + 5.seconds
   until call.cancelled? || Time.instant > deadline

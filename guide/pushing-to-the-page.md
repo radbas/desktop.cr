@@ -12,7 +12,7 @@ call.window.publish("saved", {id: 1})  # the window that called, in a handler
 ```
 
 ```ts
-import { onTopic } from '@radbas/view';
+import { onTopic } from '@radbas/desktop';
 
 const stop = onTopic<{ id: number }>('saved', data => console.log(data.id));
 stop(); // unsubscribe
@@ -48,7 +48,7 @@ the UI thread with `app.dispatch { ... }`.
 Pages can publish to each other through the app, without a handler of their own:
 
 ```ts
-import { publish, publishTo } from '@radbas/view';
+import { publish, publishTo } from '@radbas/desktop';
 
 await publish('theme', 'dark');            // every window, this one included
 await publishTo('main', 'saved', { id: 1 }); // only window 'main'

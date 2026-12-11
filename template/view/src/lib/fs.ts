@@ -1,4 +1,4 @@
-import { call } from '@radbas/view';
+import { call } from '@radbas/desktop';
 
 // typed wrappers for the `fs/*` handlers in src/main.cr
 

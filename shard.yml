@@ -1,4 +1,4 @@
-name: radbas-view
+name: radbas-desktop
 version: 0.1.0
 description: Desktop apps with a web page as UI, in the platform's web view
 
@@ -7,8 +7,8 @@ authors:
 
 # `shards install` copies these into the app's bin/
 executables:
-  - radbas-view
-  - radbas-view.bat
+  - radbas-desktop
+  - radbas-desktop.bat
 
 targets:
   ameba:

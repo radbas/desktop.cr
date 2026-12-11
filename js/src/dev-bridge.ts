@@ -4,7 +4,7 @@ import './globals.ts';
 // Stand-in for the Crystal side when the page runs in a normal browser
 // (`pnpm dev`). Import it before anything else, and only in dev builds:
 //
-//   if (import.meta.env.DEV) await import('@radbas/view/dev-bridge');
+//   if (import.meta.env.DEV) await import('@radbas/desktop/dev-bridge');
 
 const state: WindowState = { frameless: true, maximized: false, platform: 'linux' };
 

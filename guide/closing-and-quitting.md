@@ -25,11 +25,11 @@ With `confirm_close: true` in `App.new` (or `confirmClose` for one window in `wi
 first. The page subscribes with `onCloseRequest` and closes its window with `win.close()` when it agrees:
 
 ```crystal
-app = RadbasView::App.new(info, page, confirm_close: true)
+app = Radbas::Desktop::App.new(info, page, confirm_close: true)
 ```
 
 ```ts
-import { onCloseRequest, win } from '@radbas/view';
+import { onCloseRequest, win } from '@radbas/desktop';
 
 onCloseRequest(() => {
   if (!dirty || confirm('Discard your changes?')) {

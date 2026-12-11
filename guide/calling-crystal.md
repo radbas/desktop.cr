@@ -10,7 +10,7 @@ app.handle("greet", String) { |name| "hello #{name}" }
 ```
 
 ```ts
-import { call } from '@radbas/view';
+import { call } from '@radbas/desktop';
 
 const greeting = await call<string>('greet', 'you');
 ```
@@ -51,11 +51,11 @@ Large and binary calls take a faster path than small JSON ones, see [Wire format
 
 ## Errors
 
-Raise `RadbasView::ApiError` for expected failures. Its message reaches the page:
+Raise `Radbas::Desktop::ApiError` for expected failures. Its message reaches the page:
 
 ```crystal
 app.handle("load", String) do |name|
-  raise RadbasView::ApiError.new("no such note: #{name}") unless File.exists?(name)
+  raise Radbas::Desktop::ApiError.new("no such note: #{name}") unless File.exists?(name)
   File.read(name)
 end
 ```
@@ -86,7 +86,7 @@ The number of worker threads is `workers:` of `App.new` (default 4).
 
 ## The calling window
 
-A second block parameter gets the `RadbasView::Call`. `call.window` is the window whose page called:
+A second block parameter gets the `Radbas::Desktop::Call`. `call.window` is the window whose page called:
 
 ```crystal
 app.handle("where", Nil) { |_, call| call.window.label }
@@ -127,4 +127,4 @@ const count = await call<number, { done: number; total: number }>('import', path
 ## See also
 
 - [Pushing data to the page](pushing-to-the-page.md): when Crystal starts the conversation
-- [Crystal API](reference/crystal-api.md#radbasviewapp), [JS API](reference/js-api.md#calls)
+- [Crystal API](reference/crystal-api.md#radbasdesktopapp), [JS API](reference/js-api.md#calls)

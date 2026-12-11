@@ -7,7 +7,7 @@ example.
 ## Turn it on
 
 ```crystal
-app = RadbasView::App.new(info, page,
+app = Radbas::Desktop::App.new(info, page,
   frameless: true,
   color: {46_u8, 52_u8, 64_u8}, # the page's background
 )
@@ -69,7 +69,7 @@ The maximize button's icon depends on whether the window is maximized. `onWindow
 that changes, including when the OS maximizes or restores the window (snapping, shortcuts):
 
 ```ts
-import { onWindowState } from '@radbas/view';
+import { onWindowState } from '@radbas/desktop';
 
 const stop = onWindowState(s => maxButton.classList.toggle('restore', s.maximized));
 ```
@@ -83,7 +83,7 @@ A small window that floats above everything, without native buttons, moved by a 
 `fixed_size:` and `on_top:` to `frameless:`.
 
 ```ts
-import { windows } from '@radbas/view';
+import { windows } from '@radbas/desktop';
 
 await windows.open('widget', {
   path: 'index.html#/widget',

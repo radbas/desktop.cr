@@ -1,5 +1,5 @@
-import { installDefaults, onCloseRequest } from '@radbas/view';
-import { openUrl } from '@radbas/view/shell';
+import { installDefaults, onCloseRequest } from '@radbas/desktop';
+import { openUrl } from '@radbas/desktop/shell';
 import { App } from './components/app.component';
 import { Widget } from './components/widget/widget.component';
 import { mount } from './lib/mount';
@@ -25,7 +25,7 @@ const start = () => {
 
 if (import.meta.env.DEV) {
   // no webview in the browser, fake the Crystal side first
-  import('@radbas/view/dev-bridge').then(start, console.error);
+  import('@radbas/desktop/dev-bridge').then(start, console.error);
 }
 else {
   start();

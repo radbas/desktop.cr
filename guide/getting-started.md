@@ -16,31 +16,31 @@ An app only contains its own code:
 
 | File                         | What                                                                  |
 | ---------------------------- | --------------------------------------------------------------------- |
-| `radbas-view.env`            | name, id and bundle id (the version is in `shard.yml`)                |
-| `shard.yml`                  | the app's name and version, the `radbas-view` dependency              |
+| `radbas-desktop.env`         | name, id and bundle id (the version is in `shard.yml`)                |
+| `shard.yml`                  | the app's name and version, the `radbas-desktop` dependency           |
 | `src/main.cr`                | window options and your handlers                                      |
 | `src/assets/app.png`, `.ico` | icons (Linux and macOS, Windows exe)                                  |
-| `view/`                      | the page: Vite, TypeScript, `@radbas/view`                            |
+| `view/`                      | the page: Vite, TypeScript, `@radbas/desktop`                         |
 
 ## 2. Point it at the released framework
 
 The template uses the repo it lives in. Switch both halves to the release:
 
-- `shard.yml`: replace `path: ..` with `git: https://github.com/radbas/desktop.cr.git` and `version: ~> 0.1.0`.
-- `view/package.json`: replace `"@radbas/view": "workspace:^"` with `"^0.1.0"`.
+- `shard.yml`: replace `path: ..` with `github: radbas/desktop.cr` and `version: ~> 0.1.0`.
+- `view/package.json`: replace `"@radbas/desktop": "workspace:^"` with `"^0.1.0"`.
 
 The shard and the npm package always share the same version, see [Updating](updating.md).
 
 ## 3. Name it
 
-- In `radbas-view.env`, set `NAME`, `ID` and `BUNDLE_ID` (see [the env file](reference/crystal-api.md#radbasviewapp_infopath--radbas-viewenv)).
+- In `radbas-desktop.env`, set `NAME`, `ID` and `BUNDLE_ID` (see [the env file](reference/crystal-api.md#radbasdesktopapp_infopath--radbas-desktopenv)).
 - In `shard.yml`, set `name`.
 - Replace the icons in `src/assets/`. A 1024px source works best for the macOS bundle.
 
 ## 4. Install and run
 
 ```sh
-shards install                 # also puts bin/radbas-view in place
+shards install                 # also puts bin/radbas-desktop in place
 (cd view && pnpm install && pnpm build)
 crystal run src/main.cr        # debug build: dev tools (F12), debug log
 ```
@@ -53,11 +53,11 @@ Commit `shard.lock` and `view/pnpm-lock.yaml`.
 ## 5. Read `src/main.cr`
 
 ```crystal
-require "radbas-view"
+require "radbas-desktop"
 
-app = RadbasView::App.new(
-  RadbasView.app_info("../radbas-view.env"),   # name, id, bundle id; version from shard.yml
-  RadbasView.embed_page("../view/dist"),       # every file of the built page, at compile time
+app = Radbas::Desktop::App.new(
+  Radbas::Desktop.app_info("../radbas-desktop.env"),   # name, id, bundle id; version from shard.yml
+  Radbas::Desktop.embed_page("../view/dist"),       # every file of the built page, at compile time
   size: {800, 600}, min_size: {640, 480},
   frameless: true,                             # the page draws its own title bar
   color: {46_u8, 52_u8, 64_u8},                # window background, match the page
@@ -80,7 +80,7 @@ All options are listed in the [Crystal API](reference/crystal-api.md#appnewinfo-
 ## 6. Call it from the page
 
 ```ts
-import { call, installDefaults } from '@radbas/view';
+import { call, installDefaults } from '@radbas/desktop';
 
 installDefaults(); // once at startup, see Page defaults
 const greeting = await call<string>('greet', 'you'); // 'hello you'
@@ -89,7 +89,7 @@ const greeting = await call<string>('greet', 'you'); // 'hello you'
 ## 7. Build a release
 
 ```sh
-bin/radbas-view build          # Windows: bin\radbas-view.bat build
+bin/radbas-desktop build          # Windows: bin\radbas-desktop.bat build
 ```
 
 This gives `build/<id>` (plus `.desktop` and `.png`) on Linux, `build/<name>.app` on macOS and `build\<id>.exe` on
