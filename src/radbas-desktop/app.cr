@@ -261,13 +261,14 @@ module Radbas::Desktop
       near = owner || focused_window
       view = WebView.new(title, @debug, state_dir, owner.try(&.view))
       native = begin
-        configure(view, label, size, min_size, color, frameless: frameless, fixed_size: fixed_size, on_top: on_top,
+        configure(view, size, min_size, color, frameless: frameless, fixed_size: fixed_size, on_top: on_top,
           first_mouse: first_mouse, near: near.try(&.native))
       rescue ex
         view.close
         raise ex
       end
       window = Window.new(label, title, view, native, @router, @workers, owner, placement_file(label))
+      window.restore_placement
       view.on_close_request = close_request(window, confirm_close.nil? ? @confirm_close : confirm_close)
       view.on_closed = -> { closed(window, event_loop) }
       view.on_focus = -> { focused(window) }
@@ -371,7 +372,7 @@ module Radbas::Desktop
 
     # Everything up to `show` configures the hidden window, so its first
     # frame is already right.
-    private def configure(view : WebView, label : String, size : Size?, min_size : Size?, color : RGB?, *,
+    private def configure(view : WebView, size : Size?, min_size : Size?, color : RGB?, *,
                           frameless : Bool?, fixed_size : Bool?, on_top : Bool?, first_mouse : Bool?,
                           near : NativeWindow?) : NativeWindow
       size ||= @size
@@ -392,8 +393,6 @@ module Radbas::Desktop
       @icon.try { |icon| native.icon = icon }
       # after the frame changes, which change the window's size; a saved placement then wins
       native.center_on(near)
-      # after `fixed_size!`: a fixed-size window only gets its position back
-      native.restore_placement(placement_file(label))
       native
     end
 

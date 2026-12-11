@@ -104,20 +104,6 @@ module Radbas::Desktop
     def toggle_maximize
       maximized? ? restore : maximize
     end
-
-    def restore_placement(path : Path) : Nil
-      self.placement = File.read(path).strip if File.exists?(path)
-    rescue ex
-      Log.warn(exception: ex) { "can't restore window placement from #{path}" }
-    end
-
-    def save_placement(path : Path) : Nil
-      value = placement || return
-      Dir.mkdir_p(path.parent)
-      File.write(path, value)
-    rescue ex
-      Log.warn(exception: ex) { "can't save window placement to #{path}" }
-    end
   end
 end
 

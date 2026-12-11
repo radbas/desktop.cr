@@ -103,7 +103,7 @@ module Radbas::Desktop
     protected def close_now : Nil
       return if closed?
       @children.dup.each(&.close_now)
-      @native.save_placement(@placement_file)
+      save_placement
       @api.close
       # ends in `WebView#on_closed`, see `App`
       @view.close
@@ -122,6 +122,23 @@ module Radbas::Desktop
 
     protected def children_delete(window : Window) : Nil
       @children.delete(window)
+    end
+
+    # the size, position and maximized state saved when a window with this
+    # label last closed. UI thread, before the window is shown: after
+    # `NativeWindow#fixed_size!`, a fixed-size window only gets its position back
+    protected def restore_placement : Nil
+      @native.placement = File.read(@placement_file).strip if File.exists?(@placement_file)
+    rescue ex
+      Log.warn(exception: ex) { "can't restore window placement from #{@placement_file}" }
+    end
+
+    private def save_placement : Nil
+      value = @native.placement || return
+      Dir.mkdir_p(@placement_file.parent)
+      File.write(@placement_file, value)
+    rescue ex
+      Log.warn(exception: ex) { "can't save window placement to #{@placement_file}" }
     end
 
     private def on_ui_thread(&block : ->) : Nil
